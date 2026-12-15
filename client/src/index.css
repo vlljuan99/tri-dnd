@@ -1,4 +1,8 @@
 @import 'tailwindcss';
+@import '@fontsource-variable/cinzel';
+@import '@fontsource-variable/alegreya';
+@import '@fontsource-variable/alegreya/wght-italic.css';
+@import '@fontsource-variable/jetbrains-mono';
 
 @theme {
   /* Mesa de juego (sesión activa) — modo oscuro, nocturno */
@@ -17,9 +21,9 @@
   --color-sage: #6e7c55;
   --color-ember: #c4602e;
 
-  --font-display: 'Cinzel', serif;
-  --font-body: 'Alegreya', serif;
-  --font-mono: 'JetBrains Mono', monospace;
+  --font-display: 'Cinzel Variable', serif;
+  --font-body: 'Alegreya Variable', serif;
+  --font-mono: 'JetBrains Mono Variable', monospace;
 }
 
 html,

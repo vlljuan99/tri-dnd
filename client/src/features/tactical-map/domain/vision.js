@@ -49,11 +49,18 @@ function boardSightContext(map) {
   };
 }
 
+// Al apuntar se prueban varios objetivos desde la misma casilla. Las
+// paredes y los obstáculos solo se indexan una vez para todo el grupo.
+export function sightFrom(map, from) {
+  const context = boardSightContext(map);
+  if (!context.existing.has(key(from.col, from.row))) return () => false;
+  return (to) => context.existing.has(key(to.col, to.row))
+    && !lineBlocked(from.col, from.row, to.col, to.row, context.blocksSight, context.walls);
+}
+
 export function hasBoardLineOfSight(map, from, to) {
   if (!map || !from || !to) return false;
-  const context = boardSightContext(map);
-  if (!context.existing.has(key(from.col, from.row)) || !context.existing.has(key(to.col, to.row))) return false;
-  return !lineBlocked(from.col, from.row, to.col, to.row, context.blocksSight, context.walls);
+  return sightFrom(map, from)(to);
 }
 
 /**

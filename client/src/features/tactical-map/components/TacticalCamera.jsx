@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { TACTICAL_CAMERA_DISTANCE } from '../domain/weather.js';
-import { TILT_INITIAL, MIN_ZOOM, MAX_ZOOM, fitBoardZoom, orbitBy as orbitView, rotateBy, viewDegrees, withTilt } from '../domain/camera.js';
+import { useReducedMotion } from 'framer-motion';
+import { TILT_INITIAL, MIN_ZOOM, MAX_ZOOM, combatFrame, combatZoom, fitBoardZoom, orbitBy as orbitView, rotateBy, viewDegrees, withTilt } from '../domain/camera.js';
 
 // Orientación (inclinación y azimut) y sus topes viven en domain/camera.js:
 // el comando 'tilt' trae el ángulo elegido en radianes (0 = cenital puro) y
@@ -33,6 +34,8 @@ export default function TacticalCamera({ map, command, onViewChange }) {
   const targetRef = useRef({ x: map.width / 2, z: map.height / 2 });
   const focusRef = useRef(null);
   const autoFitRef = useRef(true);
+  const combatFocus = useRef(null);
+  const reducedMotion = useReducedMotion();
   const shakeUntilRef = useRef(0);
   const punchRef = useRef(null);
   // Orientación de la vista: inclinada por defecto (se ve el relieve); el DM
@@ -106,13 +109,21 @@ export default function TacticalCamera({ map, command, onViewChange }) {
     camera.right = size.width / 2;
     camera.top = size.height / 2;
     camera.bottom = -size.height / 2;
-    if (autoFitRef.current) camera.zoom = fitBoardZoom(map, size, viewRef.current);
+    if (autoFitRef.current) {
+      const zoom = combatFocus.current ? combatZoom : fitBoardZoom;
+      camera.zoom = zoom(map, size, viewRef.current);
+      if (combatFocus.current) {
+        focusRef.current = null;
+        targetRef.current = combatFrame(map, size, combatFocus.current, camera.zoom, viewRef.current);
+      }
+    }
     applyCamera();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [size.width, size.height]);
 
   useEffect(() => {
     targetRef.current = { ...center };
+    combatFocus.current = null;
     const camera = cameraRef.current;
     autoFitRef.current = true;
     if (camera) camera.zoom = fitBoardZoom(map, size, viewRef.current);
@@ -123,6 +134,8 @@ export default function TacticalCamera({ map, command, onViewChange }) {
   useEffect(() => {
     if (!command) return;
     if (command.type === 'center') {
+      focusRef.current = null;
+      combatFocus.current = null;
       targetRef.current = { ...center };
       autoFitRef.current = true;
       if (cameraRef.current) cameraRef.current.zoom = fitBoardZoom(map, size, viewRef.current);
@@ -131,15 +144,27 @@ export default function TacticalCamera({ map, command, onViewChange }) {
     if (command.type === 'zoom-in' && cameraRef.current) setZoom(cameraRef.current.zoom * 1.2);
     if (command.type === 'zoom-out' && cameraRef.current) setZoom(cameraRef.current.zoom / 1.2);
     if (command.type === 'focus' && Number.isFinite(command.x) && Number.isFinite(command.z)) {
-      focusRef.current = { x: command.x, z: command.z };
+      const autoCombat = command.combat && autoFitRef.current && cameraRef.current;
+      const firstTurn = autoCombat && !combatFocus.current;
+      let point = { x: command.x, z: command.z };
+      if (autoCombat) {
+        combatFocus.current = point;
+        if (firstTurn) cameraRef.current.zoom = combatZoom(map, size, viewRef.current);
+        point = combatFrame(map, size, point, cameraRef.current.zoom, viewRef.current);
+      }
+      if (reducedMotion || firstTurn) {
+        focusRef.current = null;
+        targetRef.current = point;
+        applyCamera();
+      } else focusRef.current = point;
     }
-    if (command.type === 'shake') {
+    if (!reducedMotion && command.type === 'shake') {
       shakeUntilRef.current = performance.now() + (command.strong ? 420 : 240);
     }
     // Empujón de un crítico (Fase 4b): la cámara se acerca un pelo y vuelve,
     // con la sacudida fuerte encima. No se desplaza: si el objetivo no está a
     // la vista, quien manda el comando no lo pide.
-    if (command.type === 'punch' && cameraRef.current) {
+    if (!reducedMotion && command.type === 'punch' && cameraRef.current) {
       if (punchRef.current) cameraRef.current.zoom = punchRef.current.zoom;
       punchRef.current = { start: performance.now(), zoom: cameraRef.current.zoom };
       shakeUntilRef.current = performance.now() + 420;
@@ -161,11 +186,12 @@ export default function TacticalCamera({ map, command, onViewChange }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [center, command]);
 
-  useFrame(() => {
+  useFrame((_, delta) => {
     let changed = false;
     if (focusRef.current) {
-      targetRef.current.x += (focusRef.current.x - targetRef.current.x) * 0.085;
-      targetRef.current.z += (focusRef.current.z - targetRef.current.z) * 0.085;
+      const step = 1 - Math.exp(-8 * delta);
+      targetRef.current.x += (focusRef.current.x - targetRef.current.x) * step;
+      targetRef.current.z += (focusRef.current.z - targetRef.current.z) * step;
       changed = true;
       if (Math.hypot(focusRef.current.x - targetRef.current.x, focusRef.current.z - targetRef.current.z) < 0.015) {
         targetRef.current = { ...focusRef.current };
@@ -209,6 +235,7 @@ export default function TacticalCamera({ map, command, onViewChange }) {
       else if (event.pointerType === 'mouse' && (event.button === 2 || event.button === 1)) orbitingRef.current = true;
       else if (event.pointerType === 'mouse') return;
       pointersRef.current.set(event.pointerId, event);
+      focusRef.current = null;
       lastPointerRef.current = { x: event.clientX, y: event.clientY };
       const pointers = [...pointersRef.current.values()];
       if (pointers.length === 2) {

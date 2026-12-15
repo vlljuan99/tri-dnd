@@ -11,6 +11,9 @@ import { useWorldState } from '../../world-map/hooks/useWorldState.js';
 import WorldMapView from '../../world-map/components/WorldMapView.jsx';
 import LoreScreen from '../../world-map/components/LoreScreen.jsx';
 import { initialCampaignScreen } from '../../../lib/gameContext.js';
+import { GameLoading, SceneFade, Sigil } from '../../main-menu/GameArt.jsx';
+import { rememberTable } from '../../main-menu/menu.js';
+import { play } from '../../../lib/sfx/index.js';
 
 export default function CampaignGamePage() {
   const { id } = useParams();
@@ -81,6 +84,7 @@ export default function CampaignGamePage() {
       .then(({ campaign: loadedCampaign, characters, members }) => {
         if (!cancelled) {
           setCampaign(loadedCampaign);
+          if (loadedCampaign.status !== 'draft') rememberTable(user.id, loadedCampaign.id);
           setCampaignCharacters(characters ?? []);
           setCampaignMembers(members ?? []);
         }
@@ -95,7 +99,7 @@ export default function CampaignGamePage() {
     return () => {
       cancelled = true;
     };
-  }, [campaignId]);
+  }, [campaignId, user.id]);
 
   const {
     map,
@@ -170,7 +174,8 @@ export default function CampaignGamePage() {
   // Entrar a /campanas/:id significa entrar a jugar: el tablero es el destino
   // inicial. El campamento sigue disponible desde la cabecera, pero ya no es
   // una antesala obligatoria.
-  const [screen, setScreen] = useState('board'); // 'camp' | 'lore' | 'world' | 'locationLore' | 'board'
+  const [chosenScreen, setScreen] = useState(null);
+  const screen = chosenScreen ?? (hasWorldMap ? 'world' : 'board');
   const [travelError, setTravelError] = useState('');
   const loreSeenRef = useRef(false);
   const seenLocationRef = useRef(undefined);
@@ -244,23 +249,17 @@ export default function CampaignGamePage() {
     }
   }
 
-  if (campaignLoading) {
-    return (
-      <div className="flex h-full items-center justify-center bg-night-950 text-bone">
-        <p className="font-display text-lg tracking-wide text-gold">Cargando campaña...</p>
-      </div>
-    );
-  }
+  if (campaignLoading) return <GameLoading />;
 
   if (removedCampaignId === campaignId) {
-    return <Navigate to="/" replace />;
+    return <Navigate to="/campanas" replace />;
   }
 
   if (campaignError) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 bg-night-950 px-4 text-center text-bone">
         <p className="font-display text-xl text-blood">{campaignError}</p>
-        <Link to="/" className="text-gold underline">
+        <Link to="/campanas" className="text-gold underline">
           Volver al hub
         </Link>
       </div>
@@ -275,16 +274,17 @@ export default function CampaignGamePage() {
 
   return (
     <div className="flex h-full flex-col bg-night-950 text-bone">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-gold/20 bg-night-900 px-4 py-2">
+      <header data-combat={combat.active && screen === 'board'} className="flex flex-wrap items-center justify-between gap-2 border-b border-gold/50 bg-gradient-to-b from-[#242628] to-[#100f0e] px-3 py-2 sm:px-4"
+        onClick={(event) => { if (event.target.closest('button,a')) play('ui.click'); }}>
         <div className="min-w-0">
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             <Link
-              to="/"
-              className="rounded-sm border border-gold/25 px-2.5 py-1 font-display text-sm text-gold/80 hover:border-gold hover:text-gold"
+              to="/campanas"
+              className="flex items-center gap-1 border-r border-gold/35 py-1 pr-3 font-display text-sm text-[#edc88f] hover:text-bone"
             >
-              ← Hub
+              <Sigil name="left" size={16} /> Hub
             </Link>
-            <h1 className="truncate font-display text-xl tracking-wide text-gold">
+            <h1 className="max-w-[65vw] truncate font-display text-base tracking-wide text-[#efcf94] sm:text-xl">
               {campaign?.name || 'Mesa de juego'}
             </h1>
             {isDm && isLive && (
@@ -324,17 +324,17 @@ export default function CampaignGamePage() {
             {user?.displayName || user?.username || 'Usuario'} · {isSolo ? 'Aventurero' : isDm ? 'DM' : 'Jugador'}
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           {combat.active && activeCombatant && (
-            <span className="font-display text-sm uppercase tracking-widest text-gold/90">
+            <span className="hud-header-turn font-display text-sm uppercase tracking-widest text-gold/90">
               Ronda {combat.round}
               {' · '}
               {isMyTurn ? (
-                <span className="animate-pulse text-blood">¡TU TURNO!</span>
+                <span className="text-amber-200">¡Tu turno!</span>
               ) : (
                 <span className="text-bone/70">
                   turno de{' '}
-                  <span className={activeCombatant.kind === 'enemigo' ? 'text-blood' : 'text-bone'}>
+                  <span className={activeCombatant.kind === 'enemigo' ? 'text-red-300' : 'text-bone'}>
                     {activeCombatant.name}
                   </span>
                 </span>
@@ -344,17 +344,17 @@ export default function CampaignGamePage() {
           {screen !== 'camp' && (
             <button
               onClick={() => setScreen('camp')}
-              className="rounded-sm border border-gold/40 px-3 py-1 font-display text-sm tracking-wide text-gold hover:bg-gold/10"
+              className="flex items-center gap-2 border border-gold/40 px-2 py-1.5 font-display text-sm tracking-wide text-[#e2bd82] hover:bg-gold/10"
             >
-              ⛺ Campamento
+              <Sigil name="camp" size={18} /> Campamento
             </button>
           )}
           {hasWorldMap && screen === 'board' && (
             <button
               onClick={() => setScreen('world')}
-              className="rounded-sm border border-gold/40 px-3 py-1 font-display text-sm tracking-wide text-gold hover:bg-gold/10"
+              className="flex items-center gap-2 border border-gold/40 px-2 py-1.5 font-display text-sm tracking-wide text-[#e2bd82] hover:bg-gold/10"
             >
-              Mapa de mundo
+              <Sigil name="map" size={18} /> Mapa de mundo
             </button>
           )}
           {isDm && (
@@ -398,7 +398,9 @@ export default function CampaignGamePage() {
         </p>
       )}
 
-      {renderBody()}
+      <SceneFade key={screen} className="flex min-h-0 flex-1 flex-col">
+        {renderBody()}
+      </SceneFade>
     </div>
   );
 
@@ -422,12 +424,8 @@ export default function CampaignGamePage() {
       );
     }
     if (hasWorldMap) {
-      if (!world && worldLoading) {
-        return (
-          <div className="flex flex-1 items-center justify-center">
-            <p className="font-display text-lg text-gold">Cargando mapa de mundo...</p>
-          </div>
-        );
+      if (worldLoading || (world && !chosenScreen)) {
+        return <GameLoading name={campaign.name}>Desplegando el mapa</GameLoading>;
       }
       if (screen === 'lore') {
         return (
@@ -508,13 +506,7 @@ export default function CampaignGamePage() {
   }
 
   function renderBoard() {
-    if (mapLoading) {
-      return (
-        <div className="flex flex-1 items-center justify-center">
-          <p className="font-display text-lg text-gold">Preparando mapa táctico...</p>
-        </div>
-      );
-    }
+    if (mapLoading) return <GameLoading name={campaign.name}>Preparando el tablero</GameLoading>;
     if (loadError || !map) {
       const emptyMessage =
         campaign?.role === 'dm'
@@ -568,7 +560,7 @@ export default function CampaignGamePage() {
               )}
             </div>
             {loadError && <p className="mt-4 text-xs text-bone/35">{loadError}</p>}
-            <Link to="/" className="mt-5 inline-block text-xs text-bone/50 underline hover:text-bone">
+            <Link to="/campanas" className="mt-5 inline-block text-xs text-bone/50 underline hover:text-bone">
               Volver al hub
             </Link>
           </section>
@@ -577,6 +569,7 @@ export default function CampaignGamePage() {
     }
     return (
       <TacticalMap
+        campaignName={campaign.name}
         map={map}
         user={user}
         role={campaign?.role}

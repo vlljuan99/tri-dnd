@@ -66,7 +66,7 @@ export default function NotesPanel({ characterId, onClose }) {
   }
 
   return (
-    <div className="absolute bottom-20 left-1/2 z-20 w-[26rem] max-w-[calc(100%-1.5rem)] -translate-x-1/2 rounded-sm border border-gold/30 bg-night-900/95 p-3 text-bone shadow-2xl backdrop-blur">
+    <div className="hud-context hud-panel absolute left-1/2 z-20 w-[26rem] max-w-[calc(100%-1.5rem)] -translate-x-1/2 rounded-sm border border-gold/30 bg-night-900/95 p-3 text-bone shadow-2xl backdrop-blur">
       <div className="mb-2 flex items-center justify-between gap-2">
         <p className="font-display text-sm tracking-wide text-gold">Tus notas de sesión</p>
         <button onClick={onClose} aria-label="Cerrar notas" className="px-1 text-bone/60 hover:text-bone">

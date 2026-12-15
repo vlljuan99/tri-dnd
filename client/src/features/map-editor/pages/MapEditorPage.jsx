@@ -501,7 +501,7 @@ export default function MapEditorPage() {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 bg-night-950 text-bone">
         <p className="font-display text-xl text-blood">{campaignError}</p>
-        <Link to="/" className="text-gold underline">Volver al hub</Link>
+        <Link to="/campanas" className="text-gold underline">Volver al hub</Link>
       </div>
     );
   }

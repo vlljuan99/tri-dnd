@@ -22,7 +22,7 @@ export default function CampaignArchivePage() {
       <div className="flex min-h-full items-center justify-center bg-night-950 p-6 text-bone">
         <div className="text-center">
           <p className="font-display text-xl text-blood">{error}</p>
-          <Link to="/" className="mt-3 inline-block text-gold underline">Volver a campañas</Link>
+          <Link to="/campanas" className="mt-3 inline-block text-gold underline">Volver a campañas</Link>
         </div>
       </div>
     );

@@ -770,7 +770,7 @@ export default function BibliotecaPage() {
   return (
     <div className="mx-auto max-w-3xl px-4 py-8">
       <div className="mb-2 flex items-center justify-between">
-        <Link to="/" className="font-display text-sm text-ember/80 hover:text-ember">← Campamento</Link>
+        <Link to="/campanas" className="font-display text-sm text-ember/80 hover:text-ember">← Campañas</Link>
         <Link to="/personajes" className="font-display text-sm text-ember/80 hover:text-ember">Personajes →</Link>
       </div>
       <h2 className="mb-1 font-display text-3xl font-semibold text-ink">Biblioteca del DM</h2>

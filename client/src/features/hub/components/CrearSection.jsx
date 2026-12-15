@@ -54,7 +54,7 @@ export default function CrearSection() {
         </div>
       </section>
 
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         <form
           onSubmit={(event) => {
             event.preventDefault();
@@ -67,7 +67,7 @@ export default function CrearSection() {
           <label htmlFor="skirmish-name" className="mt-3 block text-xs uppercase tracking-wider text-ink/50">
             Nombre de la partida
           </label>
-          <div className="mt-1 flex gap-2">
+          <div className="mt-1 flex flex-wrap gap-2">
             <input
               id="skirmish-name"
               value={skirmishName}
@@ -75,7 +75,7 @@ export default function CrearSection() {
               placeholder="Emboscada en el puerto"
               maxLength={80}
               required
-              className="min-w-0 flex-1 rounded-sm border border-ink/30 bg-parchment-100 px-3 py-2 text-sm text-ink placeholder:text-ink/40 focus:border-ochre focus:outline-none"
+              className="min-w-0 grow basis-44 rounded-sm border border-ink/30 bg-parchment-100 px-3 py-2 text-sm text-ink placeholder:text-ink/40 focus:border-ochre focus:outline-none"
             />
             <button
               type="submit"
@@ -98,19 +98,19 @@ export default function CrearSection() {
         >
           <h3 className="font-display text-lg text-ink">Unirse a una mesa</h3>
           <p className="mt-1 text-sm text-ink/60">Introduce el código de invitación que te haya dado el DM.</p>
-          <div className="mt-3 flex gap-2">
+          <div className="mt-3 flex flex-wrap gap-2">
             <input
               value={joinCode}
               onChange={(event) => setJoinCode(event.target.value.toUpperCase())}
               placeholder="Código de invitación"
               maxLength={6}
               required
-              className="min-w-0 flex-1 rounded-sm border border-ink/30 bg-parchment-100 px-3 py-2 font-mono uppercase tracking-widest text-ink placeholder:font-body placeholder:normal-case placeholder:tracking-normal placeholder:text-ink/40 focus:border-ochre focus:outline-none"
+              className="min-w-0 grow basis-44 rounded-sm border border-ink/30 bg-parchment-100 px-3 py-2 font-mono uppercase tracking-widest text-ink placeholder:font-body placeholder:normal-case placeholder:tracking-normal placeholder:text-ink/40 focus:border-ochre focus:outline-none"
             />
             <button
               type="submit"
               disabled={!joinCode.trim()}
-              className="rounded-sm bg-sage px-4 font-display tracking-wide text-parchment-100 hover:bg-sage/90 disabled:opacity-40 disabled:hover:bg-sage"
+              className="rounded-sm bg-sage px-4 py-2 font-display tracking-wide text-parchment-100 hover:bg-sage/90 disabled:opacity-40 disabled:hover:bg-sage"
             >
               Unirse
             </button>

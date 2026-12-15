@@ -250,7 +250,7 @@ export default function IdentidadStep({ progress }) {
     try {
       if (savePromiseRef.current) await savePromiseRef.current;
       await api(`/campaigns/${id}`, { method: 'DELETE' });
-      navigate('/');
+      navigate('/campanas');
     } catch (deleteError) {
       skipAutosaveRef.current = false;
       setDeleting(false);

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRoom } from '../../../store/socket.js';
 import { useReveal } from '../../../store/reveal.js';
+import TurnResources from './TurnResources.jsx';
 
 export function ScreenBanner({
   signal,
@@ -50,22 +51,24 @@ export function ScreenBanner({
     return () => window.removeEventListener('keydown', dismissWithEscape);
   }, [visible]);
 
-  if (!visible) return null;
+  if (!visible || (compact && !signal)) return null;
 
   return (
     <div
-      className="pointer-events-auto absolute inset-0 z-40 flex items-center justify-center bg-night-950/10"
+      className={compact
+        ? 'pointer-events-none absolute inset-x-0 top-[30%] z-30 flex justify-center'
+        : 'pointer-events-auto absolute inset-0 z-40 flex items-center justify-center bg-night-950/10'}
       onClick={() => setVisible(false)}
       role="presentation"
     >
       <div
-        role="dialog"
+        role={compact ? 'status' : 'dialog'}
         aria-live="assertive"
-        className={`relative animate-[screenBannerPop_360ms_ease-out] rounded-md border-2 bg-night-950/95 text-center shadow-2xl backdrop-blur ${
-          compact ? 'border-gold/60 px-7 py-4' : 'border-blood/70 px-8 py-6'
+        className={`relative motion-safe:animate-[screenBannerPop_360ms_ease-out] rounded-md border-2 bg-night-950/95 text-center shadow-2xl backdrop-blur ${
+          compact ? 'max-w-[96%] border-gold/60 px-3 py-2' : 'border-blood/70 px-8 py-6'
         }`}
       >
-        <button
+        {!compact && <button
           type="button"
           aria-label="Cerrar aviso"
           title="Cerrar"
@@ -73,7 +76,7 @@ export function ScreenBanner({
           className="absolute right-2 top-1 text-lg text-bone/40 hover:text-bone"
         >
           ×
-        </button>
+        </button>}
         {children}
       </div>
       <style>{`@keyframes screenBannerPop{0%{transform:scale(0.8);opacity:0}60%{transform:scale(1.04)}100%{transform:scale(1);opacity:1}}`}</style>
@@ -109,13 +112,13 @@ export default function CombatAlert() {
   );
 }
 
-export function TurnAlert({ trigger }) {
+export function TurnAlert({ trigger, round, combatant, control }) {
   return (
-    <ScreenBanner signal={trigger} duration={2200} skipInitial compact>
-      <p className="font-display text-2xl uppercase tracking-[0.2em] text-gold drop-shadow">
-        ¡Tu turno!
+    <ScreenBanner signal={trigger} duration={1700} skipInitial compact>
+      <p className="mb-1 font-display text-lg tracking-widest text-[#ffd893]">
+        Ronda {round} · ¡Tu turno!
       </p>
-      <p className="mt-1 text-xs text-bone/60">Es hora de actuar.</p>
+      {combatant && !combatant.downed && <TurnResources combatant={combatant} control={control} />}
     </ScreenBanner>
   );
 }

@@ -9,7 +9,7 @@ import { useTokenMovement } from './useTokenMovement.js';
 export function useTacticalMap(campaignId, { user, role, enabled = true, version = 0, floorId = null, playerView = false } = {}) {
   const repository = useMemo(() => tacticalMapRepository, []);
   const [map, setMap] = useState(null);
-  const [loading, setLoading] = useState(Boolean(enabled));
+  const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [saveError, setSaveError] = useState('');
   const [savingTokenId, setSavingTokenId] = useState(null);

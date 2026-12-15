@@ -1,4 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { nextTurnPreview } from '../domain/turnOrder.js';
+import { ConditionIcon, HudIcon } from '../icons/HudIcon.jsx';
+import { play } from '../../../lib/sfx/index.js';
 import { motion, useReducedMotion } from 'framer-motion';
 import { buildInitiativeStrip } from '../domain/initiativeStrip.js';
 import { conditionLabel } from '../domain/conditions.js';
@@ -36,9 +39,11 @@ function portraitRing({ active, mine, kind, state }) {
 /** Resumen para el `title`: lo mismo que se pinta, pero en palabras. */
 function entryTitle(entry) {
   const parts = [`${entry.name} · Ini ${entry.initiativePending ? 'tirando…' : entry.initiative ?? '—'}`];
+  if (entry.active) parts.push('Turno actual');
+  if (entry.next) parts.push('Turno siguiente');
   if (entry.helpFrom) parts.push(`Le ayuda ${entry.helpFrom}`);
   if (entry.healthLabel && entry.kind !== 'pj') parts.push(entry.healthLabel);
-  if (entry.hp) parts.push(`${entry.hp.current}/${entry.hp.max} PG${entry.hp.temp > 0 ? ` +${entry.hp.temp} temp.` : ''}`);
+  if (entry.hp && entry.showNumbers) parts.push(`${entry.hp.current}/${entry.hp.max} PG${entry.hp.temp > 0 ? ` +${entry.hp.temp} temp.` : ''}`);
   if (entry.state === 'dead') parts.push('Muerto');
   if (entry.state === 'dying') parts.push('Agonizando');
   if (entry.state === 'stable') parts.push('Estable');
@@ -79,9 +84,10 @@ function InitiativeCard({ entry, selected, onSelect }) {
       type="button"
       disabled={!entry.tokenId}
       aria-current={entry.active ? 'true' : undefined}
+      data-next={entry.next}
       aria-label={entryTitle(entry)}
       title={entryTitle(entry)}
-      onClick={() => entry.tokenId && onSelect(entry.tokenId)}
+      onClick={() => { play('ui.click'); onSelect(entry.tokenId); }}
       className={`tactical-initiative-card relative flex w-12 shrink-0 flex-col items-center gap-1 rounded-sm px-0.5 py-1 transition-transform duration-200 disabled:cursor-default ${
         entry.active ? '-translate-y-1' : ''
       } ${selected ? 'bg-gold/10' : entry.tokenId ? 'hover:bg-bone/5' : ''}`}
@@ -100,9 +106,7 @@ function InitiativeCard({ entry, selected, onSelect }) {
         {entry.imageUrl ? (
           <img src={entry.imageUrl} alt="" className={`h-full w-full object-cover ${dead ? 'opacity-50' : ''}`} />
         ) : (
-          <span className={`font-display text-sm ${entry.kind === 'enemigo' ? 'text-blood/80' : 'text-gold/70'}`}>
-            {entry.name?.[0]?.toUpperCase() ?? '?'}
-          </span>
+          <HudIcon name={entry.kind === 'enemigo' ? 'rival' : 'aliado'} />
         )}
 
         {/* Muerto de verdad: cruz sobre el retrato, igual que sobre el token */}
@@ -116,7 +120,7 @@ function InitiativeCard({ entry, selected, onSelect }) {
             Mientras su jugador no ha tirado (ritual, Fase 4c), un dado latiendo. */}
         <span
           className={`absolute -bottom-px left-0 right-0 bg-night-950/85 text-center font-mono text-[0.5rem] leading-[0.7rem] ${
-            entry.initiativePending ? 'animate-pulse text-gold' : 'text-bone/70'
+            entry.initiativePending ? 'motion-safe:animate-pulse text-gold' : 'text-bone/90'
           }`}
         >
           {entry.initiativePending ? '···' : entry.initiative ?? '—'}
@@ -144,7 +148,7 @@ function InitiativeCard({ entry, selected, onSelect }) {
       )}
 
       {/* Fase 4d: el estado de un enemigo con palabras, sin números */}
-      {entry.healthLabel && entry.kind !== 'pj' && entry.state !== 'dead' && (
+      {entry.next ? <span className="hud-up-next">Después</span> : entry.healthLabel && entry.kind !== 'pj' && entry.state !== 'dead' && (
         <span
           className={`w-full truncate text-center text-[0.5rem] leading-none ${
             entry.healthLabel === 'ileso' ? 'text-bone/45' : 'text-blood/75'
@@ -169,9 +173,7 @@ function InitiativeCard({ entry, selected, onSelect }) {
           {entry.stance && <span className="text-gold/80">{entry.stance === 'esquivar' ? '◈' : '↔'}</span>}
           {entry.helpFrom && <span className="text-moss">Ayu</span>}
           {visibleConditions.map((cond) => (
-            <span key={cond} className="tactical-condition text-blood/90">
-              {conditionLabel(cond).slice(0, 3)}
-            </span>
+            <ConditionIcon key={cond} name={cond} />
           ))}
           {extraConditions > 0 && <span className="text-blood/70">+{extraConditions}</span>}
         </span>
@@ -190,6 +192,15 @@ export default function InitiativeStrip({
   onSelect,
 }) {
   const [detailOpen, setDetailOpen] = useState(false);
+  const track = useRef(null);
+  const { next } = nextTurnPreview(combat.combatants, combat.turnId);
+  useEffect(() => {
+    const list = track.current;
+    const current = list?.querySelector('[aria-current=true]');
+    if (!current) return;
+    list.scrollLeft += current.getBoundingClientRect().left - list.getBoundingClientRect().left
+      + (current.offsetWidth - list.clientWidth) / 2;
+  }, [combat.turnId, combat.combatants.length]);
   const entries = buildInitiativeStrip({
     combatants: combat.combatants,
     tokens,
@@ -209,11 +220,11 @@ export default function InitiativeStrip({
           <span>Ronda</span>
           <strong>{combat.round}</strong>
         </div>
-        <div className="tactical-initiative-track flex min-w-0 items-stretch gap-0.5 overflow-x-auto" aria-label="Orden de iniciativa">
+        <div ref={track} className="tactical-initiative-track flex min-w-0 items-stretch gap-0.5 overflow-x-auto" aria-label="Orden de iniciativa">
           {entries.map((entry) => (
             <InitiativeCard
               key={entry.id}
-              entry={entry}
+              entry={{ ...entry, showNumbers: isDm || entry.kind === 'pj', next: !entry.active && entry.id === next?.id && combat.turnId != null }}
               selected={Boolean(entry.tokenId) && entry.tokenId === selectedTokenId}
               onSelect={onSelect}
             />

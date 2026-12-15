@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { api } from '../../../api.js';
+import { Sigil } from '../../main-menu/GameArt.jsx';
+import { play } from '../../../lib/sfx/index.js';
 
 /**
  * Escena de campamento (Fase 9): pantalla-hogar de la campaña, estilo "menú
@@ -28,11 +30,12 @@ const PATH_SPOT = { x: 55, y: 24 };
 const CHEST_SPOT = { x: 16, y: 79 };
 const DIARY_SPOT = { x: 78.5, y: 78 };
 
-function Hotspot({ x, y, label, sublabel, onClick, to, dimmed = false }) {
+function Hotspot({ x, y, label, icon = 'camp', sublabel, onClick, to, dimmed = false }) {
+  const reduced = useReducedMotion();
   const body = (
     <motion.span
-      whileHover={dimmed ? undefined : { scale: 1.08 }}
-      whileTap={dimmed ? undefined : { scale: 0.96 }}
+      whileHover={dimmed || reduced ? undefined : { scale: 1.08 }}
+      whileTap={dimmed || reduced ? undefined : { scale: 0.96 }}
       className="group relative flex flex-col items-center"
     >
       {/* halo que se enciende al pasar el ratón */}
@@ -43,27 +46,27 @@ function Hotspot({ x, y, label, sublabel, onClick, to, dimmed = false }) {
         />
       )}
       <span
-        className={`relative whitespace-nowrap rounded-sm border px-2 py-0.5 font-display text-xs tracking-wide backdrop-blur-sm transition-colors ${
+        className={`relative flex items-center gap-2 whitespace-nowrap border px-3 py-1.5 font-display text-xs tracking-wide shadow-lg backdrop-blur-sm transition-colors ${
           dimmed
             ? 'border-bone/15 bg-night-950/60 text-bone/40'
-            : 'border-gold/40 bg-night-950/70 text-gold group-hover:border-gold group-hover:bg-night-900/90'
+            : 'border-gold/80 bg-night-950/85 text-[#f4d392] group-hover:border-[#ffe6a3] group-hover:bg-[#481c11]'
         }`}
       >
-        {label}
+        <Sigil name={icon} size={17} /> {label}
       </span>
       {sublabel && (
-        <span className="relative mt-0.5 rounded-sm bg-night-950/60 px-1 text-[0.6rem] text-bone/70">
+        <span className="relative mt-0.5 rounded-sm bg-night-950/80 px-2 text-xs text-bone/90">
           {sublabel}
         </span>
       )}
     </motion.span>
   );
 
-  const positionClass = 'absolute -translate-x-1/2 -translate-y-1/2';
+  const positionClass = 'absolute -translate-x-1/2 -translate-y-1/2 cursor-pointer focus-visible:outline-gold';
   const style = { left: `${x}%`, top: `${y}%` };
   if (dimmed) {
     return (
-      <span className={positionClass} style={style}>
+      <span className={`${positionClass} pointer-events-none`} style={style}>
         {body}
       </span>
     );
@@ -84,11 +87,20 @@ function Hotspot({ x, y, label, sublabel, onClick, to, dimmed = false }) {
 
 // Panel superpuesto de la escena (compañía, diario, cofre, camino cerrado)
 function CampPanel({ title, onClose, children }) {
+  const reduced = useReducedMotion();
+  useEffect(() => {
+    function dismiss(event) {
+      if (event.key === 'Escape') onClose();
+    }
+    window.addEventListener('keydown', dismiss);
+    return () => window.removeEventListener('keydown', dismiss);
+  }, [onClose]);
   return (
     <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
+      transition={reduced ? { duration: 0 } : undefined}
       className="absolute inset-0 z-20 flex items-center justify-center bg-night-950/60 p-4"
       onClick={onClose}
     >
@@ -96,7 +108,7 @@ function CampPanel({ title, onClose, children }) {
         initial={{ opacity: 0, y: 16, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={{ opacity: 0, y: 8, scale: 0.98 }}
-        transition={{ duration: 0.18 }}
+        transition={{ duration: reduced ? 0 : 0.18 }}
         onClick={(e) => e.stopPropagation()}
         className="max-h-full w-full max-w-md overflow-y-auto rounded-sm border border-gold/30 bg-night-900/95 p-4 text-bone shadow-2xl backdrop-blur"
       >
@@ -201,14 +213,34 @@ export default function CampScene({
 }) {
   const [panel, setPanel] = useState(null); // 'hoguera' | 'diario' | 'cofre'
   const scrollerRef = useRef(null);
+  const reduced = useReducedMotion();
+  const [pan, setPan] = useState({ left: false, right: false });
+
+  function updatePan() {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const left = el.scrollLeft > 1;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+    setPan((prev) => prev.left === left && prev.right === right ? prev : { left, right });
+  }
+
+  function explore(direction) {
+    const el = scrollerRef.current;
+    el.scrollBy({ left: direction * el.clientWidth * 0.8, behavior: reduced ? 'instant' : 'smooth' });
+  }
 
   // En pantallas estrechas (móvil) la imagen desborda con paneo horizontal:
   // arrancar centrado en la hoguera, no en el borde izquierdo del claro
   function centerScroll() {
     const el = scrollerRef.current;
     if (el) el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2;
+    updatePan();
   }
-  useEffect(centerScroll, []);
+  useEffect(() => {
+    const observer = new ResizeObserver(centerScroll);
+    observer.observe(scrollerRef.current);
+    return () => observer.disconnect();
+  }, []);
 
   // Solo los PJ acampan en las tiendas (los jefes/PNJ del DM no); el tuyo
   // primero para que siempre tenga tienda aunque haya más de cuatro.
@@ -218,15 +250,9 @@ export default function CampScene({
   }, [characters, user]);
   const ownCharacter = campers.find((c) => c.user_id === user?.id) ?? null;
 
-  function takePath() {
-    onTakePath();
-  }
-
   return (
-    <motion.div
-      initial={{ opacity: 0, scale: 1.03 }}
-      animate={{ opacity: 1, scale: 1 }}
-      transition={{ duration: 0.5, ease: 'easeOut' }}
+    <div
+      onClickCapture={(event) => { if (event.target.closest('button,a')) play('ui.click'); }}
       className="relative flex-1 overflow-hidden bg-night-950"
     >
       {/* fondo difuminado para las franjas laterales en pantallas muy anchas */}
@@ -236,7 +262,7 @@ export default function CampScene({
         style={{ backgroundImage: 'url(/campamento.jpg)' }}
       />
 
-      <div ref={scrollerRef} className="absolute inset-0 overflow-auto">
+      <div ref={scrollerRef} onScroll={updatePan} className="absolute inset-0 overflow-auto">
         <div className="flex h-full w-max min-w-full items-center justify-center">
           <div className="relative h-full">
             <img
@@ -250,7 +276,7 @@ export default function CampScene({
             {/* resplandor vivo de la hoguera */}
             <motion.span
               aria-hidden
-              animate={{ opacity: [0.25, 0.5, 0.3, 0.45, 0.25] }}
+              animate={{ opacity: reduced ? 0.35 : [0.25, 0.5, 0.3, 0.45, 0.25] }}
               transition={{ duration: 3.6, repeat: Infinity, ease: 'easeInOut' }}
               className="pointer-events-none absolute h-[46%] w-[32%] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[radial-gradient(circle,rgba(255,150,50,0.5)_0%,rgba(255,110,30,0.15)_45%,transparent_70%)] mix-blend-screen"
               style={{ left: `${FIRE_SPOT.x}%`, top: `${FIRE_SPOT.y}%` }}
@@ -259,13 +285,14 @@ export default function CampScene({
             {/* camino a la mesa de juego */}
             <Hotspot
               {...PATH_SPOT}
-              label="⚔ Partir de aventura"
+              icon="map"
+              label="Partir de aventura"
               sublabel="volver a la mesa de juego"
-              onClick={takePath}
+              onClick={onTakePath}
             />
 
             {/* hoguera: la compañía */}
-            <Hotspot {...FIRE_SPOT} label="🔥 La compañía" onClick={() => setPanel('hoguera')} />
+            <Hotspot {...FIRE_SPOT} icon="fire" label="La compañía" onClick={() => setPanel('hoguera')} />
 
             {/* tiendas: fichas de personaje */}
             {TENT_SPOTS.map((spot, i) => {
@@ -275,7 +302,7 @@ export default function CampScene({
                   <Hotspot
                     key={i}
                     {...spot}
-                    label={`⛺ ${character.name}`}
+                    label={character.name}
                     sublabel={character.user_id === user?.id ? 'tu tienda' : undefined}
                     to={`/personajes/${character.id}`}
                   />
@@ -284,21 +311,37 @@ export default function CampScene({
               // primera tienda libre: invita a montar la tuya si aún no tienes PJ
               if (!isDm && !ownCharacter && i === campers.length) {
                 return (
-                  <Hotspot key={i} {...spot} label="⛺ Monta tu tienda" sublabel="crea tu personaje" to="/personajes" />
+                  <Hotspot key={i} {...spot} label="Monta tu tienda" sublabel="crea tu personaje" to="/personajes" />
                 );
               }
-              return <Hotspot key={i} {...spot} label="⛺ Tienda libre" dimmed />;
+              return <Hotspot key={i} {...spot} label="Tienda libre" dimmed />;
             })}
 
             {/* diario de campaña */}
-            <Hotspot {...DIARY_SPOT} label="📖 Diario de campaña" onClick={() => setPanel('diario')} />
+            <Hotspot {...DIARY_SPOT} icon="book" label="Diario de campaña" onClick={() => setPanel('diario')} />
 
             {/* cofre del grupo */}
-            <Hotspot {...CHEST_SPOT} label="🧰 Cofre" onClick={() => setPanel('cofre')} />
+            <Hotspot {...CHEST_SPOT} icon="chest" label="Cofre" onClick={() => setPanel('cofre')} />
           </div>
         </div>
       </div>
 
+      {(pan.left || pan.right) && !panel && (
+        <nav aria-label="Explorar el campamento"
+          className="absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center border border-gold/60 bg-night-950/90 text-[#f4d392]">
+          <button type="button" aria-label="Explorar a la izquierda" className="p-3 disabled:opacity-30"
+            disabled={!pan.left} onClick={() => explore(-1)}>
+            <Sigil name="left" />
+          </button>
+          <button type="button" onClick={centerScroll} className="flex items-center gap-2 px-2 py-3 font-display text-sm">
+            <Sigil name="fire" size={18} /> Hoguera
+          </button>
+          <button type="button" aria-label="Explorar a la derecha" className="p-3 disabled:opacity-30"
+            disabled={!pan.right} onClick={() => explore(1)}>
+            <Sigil name="right" />
+          </button>
+        </nav>
+      )}
       <AnimatePresence>
         {panel === 'hoguera' && (
           <CampPanel key="hoguera" title="La compañía" onClose={() => setPanel(null)}>
@@ -398,6 +441,6 @@ export default function CampScene({
         )}
 
       </AnimatePresence>
-    </motion.div>
+    </div>
   );
 }

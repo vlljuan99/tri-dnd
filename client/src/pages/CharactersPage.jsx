@@ -224,7 +224,7 @@ export default function CharactersPage() {
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-8">
-      <div className="mb-6 flex items-center justify-between gap-3">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <h2 className="font-display text-3xl font-semibold text-ink">Personajes y criaturas</h2>
         <div className="flex gap-2">
           <Link
@@ -243,7 +243,7 @@ export default function CharactersPage() {
       ) : (
         <div className="space-y-10">
           <section>
-            <div className="mb-3 flex items-center justify-between gap-3">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h3 className="font-display text-xl font-semibold text-ink">Personajes jugadores</h3>
                 <p className="text-sm text-ink/55">Aventureros que pertenecen a un jugador.</p>

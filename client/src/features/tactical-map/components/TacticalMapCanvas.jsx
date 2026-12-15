@@ -1,5 +1,7 @@
-import { Canvas, useThree } from '@react-three/fiber';
-import { useEffect, useMemo, useRef } from 'react';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { GameLoading } from '../../main-menu/GameArt.jsx';
 import * as THREE from 'three';
 import { cellGroundY, tokenGroundY } from '../domain/elevation.js';
 import { buildBoardElevation } from '../domain/pathfinding.js';
@@ -84,8 +86,16 @@ function PointerMissedMovement({ register, measureMode, onGroundClick, onMeasure
   return null;
 }
 
+function FirstFrame({ pending, onReady }) {
+  useFrame(() => {
+    if (pending.current === 0) onReady(true);
+  });
+  return null;
+}
+
 export default function TacticalMapCanvas({
   map,
+  campaignName,
   user,
   role,
   selectedTokenId,
@@ -120,6 +130,15 @@ export default function TacticalMapCanvas({
   combatants = [],
 }) {
   const missedHandlerRef = useRef(null);
+  const pending = useRef(0);
+  const reduced = useReducedMotion();
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    if (ready) return;
+    // Una textura lenta no debe ocultar el tablero ni retrasar la partida.
+    const timer = setTimeout(() => setReady(true), 3000);
+    return () => clearTimeout(timer);
+  }, [ready]);
   // Relieve del tablero: todo lo que se apoya en el suelo (fichas, contorno de
   // alcance, camino, terreno) sube con la cornisa en la que cae. Es el mismo
   // mapa de niveles que usa el pathfinding para cobrar la subida.
@@ -131,7 +150,7 @@ export default function TacticalMapCanvas({
     ((map.wallLightEvery ?? 0) > 0 && (map.rooms ?? []).some((room) => room.wallEdges?.length));
   const lighting = sceneLighting(map, hasLights);
 
-  return (
+  const scene = (
     <Canvas
       className="h-full w-full"
       dpr={[1, 1.5]}
@@ -152,7 +171,8 @@ export default function TacticalMapCanvas({
           missedHandlerRef.current = handler;
         }}
       />
-      <MapFloor map={map} />
+      <MapFloor map={map} pending={pending} />
+      {!ready && <FirstFrame pending={pending} onReady={setReady} />}
       <MapGrid map={map} visible={showGrid} />
       {/* Fase 3 (añadido): barrido al revelar una sala y brillo de trampa descubierta */}
       <RevealEffects map={map} />
@@ -253,5 +273,18 @@ export default function TacticalMapCanvas({
           );
         })}
     </Canvas>
+  );
+  return (
+    <>
+      {scene}
+      <AnimatePresence>
+        {!ready && (
+          <motion.div className="absolute inset-0 z-30" exit={{ opacity: 0 }}
+            transition={{ duration: reduced ? 0 : 0.22 }}>
+            <GameLoading name={campaignName}>Preparando el tablero</GameLoading>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </>
   );
 }

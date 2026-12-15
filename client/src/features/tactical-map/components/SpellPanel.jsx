@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { boardSpells, spellAvailability } from '../domain/hud.js';
+import HudSlot, { useSlotKeys } from './HudSlot.jsx';
 import { api } from '../../../api.js';
 
 const AREA_LABEL = {
@@ -6,7 +8,7 @@ const AREA_LABEL = {
 };
 
 export default function SpellPanel({
-  characterId,
+  character, combatant, control, combatActive,
   campaignId,
   selection,
   validation,
@@ -18,30 +20,18 @@ export default function SpellPanel({
   onCast,
   onClose,
 }) {
-  const [character, setCharacter] = useState(null);
   const [loadError, setLoadError] = useState('');
   const [loadingSpell, setLoadingSpell] = useState(null);
-
+  const keys = useSlotKeys(!selection);
+  const mounted = useRef(false);
   useEffect(() => {
-    let cancelled = false;
-    api(`/characters/${characterId}`)
-      .then(({ character: next }) => {
-        if (!cancelled) setCharacter(next);
-      })
-      .catch((cause) => {
-        if (!cancelled) setLoadError(cause.message || 'No se pudo cargar la lista de conjuros.');
-      });
-    return () => { cancelled = true; };
-  }, [characterId]);
-
-  const available = useMemo(() => {
-    if (!character) return [];
-    const prepared = new Set(character.spells?.prepared ?? []);
-    return (character.spells?.known ?? [])
-      .filter((spell) => Number(spell.level) === 0 || prepared.has(spell.index))
-      .filter((spell) => spell.attackType || spell.hasDamage || spell.area)
-      .sort((a, b) => Number(a.level) - Number(b.level) || a.name.localeCompare(b.name));
-  }, [character]);
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  const available = boardSpells(character);
+  const slots = Object.entries(character?.spells?.slots ?? {}).filter(([, count]) => count > 0);
+  const context = { character, combatant, control, combatActive };
+  const casting = selection && spellAvailability(selection.data.casting_time, context);
 
   async function choose(spell) {
     setLoadingSpell(spell.index);
@@ -49,7 +39,7 @@ export default function SpellPanel({
     try {
       const suffix = campaignId ? `?campaignId=${campaignId}` : '';
       const detail = await api(`/srd/spells/${encodeURIComponent(spell.index)}${suffix}`);
-      onSelect({ spell, data: detail.data, slotLevel: Number(spell.level) || 0 });
+      if (mounted.current) onSelect({ spell, data: detail.data, slotLevel: Number(spell.level) || 0 });
     } catch (cause) {
       setLoadError(cause.message || 'No se pudo cargar el conjuro.');
     } finally {
@@ -58,28 +48,54 @@ export default function SpellPanel({
   }
 
   return (
-    <div className="absolute left-3 top-28 z-30 max-h-[62vh] w-[22rem] max-w-[calc(100%-1.5rem)] overflow-y-auto rounded-sm border border-violet-300/45 bg-night-900/95 p-3 text-bone shadow-2xl backdrop-blur sm:left-4">
+    <div ref={keys} className={`hud-panel absolute z-30 ${selection ? "hud-context hud-spell-aim left-3" : "hud-context left-1/2 -translate-x-1/2"} w-[22rem] max-w-[calc(100%-1.5rem)] overflow-y-auto rounded-sm border border-violet-300/45 bg-night-900/95 p-3 text-bone shadow-2xl backdrop-blur`}>
       <div className="flex items-center justify-between gap-2">
-        <p className="font-display text-sm tracking-wide text-violet-200">Lanzar conjuro</p>
-        <button type="button" onClick={onClose} className="px-1 text-bone/55 hover:text-bone" aria-label="Cerrar">✕</button>
+        <p className="font-display text-sm tracking-wide text-violet-200">{selection?.spell.name || 'Lanzar conjuro'}</p>
+        {selection && (
+          <button type="button" onClick={() => onSelect(null)} className="ml-auto p-1 text-xs text-violet-100 hover:underline">
+            Cambiar
+          </button>
+        )}
+        <button type="button" onClick={onClose} className="size-8 shrink-0 text-bone/80 hover:text-bone" aria-label="Cerrar conjuros">✕</button>
       </div>
 
+      {(loadError || error) && <p role="alert" className="sticky top-0 z-10 bg-night-900 text-xs text-red-200">{loadError || error}</p>}
       {!selection && (
         <>
-          <p className="mt-1 text-xs text-bone/55">Elige un conjuro preparado con ataque, daño o área.</p>
-          <div className="mt-3 space-y-1.5">
-            {available.map((spell) => (
-              <button
-                key={spell.index}
-                type="button"
-                disabled={loadingSpell === spell.index}
-                onClick={() => choose(spell)}
-                className="flex w-full items-center justify-between gap-2 rounded-sm border border-bone/15 px-2.5 py-2 text-left text-sm hover:border-violet-300/60 hover:bg-violet-300/10 disabled:opacity-50"
-              >
-                <span className="truncate">{spell.name}</span>
-                <span className="shrink-0 text-xs text-bone/45">{Number(spell.level) === 0 ? 'truco' : `nivel ${spell.level}`}</span>
-              </button>
-            ))}
+          <div className="mt-3 space-y-2">
+            {slots.length > 0 && (
+              <>
+                <p className="text-xs text-bone/70">Espacios de la ficha · Sin descuento automático</p>
+                <div className="flex flex-wrap gap-3">
+                  {slots.map(([level, count]) => {
+                    const total = Math.min(20, Number(count));
+                    const used = Number(character.spells.slotsUsed?.[level]) || 0;
+                    const label = `Nivel ${level} · ${Math.max(0, total - used)} de ${total} espacios`;
+                    return (
+                      <span key={level} className="flex items-center gap-1 text-xs text-violet-200" role="img" aria-label={label} title={label}>
+                        N{level}
+                        {Array.from({ length: total }, (_, i) => <i key={i} className={`size-2 rotate-45 border border-violet-300 ${i >= used ? 'bg-violet-300' : ''}`} />)}
+                      </span>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+            <div className="hud-pocket">
+              {available.map((spell, index) => {
+                const order = index + 1;
+                const { cost, reason } = spellAvailability(spell.castingTime, context);
+                return (
+                  <HudSlot key={spell.index} icon={spell.area ? 'area' : 'conjuros'}
+                    label={spell.name} shortcut={order <= 9 ? String(order) : null}
+                    hint={`${cost} · Apuntar en el tablero`} tone="spell"
+                    reason={loadingSpell ? 'Preparando el conjuro…' : reason}
+                    onNotice={setLoadError} run={() => choose(spell)}>
+                    <small>{Number(spell.level) === 0 ? 'Truco' : `N${spell.level}`} · {cost}</small>
+                  </HudSlot>
+                );
+              })}
+            </div>
             {character && available.length === 0 && (
               <p className="text-sm text-bone/45">No hay conjuros preparados.</p>
             )}
@@ -88,52 +104,47 @@ export default function SpellPanel({
       )}
 
       {selection && (
-        <div className="mt-2">
-          <button type="button" onClick={() => onSelect(null)} className="text-xs text-violet-200/75 hover:text-violet-200">
-            ← Cambiar conjuro
-          </button>
-          <p className="mt-2 font-display text-base text-violet-100">{selection.spell.name}</p>
-          <p className="mt-1 text-xs text-bone/55">
-            {selection.area
-              ? `Plantilla: ${AREA_LABEL[selection.area.type] ?? selection.area.type}, ${selection.area.size * 5} pies.`
-              : 'Pulsa una criatura del tablero para fijarla como objetivo.'}
-          </p>
-          <p className="mt-1 text-xs text-bone/70">
-            {selection.aim
+        <div>
+          <p className="text-sm text-bone/90">
+            {selection.area && `${AREA_LABEL[selection.area.type] ?? selection.area.type} · ${selection.area.size * 5} pies · `}
+            {selection.aim && (selection.area || selection.target)
               ? validation?.ok
                 ? affectedNames.length
-                  ? `Afecta a: ${affectedNames.join(', ')}.`
+                  ? `Afecta a ${affectedNames.join(', ')}.`
                   : 'La plantilla no contiene criaturas visibles.'
                 : validation?.error
               : selection.area
                 ? 'Pulsa una casilla para colocar el centro o elegir la dirección.'
-                : 'Esperando objetivo…'}
+                : 'Elige una criatura en el tablero.'}
           </p>
-          {Number(selection.spell.level) > 0 && (
-            <label className="mt-3 flex items-center justify-between gap-2 text-xs text-bone/65">
-              Espacio de nivel
-              <select
-                value={selection.slotLevel}
-                onChange={(event) => onSlotLevel(Number(event.target.value))}
-                className="rounded-sm border border-bone/20 bg-night-950 px-2 py-1 text-bone"
-              >
-                {Array.from({ length: 10 - Number(selection.spell.level) }, (_, index) => Number(selection.spell.level) + index).map((level) => (
-                  <option key={level} value={level}>{level}</option>
-                ))}
-              </select>
-            </label>
-          )}
-          <button
-            type="button"
-            disabled={busy || !selection.aim || !validation?.ok || (!selection.area && !selection.target)}
-            onClick={onCast}
-            className="mt-3 w-full rounded-sm bg-violet-200 px-3 py-2 font-display text-sm text-night-950 hover:bg-violet-100 disabled:opacity-35"
-          >
-            {busy ? 'Resolviendo…' : 'Lanzar'}
-          </button>
+          {!selection.aim && casting.reason && <p role="alert" className="text-sm text-red-200">{casting.reason}</p>}
+          {selection.aim && (selection.area || selection.target) && <div className="mt-2 flex items-center gap-2">
+            {Number(selection.spell.level) > 0 && (
+              <label className="flex shrink-0 items-center gap-2 text-sm text-bone/80">
+                Nivel
+                <select
+                  value={selection.slotLevel}
+                  onChange={(event) => onSlotLevel(Number(event.target.value))}
+                  className="rounded-sm border border-bone/20 bg-night-950 px-2 py-1 text-bone"
+                >
+                  {Array.from({ length: 10 - Number(selection.spell.level) }, (_, index) => Number(selection.spell.level) + index).map((level) => (
+                    <option key={level} value={level}>{level}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <button
+              type="button"
+              title={casting.reason || casting.cost}
+              disabled={busy || Boolean(casting.reason) || !selection.aim || !validation?.ok || (!selection.area && !selection.target)}
+              onClick={onCast}
+              className="flex-1 rounded-sm bg-violet-200 px-3 py-2 font-display text-sm text-night-950 hover:bg-violet-100 disabled:opacity-35"
+            >
+              {busy ? 'Resolviendo…' : casting.reason || 'Lanzar'}
+            </button>
+          </div>}
         </div>
       )}
-      {(loadError || error) && <p className="mt-2 text-xs text-blood">{loadError || error}</p>}
     </div>
   );
 }

@@ -2173,8 +2173,6 @@ export function setupSockets(io) {
 
       const row = db.prepare('SELECT * FROM combatants WHERE id = ? AND campaign_id = ?').get(combatantId, campaignId);
       if (!row) return cb?.({ error: 'Combatiente no encontrado' });
-      let previousHpForVisual = null;
-      let nextHpForVisual = null;
 
       if (membership.role !== 'dm') {
         if (row.kind !== 'pj' || !row.character_id) return cb?.({ error: 'No puedes editar este combatiente' });
@@ -2197,6 +2195,8 @@ export function setupSockets(io) {
 
       const row = db.prepare('SELECT * FROM combatants WHERE id = ? AND campaign_id = ?').get(combatantId, campaignId);
       if (!row) return cb?.({ error: 'Combatiente no encontrado' });
+      let previousHpForVisual = null;
+      let nextHpForVisual = null;
 
       if (typeof name === 'string' && name.trim()) {
         db.prepare('UPDATE combatants SET name = ? WHERE id = ?').run(name.trim().slice(0, 60), row.id);

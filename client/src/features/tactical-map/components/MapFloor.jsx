@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useMemo } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useMemo } from 'react';
 import { useFrame, useLoader } from '@react-three/fiber';
 import * as THREE from 'three';
 import { disabledCellsToSet, cellKey } from '../domain/cells.js';
@@ -387,7 +387,17 @@ function BoardLights({ map }) {
 
 // Suelo del tablero compuesto: cada sala visible se pinta por separado, con
 // su imagen (subida o generada en el editor) o con piedra lisa si no tiene.
-export default function MapFloor({ map }) {
+// El suelo de piedra permite jugar aunque la ilustración tarde en llegar.
+// Cada Suspense cuenta solo mientras su textura está pendiente.
+function PendingFloor({ pending, room, gridSize }) {
+  useLayoutEffect(() => {
+    pending.current++;
+    return () => { pending.current--; };
+  }, [pending]);
+  return <RoomPlainFloor room={room} gridSize={gridSize} />;
+}
+
+export default function MapFloor({ map, pending }) {
   // Compatibilidad con mapas sin salas (datos de prueba): un solo rectángulo
   const rooms = map.rooms?.length
     ? map.rooms
@@ -416,7 +426,7 @@ export default function MapFloor({ map }) {
       {rooms.map((room) => (
         <group key={room.id}>
           {room.backgroundUrl ? (
-            <Suspense fallback={<RoomPlainFloor room={room} gridSize={map.gridSize} />}>
+            <Suspense fallback={<PendingFloor pending={pending} room={room} gridSize={map.gridSize} />}>
               <RoomImageFloor room={room} gridSize={map.gridSize} />
             </Suspense>
           ) : (

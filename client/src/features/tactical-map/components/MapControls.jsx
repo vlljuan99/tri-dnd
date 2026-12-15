@@ -133,6 +133,7 @@ export default function MapControls({
 
   return (
     <div className="tactical-controls pointer-events-auto flex w-[7.25rem] flex-col gap-1.5">
+      <IconButton className="hud-chat-shortcut" label="Abrir mesa y chat" icon="table" active={drawerOpen} onClick={onToggleDrawer} />
       {canNudgeSelected && (
         <div className={PANEL}>
           <p className="tactical-control-heading mb-1 truncate px-1 text-center font-display text-[0.58rem] uppercase tracking-[0.14em] text-gold/55">

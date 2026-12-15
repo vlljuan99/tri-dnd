@@ -5,11 +5,11 @@
  * Lo que queda del turno, en palabras: ['la acción', 'la acción adicional',
  * '15 pies']. `remaining` son casillas de movimiento (5 pies cada una).
  */
-export function unspentTurnResources({ combatant, remaining = null } = {}) {
+export function unspentTurnResources({ combatant, remaining = null, canAct = true } = {}) {
   if (!combatant) return [];
   const left = [];
-  if (!combatant.actionUsed) left.push('la acción');
-  if (!combatant.bonusUsed) left.push('la acción adicional');
+  if (canAct && !combatant.actionUsed) left.push('la acción');
+  if (canAct && !combatant.bonusUsed) left.push('la acción adicional');
   if (Number.isInteger(remaining) && remaining > 0) left.push(`${remaining * 5} pies`);
   return left;
 }

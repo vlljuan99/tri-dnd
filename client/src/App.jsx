@@ -4,6 +4,8 @@ import { useAuth } from './store/auth.js';
 import { api } from './api.js';
 import { bindUnlock, loadOverrides } from './lib/sfx/index.js';
 import AuthPage from './pages/AuthPage.jsx';
+import MainMenu from './features/main-menu/MainMenu.jsx';
+import { GameLoading } from './features/main-menu/GameArt.jsx';
 import HubLayout from './features/hub/pages/HubLayout.jsx';
 import CampanasSection from './features/hub/components/CampanasSection.jsx';
 import CrearSection from './features/hub/components/CrearSection.jsx';
@@ -55,31 +57,7 @@ function ContextualDiceOverlay() {
 function Protected() {
   const { user, loading } = useAuth();
 
-  // Arranque del sonido, una vez por sesión: se queda esperando al primer
-  // gesto del usuario (los navegadores no dejan sonar nada antes) y se trae los
-  // sonidos personalizados de la instalación. Si algo de esto falla, la mesa se
-  // queda en silencio pero nada más se rompe.
-  useEffect(() => {
-    if (!user) return undefined;
-    bindUnlock();
-    loadOverrides(api);
-    // Los sonidos se suben desde otra pestaña u otro dispositivo: al volver a
-    // esta se recogen sin recargar (antes se quedaba con los del inicio de
-    // sesión y seguía sonando lo sintetizado).
-    const refresh = () => {
-      if (document.visibilityState === 'visible') loadOverrides(api);
-    };
-    document.addEventListener('visibilitychange', refresh);
-    return () => document.removeEventListener('visibilitychange', refresh);
-  }, [user]);
-
-  if (loading) {
-    return (
-      <div className="flex h-full items-center justify-center bg-parchment-100 text-ink">
-        <p className="font-display text-lg tracking-wide">Cargando…</p>
-      </div>
-    );
-  }
+  if (loading) return <GameLoading>Cargando</GameLoading>;
   if (!user) return <Navigate to="/acceso" replace />;
   return (
     <>
@@ -94,18 +72,33 @@ function Protected() {
 
 export default function App() {
   const loadSession = useAuth((s) => s.loadSession);
+  const userId = useAuth((s) => s.user?.id);
   useEffect(() => {
     loadSession();
   }, [loadSession]);
 
+  // El menú usa el mismo mezclador que la mesa desde el primer gesto.
+  useEffect(() => {
+    if (!userId) return undefined;
+    bindUnlock();
+    loadOverrides(api);
+    // Recupera los sonidos subidos desde otra pestaña o dispositivo
+    // tanto en la portada como dentro de la mesa.
+    const refresh = () => {
+      if (document.visibilityState === 'visible') loadOverrides(api);
+    };
+    document.addEventListener('visibilitychange', refresh);
+    return () => document.removeEventListener('visibilitychange', refresh);
+  }, [userId]);
+
   return (
     <Routes>
+      <Route path="/" element={<MainMenu key={userId ?? 'invitado'} />} />
       <Route path="/acceso" element={<AuthPage />} />
       <Route element={<Protected />}>
         {/* La zona de campañas vive en /campanas con sus secciones como
             segmentos estáticos, que React Router prioriza sobre el
-            /campanas/:id del detalle. El antiguo Hub en / redirige. */}
-        <Route path="/" element={<Navigate to="/campanas" replace />} />
+            /campanas/:id del detalle. */}
         <Route
           path="/campanas"
           element={
@@ -157,13 +150,7 @@ export default function App() {
         <Route
           path="/campanas/:id"
           element={
-            <Suspense
-              fallback={
-                <div className="flex h-full items-center justify-center bg-night-950 text-bone">
-                  <p className="font-display text-lg tracking-wide text-gold">Cargando mesa de juego...</p>
-                </div>
-              }
-            >
+            <Suspense fallback={<GameLoading />}>
               <CampaignGamePage />
             </Suspense>
           }

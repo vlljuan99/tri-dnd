@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
+import { useReducedMotion } from 'framer-motion';
 import * as THREE from 'three';
 import SelectionIndicator from './SelectionIndicator.jsx';
 import TokenIcon from './TokenIcon.jsx';
@@ -131,18 +132,18 @@ function FloatingCombatText({ visual, size }) {
   );
 }
 
-function GraveCross({ size, visible }) {
+function GraveCross({ size, visible, reducedMotion }) {
   const groupRef = useRef(null);
 
   useFrame(() => {
     if (!groupRef.current) return;
     const targetScale = visible ? 1 : 0.01;
-    const scale = THREE.MathUtils.lerp(groupRef.current.scale.x, targetScale, 0.14);
+    const scale = THREE.MathUtils.lerp(groupRef.current.scale.x, targetScale, reducedMotion ? 1 : 0.14);
     groupRef.current.scale.setScalar(scale);
     groupRef.current.position.y = THREE.MathUtils.lerp(
       groupRef.current.position.y,
       visible ? size * 0.08 : -size * 0.2,
-      0.14
+      reducedMotion ? 1 : 0.14
     );
   });
 
@@ -175,12 +176,12 @@ const RANGE_COLORS = {
   'sin-vision': '#7a6f66',
 };
 
-function RangeIndicator({ size, state }) {
+function RangeIndicator({ size, state, reducedMotion }) {
   const materialRef = useRef(null);
   const color = state ? RANGE_COLORS[state] ?? RANGE_COLORS.fuera : null;
 
   useFrame(({ clock }) => {
-    if (!materialRef.current) return;
+    if (!materialRef.current || reducedMotion) return;
     materialRef.current.opacity = 0.55 + Math.sin(clock.elapsedTime * 3.2) * 0.2;
   });
 
@@ -212,6 +213,7 @@ export default function MapToken({
   // estás apuntando: 'alcance' | 'larga' | 'fuera' | 'sin-vision'.
   rangeState = null,
 }) {
+  const reducedMotion = useReducedMotion();
   const groupRef = useRef(null);
   const discRef = useRef(null);
   const baseMaterialRef = useRef(null);
@@ -265,10 +267,10 @@ export default function MapToken({
   useFrame(() => {
     if (!groupRef.current) return;
     if (!basePositionRef.current) basePositionRef.current = groupRef.current.position.clone();
-    basePositionRef.current.lerp(targetPosition, 0.25);
+    basePositionRef.current.lerp(targetPosition, reducedMotion ? 1 : 0.25);
     groupRef.current.position.copy(basePositionRef.current);
     const lunge = lungeRef.current;
-    if (lunge) {
+    if (!reducedMotion && lunge) {
       const t = (Date.now() - lunge.start) / LUNGE_MS;
       if (t >= 1) {
         lungeRef.current = null;
@@ -278,7 +280,7 @@ export default function MapToken({
         groupRef.current.position.z += lunge.dz * reach;
       }
     }
-    if (missRef.current > Date.now()) {
+    if (!reducedMotion && missRef.current > Date.now()) {
       const left = missRef.current - Date.now();
       groupRef.current.position.x += Math.sin(left * 0.11) * Math.min(0.11, left / 1800);
     }
@@ -316,7 +318,7 @@ export default function MapToken({
       }}
     >
       {selected && <SelectionIndicator size={token.size} />}
-      <RangeIndicator size={token.size} state={rangeState} />
+      <RangeIndicator size={token.size} state={rangeState} reducedMotion={reducedMotion} />
       {active && <TurnIndicator size={token.size} />}
       {/* Contacto suave incluso con sombras de resolución reducida;
           la peana conserva el mismo centro y huella lógica de la ficha. */}
@@ -361,7 +363,7 @@ export default function MapToken({
           />
         </mesh>
       </group>
-      <GraveCross size={token.size} visible={dead && downed} />
+      <GraveCross size={token.size} visible={dead && downed} reducedMotion={reducedMotion} />
       {saving && (
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.12, 0]} raycast={() => null}>
           <ringGeometry args={[token.size * 0.53, token.size * 0.61, 24]} />

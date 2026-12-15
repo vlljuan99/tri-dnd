@@ -98,7 +98,7 @@ export default function TallerLayout() {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 bg-night-950 text-bone">
         <p className="font-display text-xl text-blood">{error}</p>
-        <Link to="/" className="text-gold underline">Volver al hub</Link>
+        <Link to="/campanas" className="text-gold underline">Volver al hub</Link>
       </div>
     );
   }
@@ -215,8 +215,8 @@ export default function TallerLayout() {
             Abrir la mesa de juego →
           </Link>
           <Link
-            to="/"
-            onClick={(event) => guardedNavigation(event, '/')}
+            to="/campanas"
+            onClick={(event) => guardedNavigation(event, '/campanas')}
             className="mt-2 block text-center text-xs text-bone/50 hover:text-bone"
           >
             ← Volver al hub
@@ -232,8 +232,8 @@ export default function TallerLayout() {
       {/* Acceso a la mesa en móvil */}
       <div className="flex items-center justify-between gap-2 border-t border-gold/20 bg-night-900 px-3 py-2 lg:hidden">
         <Link
-          to="/"
-          onClick={(event) => guardedNavigation(event, '/')}
+          to="/campanas"
+          onClick={(event) => guardedNavigation(event, '/campanas')}
           className="text-xs text-bone/50"
         >
           ← Hub

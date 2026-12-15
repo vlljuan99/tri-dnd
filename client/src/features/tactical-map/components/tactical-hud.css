@@ -18,122 +18,158 @@
 }
 
 .tactical-hud {
-  border-radius: 5px;
-  border-top-color: rgba(207, 181, 139, 0.5);
-  gap: 10px 14px;
+  --frame: #987c54;
+  display: grid;
+  grid-template-columns: 230px minmax(0, 1fr) 135px;
+  align-items: center;
+  gap: 14px;
+  padding: 11px 15px;
+  width: min(1190px, calc(100vw - 320px));
+  border: 1px solid #947043;
+  outline: 1px solid #d5ab6745;
+  outline-offset: -5px;
+  position: relative;
+  background: linear-gradient(110deg,#252529fa,#11171dfc 35%,#101418fc 74%,#272023fa);
+  box-shadow: 0 6px 26px #000b, inset 0 2px 6px #f4c57c18;
 }
-
-.tactical-hud::before,
-.tactical-hud::after {
-  content: '';
-  position: absolute;
-  top: 5px;
-  width: 3px;
-  height: 3px;
+.tactical-hud[data-turn="propio"] { --frame: #f0bf6b; border-top-color: #efc783; }
+.tactical-hud[data-vital="herido"] { --frame: #f58455; }
+.tactical-hud[data-vital="agonizando"] { --frame: #ec4444; }
+.tactical-hud[data-vital="muerto"] { --frame: #9c9b96; }
+.tactical-hud-identity { display:flex; align-items:center; gap:12px; min-width:0; }
+.tactical-portrait-frame {
+  position: relative;
+  width: 61px;
+  aspect-ratio: 1;
+  flex: none;
+  display: grid;
+  place-items: center;
   border-radius: 50%;
-  background: #8a795d;
-  box-shadow: 0 1px 1px #080a0a, inset 0 1px #d1c1a4;
-  pointer-events: none;
+  border: 2px solid var(--frame);
+  outline: 1px solid var(--frame);
+  outline-offset: 2px;
+  color: var(--frame);
+  background: radial-gradient(#4b3b2b,#0d1013);
+  box-shadow: 0 0 17px color-mix(in srgb, var(--frame) 36%, transparent);
 }
-
-.tactical-hud::before { left: 5px; }
-.tactical-hud::after { right: 5px; }
-.tactical-hud-identity { min-width: 204px; }
-.tactical-hud-portrait { width: 54px; height: 54px; }
-.tactical-portrait-frame { flex-shrink: 0; }
-
-.tactical-portrait-frame::after {
-  content: '';
-  position: absolute;
-  inset: -3px;
-  border: 1px solid rgba(183, 160, 120, 0.36);
-  border-radius: 50%;
-  box-shadow: 0 2px 8px #0008;
-  pointer-events: none;
+.tactical-portrait-frame > img { position:absolute; width:100%; height:100%; object-fit:cover; border-radius:50%; }
+.tactical-portrait-frame > svg { width:68%; height:68%; }
+.tactical-hud[data-turn="propio"] .tactical-portrait-frame::after {
+  content: ""; position:absolute; bottom:-6px; width:10px; height:10px;
+  transform:rotate(45deg); background:#ffd795; border:2px solid #77421c; box-shadow:0 0 6px #faae4e;
 }
+.hud-skull { position:absolute; inset:0; display:grid; place-items:center; border-radius:50%; background:#15191dde; }
+.tactical-eyebrow { font:600 10px/1.3 var(--font-display); letter-spacing:.06em; color:#d5c6ad; }
+.tactical-hud[data-turn="propio"] .tactical-eyebrow { color:#ffd894; }
+.tactical-eyebrow strong { color:var(--frame); }
+.tactical-hud-name { color:#fff1d8; font-size:17px; font-weight:600; }
+.tactical-armor { display:inline-flex; align-items:center; gap:2px; white-space:nowrap; color:#bcd8ed; font:600 11px var(--font-mono); }
+.tactical-armor svg, .hud-conditions svg { width:15px; height:15px; }
+.tactical-vitals { display:flex; align-items:center; gap:5px; font:500 10px var(--font-mono); white-space:nowrap; }
+.tactical-vitals b { color:#97e2fa; }
+.tactical-hp-track { position:relative; background:#0b0b0b; overflow:hidden; border-radius:2px; box-shadow:0 0 0 1px #000,0 1px #dca453; }
+.tactical-vitals .tactical-hp-track { flex:1; height:10px; }
+.tactical-vitals .tactical-hp-track > span { position:absolute; inset:0 auto 0 0; }
+.tactical-hp-fill { background-image:linear-gradient(#fff3, transparent 40%, #0003); }
+.tactical-vitals .tactical-hp-fill { background-color:#79ad70; }
+[data-vital="herido"] .tactical-hp-fill { background-color:#e26747; }
+.hud-ghost { background:#ffc178; }
+.hud-temp { background:linear-gradient(#bdf3ff,#499cbf); height:4px; box-shadow:0 0 4px #52dfff; }
+.hud-conditions, .tactical-condition { display:flex; align-items:center; gap:2px; color:#ffb19b; }
+.hud-conditions { flex-wrap:wrap; margin-top:3px; }
+.hud-conditions:empty { display:none; }
+.tactical-condition small { font:10px var(--font-mono); }
 
-.tactical-hud[data-turn='propio'] .tactical-portrait-frame::after {
-  border-color: #bfa779;
-  box-shadow: 0 0 13px rgba(183, 160, 120, 0.16);
+.tactical-resources, .hud-movement, .tactical-resource, .hud-steps {
+  display:flex;
+  align-items:center;
+  gap:5px;
 }
-
-.tactical-eyebrow {
-  color: #a49b87;
-  font-size: 8px;
-  font-weight: 600;
-  line-height: 1.6;
-  letter-spacing: 0.17em;
-  text-transform: uppercase;
+.tactical-resources { gap:14px; justify-content:center; margin-bottom:7px; color:#efdbb7; font:600 11px var(--font-display); }
+.tactical-resource-dot { width:8px; height:8px; transform:rotate(45deg); background:#edbd6b; box-shadow:0 0 6px #edbd6b77; }
+.hud-movement { color:#a0e3ca; }
+.hud-steps { gap:2px; }
+.hud-steps i { width:5px; height:10px; background:#7bc5ae; border-radius:1px; }
+.hud-steps i[data-dash=true] { background:#e9ba62; }
+.tactical-resource-dot.is-spent, .hud-steps i[data-spent=true] { background:#423f3a; box-shadow:inset 0 0 0 1px #7f7665; }
+.tactical-hud-actions { min-width:0; }
+.tactical-action-row { display:flex; justify-content:center; gap:4px; }
+.tactical-action-slot {
+  --accent:#dfcfb4;
+  position:relative;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  gap:3px;
+  min-width:0;
+  flex:1 1 0;
+  max-width:76px;
+  height:59px;
+  padding:7px 2px 2px;
+  border:1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius:4px;
+  background:radial-gradient(ellipse at 50% 20%, color-mix(in srgb, var(--accent) 20%, #14191c), #111619);
+  box-shadow:inset 0 1px #ffffff12,0 2px 3px #0008;
+  color:var(--accent);
+  cursor:pointer;
 }
-
-.tactical-hud[data-turn='propio'] .tactical-eyebrow { color: #d2bc8b; }
-.tactical-hud-name { color: #eee6d8; font-size: 15px; }
-.tactical-armor { border-color: #a18e6b55; color: #d4c8ac; background: #03050550; }
-.tactical-hp-track { border: 1px solid #030706; box-shadow: 0 1px #ecdeb312; }
-.tactical-hp-fill { background-image: linear-gradient(180deg, #ffffff24, transparent 45%, #0005); transition: width 220ms ease; }
-.tactical-hp-value { color: #e0dfd3; font-size: 11px; white-space: nowrap; }
-.tactical-hp-unit { color: #989d91; font-size: 8px; }
-.tactical-resource { display: inline-flex; align-items: center; gap: 4px; font-size: 9px; letter-spacing: 0.06em; }
-.tactical-resource-dot { width: 5px; height: 5px; transform: rotate(45deg); background: #b9a376; box-shadow: 0 0 4px #b9a37633; }
-.tactical-resource-dot.is-spent { background: #555b55; box-shadow: none; }
-.tactical-condition { font: 600 9px/1.4 ui-monospace, monospace; text-transform: uppercase; letter-spacing: -0.02em; }
-
-.tactical-action-slot,
-.tactical-weapon-slot {
-  height: 49px;
-  flex-shrink: 0;
-  border-radius: 3px;
-  border-color: rgba(190, 174, 147, 0.22);
-  background: linear-gradient(180deg, #343836, #202525 65%, #191d1d);
-  color: #cbc6b9;
-  box-shadow: inset 0 1px #d9c8a80c, 0 2px 3px #0005;
-  gap: 4px;
+.tactical-action-slot[data-tone=weapon] { --accent:#ffb27b; }
+.tactical-action-slot[data-tone=action] { --accent:#99d9cf; }
+.tactical-action-slot[data-tone=spell] { --accent:#d1adff; }
+.tactical-action-slot[data-tone=gear] { --accent:#f4cd83; }
+.hud-slot-art svg { width:24px; height:24px; filter:drop-shadow(0 2px 2px #0007); }
+.tactical-slot-label { font:500 11px/1.15 var(--font-body); color:#f8eedb; white-space:nowrap; max-width:100%; overflow:hidden; text-overflow:ellipsis; }
+.tactical-key { position:absolute; top:1px; right:3px; color:#ddd1bf; font:500 10px var(--font-mono); }
+.tactical-action-slot:is(:hover,:focus-visible,[aria-pressed=true]) {
+  border-color:var(--accent);
+  box-shadow:0 0 10px color-mix(in srgb, var(--accent) 24%, transparent),inset 0 -3px var(--accent);
 }
-
-.tactical-action-slot { width: 47px; padding-top: 7px; }
-.tactical-weapon-slot { min-width: 63px; padding: 7px 7px 0; }
-.tactical-action-slot > svg,
-.tactical-weapon-slot > svg { width: 19px; height: 19px; filter: drop-shadow(0 1px 1px #0008); }
-.tactical-slot-label { display: block; max-width: 100%; font-size: 8px; line-height: 1; letter-spacing: 0.025em; }
-.tactical-key { top: 2px; right: 3px; font-size: 8px; color: #a49d8d; }
-
-.tactical-action-slot:not(:disabled):hover,
-.tactical-weapon-slot:hover {
-  border-color: #b9a173;
-  color: #f0e4c8;
-  background: linear-gradient(180deg, #454639, #2d3028);
+.tactical-action-slot[aria-pressed=true] { background:linear-gradient(#58472a,#2e2317); color:#ffe59c; }
+.tactical-action-slot[aria-disabled=true] {
+  --accent:#9b9c9d; background:#171b20; color:#898e93; border-color:#7a7a772f; cursor:help;
 }
-
-.tactical-action-slot:disabled { opacity: 0.36; }
-.tactical-action-slot[aria-pressed='true'],
-.tactical-weapon-slot[aria-pressed='true'] {
-  color: #edddb3;
-  border-color: #c5ad74;
-  background: linear-gradient(180deg, #504832, #332e22);
-  box-shadow: inset 0 -2px #bda471, 0 0 12px #a8975d20;
+.tactical-action-slot[aria-disabled=true] :is(.tactical-key,.tactical-slot-label) { color:#a7a6a2; }
+.tactical-action-slot[aria-disabled=true]::after {
+  position:absolute; content:''; width:28px; height:1px; top:42%; transform:rotate(-45deg);
+  background:#d89d86; box-shadow:0 1px #000;
 }
-
-.tactical-weapon-slot[data-range='alcance'] { border-color: #8b9e78; box-shadow: inset 0 -2px #829665; }
-.tactical-weapon-slot[data-range='larga'] { border-color: #bd9354; box-shadow: inset 0 -2px #bd9354; }
-.tactical-weapon-slot[aria-pressed='true']:not([data-range='alcance']):not([data-range='larga']):not([data-range='apuntando']) {
-  color: #e2a89d;
-  border-color: #ad6a60;
-  box-shadow: inset 0 -2px #ad6a60;
+.tactical-action-slot[data-used=true]::after {
+  top:4px; left:4px; width:10px; height:6px; background:none; border-left:2px solid #9deab5; border-bottom:2px solid #9deab5;
 }
-
-.tactical-end-turn {
-  min-height: 44px;
-  border: 1px solid #c5b089;
-  background: linear-gradient(180deg, #c2ad82, #9c855d);
-  color: #191c1b;
-  font-size: 10px;
-  letter-spacing: 0.08em;
-  box-shadow: inset 0 1px #e4d6b9, 0 3px 7px #0005;
+.tactical-action-slot[data-used=true] { color:#92d2a4; border-color:#60976c; }
+.tactical-hud-turn { display:grid; place-items:center; gap:4px; }
+.tactical-end-turn,.hud-save {
+  display:flex; align-items:center; justify-content:center; width:100%; gap:5px;
+  border:1px solid #e8ba72; background:linear-gradient(#913a28,#541810);
+  outline:1px solid #edc68044; outline-offset:-4px; border-radius:3px; color:#ffe2af;
+  min-height:58px; font:700 11px var(--font-display); cursor:pointer; padding:4px;
 }
+.tactical-end-turn:hover { filter:brightness(1.25); }
+.tactical-end-turn kbd { display:block; font:11px var(--font-body); opacity:.82; }
+.hud-wait { font:600 11px var(--font-display); color:#dbccb4; text-align:center; }
+.hud-notice {
+  position:absolute; bottom:calc(100% + 6px); left:50%; transform:translateX(-50%); z-index:2;
+  width:max-content; max-width:100%; padding:6px 14px; text-align:center; font-size:14px;
+  color:#ffc0a6; background:#141214fa; border:1px solid #b8735e; pointer-events:none;
+}
+.hud-notice:is([data-range=apuntando],[data-range=larga]) { color:#fbd498; border-color:#a78658; }
+.hud-notice[data-range=alcance] { color:#a1e2ad; border-color:#60976c; }
 
-.tactical-end-turn:hover { background: linear-gradient(180deg, #d5c39d, #b5a077); }
-.tactical-hud-turn:empty { display: none; }
-
+.hud-damage { pointer-events:none; position:absolute; inset:0; z-index:15; }
+@media (prefers-reduced-motion:no-preference) {
+  .tactical-hp-fill, .hud-temp { transition:width .18s ease-out; }
+  .hud-ghost { transition:width .62s ease-out .36s; }
+  .tactical-resource-dot,.hud-steps i { transition:background .28s,box-shadow .28s; }
+  .tactical-action-slot { transition:transform .16s, color .2s, box-shadow .2s; }
+  .tactical-action-slot[aria-disabled=false]:hover { transform:translateY(-3px); }
+  .hud-slot-art[data-feedback] { animation:hud-use .32s ease-out; }
+  [aria-disabled=true] .hud-slot-art[data-feedback], .tactical-portrait-frame[data-hurt=true] { animation:hud-shake .32s ease-out; }
+  .hud-damage { animation:hud-wound .54s ease-out; }
+}
+@keyframes hud-use { 40% { transform:scale(1.22); filter:brightness(1.7); } }
+@keyframes hud-shake { 25%,65% { transform:translateX(-3px); } 45%,85% { transform:translateX(3px); } }
+@keyframes hud-wound { 14% { box-shadow:inset 0 0 8vh 1vh #ba2826a8; } }
 .tactical-initiative { border-radius: 4px; padding: 6px 7px; }
 .tactical-initiative-track { scrollbar-width: thin; scrollbar-color: #9e896350 transparent; padding-top: 4px; }
 .tactical-initiative-card { width: 53px; border: 1px solid transparent; }
@@ -181,49 +217,117 @@
   outline-offset: 3px;
 }
 
-@media (min-width: 1024px) {
-  .tactical-hud {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    width: min(1100px, calc(100vw - 320px));
-    max-width: calc(100vw - 320px);
+
+.tactical-initiative-card[data-next=true] .tactical-initiative-portrait { outline:1px dashed #92d8d2; outline-offset:2px; }
+.tactical-initiative-card[data-next=true] .tactical-initiative-name { color:#b0e4dd; }
+.tactical-initiative-card[aria-current=true] { width:68px; background:radial-gradient(#8b652965,transparent); border-color:#bc955e73; }
+.tactical-initiative-card[aria-current=true] .tactical-initiative-portrait { width:49px; height:49px; border-color:#ffe19d; }
+.tactical-initiative-name { font:600 11px var(--font-body); }
+.tactical-initiative-card .tactical-condition svg { width:13px; height:13px; }
+.tactical-initiative-portrait > svg { width:64%; height:64%; margin-bottom:6px; }
+.tactical-initiative-track { align-items:center; }
+.tactical-initiative-card { width:60px; }
+.hud-up-next { color:#a3d8d1; font:600 9px var(--font-display); }
+.hud-context { bottom:var(--hud-top, 120px); }
+.hud-panel { max-height:calc(100% - var(--hud-top, 120px) - 12px); overflow-y:auto; }
+.hud-panel .text-blood { color:#ffa697; }
+.hud-panel :is(button,select) { min-height:32px; }
+.hud-panel button:disabled { cursor:not-allowed; }
+.hud-panel .text-bone\/40 { color:#c6bbac; }
+.hud-spell-aim { top:5.25rem; bottom:auto; max-height:calc(100% - var(--hud-top, 120px) - 5.25rem); }
+.hud-chat-shortcut { display:none; }
+.hud-order { max-width:calc(100% - 34rem); }
+.hud-pocket { display:grid; grid-template-columns:repeat(auto-fill,minmax(82px,1fr)); gap:5px; }
+.hud-pocket .tactical-action-slot { max-width:none; height:auto; min-height:66px; padding:8px 4px; }
+.hud-pocket .tactical-slot-label { white-space:normal; font-size:13px; }
+.hud-pocket small { font-size:11px; }
+.hud-pocket .hud-slot-art svg { width:20px; height:20px; }
+
+@media (min-width:1260px) and (max-width:1399px) {
+  .tactical-hud { grid-template-columns:210px minmax(0,1fr) 120px; gap:9px; }
+  .tactical-slot-label { font-size:10px; }
+}
+@media (max-width:1259px) {
+  .tactical-hud { width:min(660px,100%); grid-template-columns:minmax(0,1fr) 130px; gap:8px; padding:10px 12px; }
+  .tactical-hud-actions { grid-column:1/-1; grid-row:2; }
+  .tactical-portrait-frame { width:46px; }
+  .tactical-action-row { flex-wrap:wrap; }
+  .tactical-action-slot { flex:1 1 calc(100% / 6 - 4px); max-width:76px; height:47px; gap:2px; }
+  .hud-slot-art svg { width:21px; height:21px; }
+  .tactical-hud-identity { max-width:286px; }
+  .tactical-end-turn { min-height:44px; }
+  .tactical-resources { margin-bottom:6px; }
+}
+@media (min-width:1024px) and (max-width:1259px) {
+  .tactical-hud { width:min(760px,calc(100vw - 320px)); }
+  .tactical-action-slot { flex-basis:0; max-width:68px; height:55px; }
+}
+@media (max-width:1023px) {
+  .hud-order { max-width:calc(100% - 2rem); top:4.5rem; }
+  .hud-spell-aim { top:10px; padding:6px 12px; max-height:calc(100% - var(--hud-top, 120px) - 12px); }
+  .hud-spell-aim ~ .hud-order, .hud-spell-aim ~ .hud-location { visibility:hidden; }
+  .hud-dock:not(:has(.is-open)) .hud-chat-shortcut {
+    display:grid; place-items:center; background:#18181a; width:44px; height:44px; border:1px solid #836945; color:#e4c487;
   }
-  .tactical-hud-identity { min-width: 220px; }
-  .tactical-hud-turn { max-width: 160px; flex-wrap: wrap; }
-  .tactical-end-turn { flex-wrap: wrap; justify-content: center; gap: 4px; }
+  header[data-combat=true] .hud-header-turn, header[data-combat=true] > div > p { display:none; }
+  .tactical-camera-heading { display:none; }
+  .tactical-camera-toggle { display:flex; align-items:center; justify-content:space-between; width:100%; min-height:36px; padding:0 4px; color:#d0c3a7; font-size:10px; letter-spacing:.08em; }
+  .tactical-camera-grid { margin-top:6px; }
+  .tactical-camera-grid:not(.is-open) { display:none; }
+  .tactical-dice-fab, .hud-dock { bottom:var(--hud-top, 15rem); }
+  .tactical-initiative { padding:3px 5px; }
+  .tactical-initiative-card { width:54px; }
+  .tactical-round { flex-basis:32px; }
+  .hud-dock { max-height:calc(100% - var(--hud-top, 15rem) - 12px); overflow-y:auto; }
+  .hud-dock .tactical-controls { flex-direction:column-reverse; }
+  .hud-dock:not(:has(.is-open)) .tactical-controls { width:44px; }
+  .hud-dock:not(:has(.is-open)) .tactical-camera-toggle { font-size:0; justify-content:center; padding:0; }
+  .hud-dock:not(:has(.is-open)) .tactical-camera-toggle span { display:none; }
+  .hud-dock:not(:has(.is-open)) .tactical-controls-panel { padding:3px; }
+  .hud-dock:not(:has(.is-open)) .tactical-controls-panel:not([aria-label="Cámara"]) { display:none; }
+  .hud-dock:has(.is-open) { pointer-events:auto; z-index:21; }
 }
-
-@media (max-width: 1023px) {
-  .tactical-hud { width: min(100%, 560px); gap: 9px; padding: 10px; }
-  .tactical-hud-identity { flex: 1; min-width: 180px; }
-  .tactical-hud-portrait { width: 48px; height: 48px; }
-  .tactical-hud-actions { order: 3; width: 100%; padding: 8px 0 0; border: 0; border-top: 1px solid #a895702b; }
-  .tactical-action-row { justify-content: center; gap: 4px; }
-  .tactical-resources { justify-content: center; }
-  .tactical-hud-turn { border: 0; padding: 0; max-width: 100%; flex-wrap: wrap; }
-  .tactical-end-turn { padding-inline: 9px; font-size: 9px; gap: 5px; }
-  .tactical-controls { width: 128px; }
-  .tactical-camera-heading { display: none; }
-  .tactical-camera-toggle { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 36px; padding: 0 4px; color: #d0c3a7; font-size: 10px; letter-spacing: 0.08em; }
-  .tactical-camera-grid { margin-top: 6px; }
-  .tactical-camera-grid:not(.is-open) { display: none; }
-  .tactical-dice-fab { bottom: 17rem; }
-  .tactical-initiative { padding: 3px 5px; }
-  .tactical-initiative-card { width: 48px; }
-  .tactical-round { flex-basis: 32px; }
+@media (max-width:520px) {
+  #root:has(.hud-panel:not(.hud-spell-aim)) :is(.tactical-dice-fab,.hud-dock) { visibility:hidden; }
+  .hud-notice { max-width:calc(100% - 96px); padding:4px 6px; font-size:13px; }
+  header[data-combat=true] { gap:4px; padding-block:4px; }
+  header[data-combat=true] > div:first-child { flex:1 1 124px; }
+  header[data-combat=true] > div:first-child > div { flex-wrap:nowrap; }
+  header[data-combat=true] h1 { font-size:13px; }
+  header[data-combat=true] > div:first-child > div > span { display:none; }
+  header[data-combat=true] > div:last-child { gap:4px; }
+  header[data-combat=true] button { font-size:11px; padding-inline:5px; }
+  .tactical-initiative-portrait { width:32px; height:32px; }
+  .tactical-initiative-card[aria-current=true] .tactical-initiative-portrait { width:39px; height:39px; }
+  .tactical-initiative-card { gap:2px; padding-block:1px; }
+  .tactical-hud { grid-template-columns:minmax(0,1fr) 104px; gap:6px; }
+  .tactical-end-turn svg,.tactical-end-turn kbd { display:none; }
+  .tactical-end-turn { font-size:10px; }
+  .tactical-hud-identity { gap:9px; }
+  .tactical-hud-name { font-size:14px; }
+  .tactical-resources { gap:8px; font-size:10px; justify-content:space-between; }
+  .tactical-resource-dot { width:6px; height:6px; }
+  .tactical-action-slot { max-width:17%; }
+  .tactical-slot-label { font-size:10px; }
+  .tactical-key { font-size:9px; }
+  .hud-steps i { width:3px; }
+  .hud-steps { gap:1px; }
+  .tactical-dice-fab { width:44px; height:44px; right:12px; }
 }
-
-@media (max-width: 420px) {
-  .tactical-hud-identity { min-width: 175px; gap: 8px; }
-  .tactical-hud-name { max-width: 90px; font-size: 13px; }
-  .tactical-hud-turn { justify-content: flex-end; flex: 1; }
-  .tactical-hud-turn > span { padding: 0; font-size: 10px; min-height: 30px; }
-  .tactical-end-turn { flex-direction: column; justify-content: center; gap: 4px; }
-  .tactical-action-slot { width: 44px; }
-  .tactical-slot-label { font-size: 7px; }
+@media (max-width:370px) {
+  .tactical-hud { grid-template-columns:minmax(0,1fr) 74px; }
+  .tactical-portrait-frame { width:36px; }
+  .tactical-resources { gap:4px; font-size:9px; }
+  .tactical-resource { gap:3px; }
+  .tactical-slot-label { font-size:9px; }
+  .hud-steps { max-width:28px; }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .tactical-hp-fill,
-  .tactical-initiative-card { transition: none; }
+@media (max-width:767px) and (max-height:680px) {
+  .hud-location:has(+ .hud-order) { display:none; }
+  .hud-order { top:5px; }
+  .hud-order:has(.tactical-initiative-expand) { top:52px; }
+  .hud-dock:not(:has(.is-open)) .tactical-controls { flex-direction:row; width:auto; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .tactical-initiative-card { transition:none; }
 }

@@ -370,7 +370,7 @@ export default function MonsterAttackPanel({
 
   return (
     <div
-      className={`absolute bottom-20 left-1/2 z-20 w-[24rem] max-w-[calc(100%-1.5rem)] -translate-x-1/2 rounded-sm border border-blood/40 bg-night-900/95 p-3 text-bone shadow-2xl backdrop-blur transition-all duration-300 motion-reduce:transition-none ${
+      className={`hud-context hud-panel absolute left-1/2 z-20 w-[24rem] max-w-[calc(100%-1.5rem)] -translate-x-1/2 rounded-sm border border-blood/40 bg-night-900/95 p-3 text-bone shadow-2xl backdrop-blur transition-all duration-300 motion-reduce:transition-none ${
         rolling ? 'pointer-events-none translate-y-6 opacity-0' : 'opacity-100'
       }`}
       aria-hidden={rolling || undefined}
@@ -380,7 +380,7 @@ export default function MonsterAttackPanel({
           {attacker.name} <span className="text-blood">⚔</span> {target.name}
           {Number.isInteger(target.hp) && Number.isInteger(target.hpMax) && (
             <span className="ml-2 font-mono text-xs text-bone/60">
-              {Math.max(0, target.hp)}/{target.hpMax} HP
+              {Math.max(0, target.hp)}/{target.hpMax} PG
             </span>
           )}
         </p>
@@ -666,7 +666,7 @@ export default function MonsterAttackPanel({
                       <p className="mt-1 text-xs text-bone/70">
                         {target.name} queda en{' '}
                         <span className="font-mono">
-                          {Math.max(0, fb.remainingHp)}/{fb.maxHp} HP
+                          {Math.max(0, fb.remainingHp)}/{fb.maxHp} PG
                         </span>
                       </p>
                     )}

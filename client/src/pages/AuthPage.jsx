@@ -1,14 +1,17 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { motion, AnimatePresence } from 'framer-motion';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { useAuth } from '../store/auth.js';
+import { GameTitle, NightScene, SceneFade } from '../features/main-menu/GameArt.jsx';
 
 const inputClass =
-  'w-full rounded-sm border border-ink/30 bg-parchment-100 px-3 py-2 text-ink ' +
-  'placeholder:text-ink/40 focus:border-ochre focus:outline-none focus:ring-1 focus:ring-ochre';
+  'w-full rounded-sm border border-gold/45 bg-black/35 px-3 py-2 text-bone ' +
+  'placeholder:text-bone/50 focus:border-gold focus:outline-none focus:ring-1 focus:ring-gold';
 
 export default function AuthPage() {
-  const [mode, setMode] = useState('login'); // 'login' | 'register'
+  const { state } = useLocation();
+  const reduced = useReducedMotion();
+  const [mode, setMode] = useState(state?.register ? 'register' : 'login');
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
@@ -36,22 +39,14 @@ export default function AuthPage() {
   }
 
   return (
-    <div className="flex min-h-full items-center justify-center bg-gradient-to-b from-parchment-100 to-parchment-200 px-4">
-      <motion.div
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.4 }}
-        className="w-full max-w-sm"
-      >
-        <h1 className="mb-1 text-center font-display text-4xl font-bold tracking-wider text-ink">
-          TriDnD
-        </h1>
-        <p className="mb-8 text-center italic text-ink/70">
-          La mesa de juego del Triángulo
-        </p>
-
-        <div className="rounded-md border border-ink/20 bg-parchment-100/70 p-6 shadow-lg shadow-ink/10">
-          <div className="mb-5 flex gap-1 rounded-sm border border-ink/20 p-1">
+    <SceneFade className="game-access justify-center px-5 py-8">
+      <NightScene />
+      <div className="w-full max-w-sm">
+        <Link to="/" className="mx-auto mb-7 block w-3/4" aria-label="Menú principal">
+          <GameTitle />
+        </Link>
+        <div className="border border-gold/70 bg-[#080f16]/95 p-6 shadow-2xl outline outline-gold/35 outline-offset-[-6px]">
+          <div className="mb-5 flex gap-1 border-b border-gold/30">
             {[
               ['login', 'Entrar'],
               ['register', 'Crear cuenta'],
@@ -59,14 +54,15 @@ export default function AuthPage() {
               <button
                 key={value}
                 type="button"
+                aria-pressed={mode === value}
                 onClick={() => {
                   setMode(value);
                   setError('');
                 }}
                 className={`flex-1 rounded-sm py-1.5 font-display text-sm tracking-wide transition-colors ${
                   mode === value
-                    ? 'bg-ochre text-parchment-100'
-                    : 'text-ink/70 hover:text-ink'
+                    ? 'border-b border-gold text-[#f9d59a]'
+                    : 'text-bone/70 hover:text-bone'
                 }`}
               >
                 {label}
@@ -76,8 +72,9 @@ export default function AuthPage() {
 
           <form onSubmit={onSubmit} className="space-y-4">
             <div>
-              <label className="mb-1 block text-sm font-medium text-ink/80">Usuario</label>
+              <label htmlFor="username" className="mb-1 block">Usuario</label>
               <input
+                id="username"
                 className={inputClass}
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
@@ -92,12 +89,14 @@ export default function AuthPage() {
                   initial={{ opacity: 0, height: 0 }}
                   animate={{ opacity: 1, height: 'auto' }}
                   exit={{ opacity: 0, height: 0 }}
+                  transition={reduced ? { duration: 0 } : undefined}
                   className="overflow-hidden"
                 >
-                  <label className="mb-1 block text-sm font-medium text-ink/80">
-                    Nombre visible <span className="font-normal text-ink/50">(opcional)</span>
+                  <label htmlFor="displayName" className="mb-1 block">
+                    Nombre visible <span className="text-bone/65">(opcional)</span>
                   </label>
                   <input
+                    id="displayName"
                     className={inputClass}
                     value={displayName}
                     onChange={(e) => setDisplayName(e.target.value)}
@@ -108,8 +107,9 @@ export default function AuthPage() {
             </AnimatePresence>
 
             <div>
-              <label className="mb-1 block text-sm font-medium text-ink/80">Contraseña</label>
+              <label htmlFor="password" className="mb-1 block">Contraseña</label>
               <input
+                id="password"
                 type="password"
                 className={inputClass}
                 value={password}
@@ -121,7 +121,7 @@ export default function AuthPage() {
             </div>
 
             {error && (
-              <p className="rounded-sm border border-blood/40 bg-blood/10 px-3 py-2 text-sm text-blood">
+              <p role="alert" className="border border-blood bg-blood/20 px-3 py-2 text-sm text-red-200">
                 {error}
               </p>
             )}
@@ -129,13 +129,13 @@ export default function AuthPage() {
             <button
               type="submit"
               disabled={busy}
-              className="w-full rounded-sm bg-ember py-2 font-display tracking-wide text-parchment-100 transition-colors hover:bg-ember/90 disabled:opacity-50"
+              className="w-full border border-gold bg-gradient-to-b from-[#983425] to-[#651d16] py-3 font-display tracking-wide text-parchment-100 hover:brightness-125 disabled:opacity-50"
             >
               {busy ? 'Un momento…' : mode === 'login' ? 'Entrar al campamento' : 'Unirse a la aventura'}
             </button>
           </form>
         </div>
-      </motion.div>
-    </div>
+      </div>
+    </SceneFade>
   );
 }

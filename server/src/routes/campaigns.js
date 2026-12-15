@@ -95,7 +95,7 @@ function publishMarkerConsequence(campaignId, actorUserId, token, consequence) {
 }
 
 function serializeCampaign(row, role, userId) {
-  const table = db.prepare('SELECT is_live FROM game_tables WHERE campaign_id = ?').get(row.id);
+  const isLive = row.is_live ?? db.prepare('SELECT is_live FROM game_tables WHERE campaign_id = ?').get(row.id)?.is_live;
   const effectiveRole = row.solo_mode ? 'jugador' : role;
   const isDm = effectiveRole === 'dm';
   return {
@@ -113,7 +113,7 @@ function serializeCampaign(row, role, userId) {
     role: effectiveRole,
     owner: row.dm_user_id === userId,
     soloMode: Boolean(row.solo_mode),
-    isLive: Boolean(table?.is_live),
+    isLive: Boolean(isLive),
     maxPlayers: row.max_players,
     lore: row.lore,
     objectives: JSON.parse(row.objectives || '[]'),
@@ -153,12 +153,24 @@ export function countPlayers(campaignId) {
 campaignsRouter.get('/', (req, res) => {
   const rows = db
     .prepare(
-      `SELECT c.*, m.role FROM campaigns c
+      // Toda mesa nace por turnos. Solo anunciamos combate si la sesión
+      // está abierta o es solitaria y hay un encuentro en el tracker.
+      `SELECT c.*, m.role, t.is_live,
+         (t.is_live OR c.solo_mode) AND t.combat_active AND t.combat_turn_id IS NOT NULL
+         AND EXISTS (
+           SELECT 1 FROM combatants
+           WHERE campaign_id = c.id AND kind = 'enemigo' AND (hp_current IS NULL OR hp_current > 0)
+         ) AS in_combat
+       FROM campaigns c
        JOIN campaign_members m ON m.campaign_id = c.id
-       WHERE m.user_id = ? ORDER BY c.created_at DESC`
+       LEFT JOIN game_tables t ON t.campaign_id = c.id
+       WHERE m.user_id = ? ORDER BY c.created_at DESC, c.id DESC`
     )
     .all(req.user.id);
-  res.json({ campaigns: rows.map((r) => serializeCampaign(r, r.role, req.user.id)) });
+  res.json({ campaigns: rows.map((r) => ({
+    ...serializeCampaign(r, r.role, req.user.id),
+    inCombat: Boolean(r.in_combat),
+  })) });
 });
 
 // Nace como borrador con lo mínimo (nombre genérico según el tipo elegido);

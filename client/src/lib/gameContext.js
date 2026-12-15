@@ -7,8 +7,8 @@ export function isDiceContext(pathname) {
     .filter(Boolean);
 
   return (
-    (segments[0] === 'campanas' && segments.length === 2) ||
-    (segments[0] === 'personajes' && segments.length === 2)
+    ['campanas', 'personajes'].includes(segments[0]) &&
+    segments.length === 2 && /^\d+$/.test(segments[1])
   );
 }
 

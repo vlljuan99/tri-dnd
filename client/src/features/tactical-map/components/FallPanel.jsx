@@ -32,7 +32,7 @@ export default function FallPanel({ target, suggestedFeet = 10, onClose }) {
   }
 
   return (
-    <div className="absolute bottom-20 left-1/2 z-30 w-[22rem] max-w-[calc(100%-1.5rem)] -translate-x-1/2 rounded-sm border border-blood/40 bg-night-900/95 p-3 text-bone shadow-2xl backdrop-blur">
+    <div className="hud-context hud-panel absolute left-1/2 z-30 w-[22rem] max-w-[calc(100%-1.5rem)] -translate-x-1/2 rounded-sm border border-blood/40 bg-night-900/95 p-3 text-bone shadow-2xl backdrop-blur">
       <div className="mb-2 flex items-center justify-between gap-2">
         <p className="min-w-0 truncate font-display text-sm tracking-wide text-gold">
           Hacer caer a <span className="text-bone">{target.name}</span>

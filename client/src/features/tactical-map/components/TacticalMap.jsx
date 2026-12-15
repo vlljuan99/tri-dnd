@@ -9,9 +9,10 @@ import { useCharacterWeapons } from '../hooks/useCharacterWeapons.js';
 import { cellKey } from '../domain/cells.js';
 import { buildBoardWalkable, findBoardPath, reachableWithin, buildBoardElevation } from '../domain/pathfinding.js';
 import { buildBoardWalls } from '../domain/walls.js';
-import { computeBoardVision, hasBoardLineOfSight } from '../domain/vision.js';
+import { computeBoardVision, hasBoardLineOfSight, sightFrom } from '../domain/vision.js';
 import { spellRangeSquares } from '../domain/combatGeometry.js';
-import { spellAimValidation, spellArea, spellAreaCells } from '../domain/spellAreas.js';
+import { spellArea } from '../domain/spellAreas.js';
+import { previewSpell, spellTargets } from '../domain/hud.js';
 import {
   FLUID_TYPES,
   fluidEffectSummary,
@@ -52,10 +53,10 @@ import { vibrar } from '../../../lib/haptics.js';
 import { avisarTurno } from '../../../lib/attention.js';
 
 // Fase 5 (añadido): «no volver a preguntar» del aviso de fin de turno
-const END_TURN_WARNING_KEY = 'tri-dnd:aviso-fin-turno';
-function endTurnWarningEnabled() {
+const warningKey = (userId) => `tri-dnd:aviso-fin-turno:${userId}`;
+function endTurnWarningEnabled(userId) {
   try {
-    return window.localStorage.getItem(END_TURN_WARNING_KEY) !== 'no';
+    return window.localStorage.getItem(warningKey(userId)) !== 'no';
   } catch {
     return true;
   }
@@ -123,6 +124,7 @@ class CanvasErrorBoundary extends Component {
 
 export default function TacticalMap({
   map,
+  campaignName,
   user,
   role,
   savingTokenId,
@@ -187,6 +189,25 @@ export default function TacticalMap({
   const [hazardBusy, setHazardBusy] = useState(false);
   const [hudNotice, setHudNotice] = useState(null);
   const hudNoticeTimerRef = useRef(null);
+  const hudRef = useRef(null);
+  // El tirador flotante es hermano de la mesa. Comparte con los paneles
+  // la altura real de la barra, incluso si hay dos filas o condiciones.
+  useEffect(() => {
+    const root = document.documentElement;
+    const update = () => {
+      if (!hudRef.current) return;
+      const top = hudRef.current.getBoundingClientRect().top;
+      root.style.setProperty('--hud-top', `${Math.ceil(window.innerHeight - top) + 10}px`);
+    };
+    const observer = new ResizeObserver(update);
+    observer.observe(hudRef.current);
+    window.addEventListener('resize', update);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', update);
+      root.style.removeProperty('--hud-top');
+    };
+  }, []);
   const selectedToken = useMemo(
     () => map.tokens.find((token) => token.id === selectedTokenId) || null,
     [map.tokens, selectedTokenId]
@@ -264,13 +285,13 @@ export default function TacticalMap({
     ? map.tokens.find((token) =>
         activeCombatant.characterId
           ? token.characterId === activeCombatant.characterId
-          : token.serverId === activeCombatant.mapTokenId
+          : activeCombatant.mapTokenId != null && token.serverId === activeCombatant.mapTokenId
       ) ?? null
     : null;
   // Es realmente TU turno (para el HUD y el botón "Terminar turno"): tu
   // propio personaje, nunca el DM salvo que además sea el dueño (caso raro,
   // PJ del propio DM)
-  const isOwnCharacterTurn = Boolean(activeToken && activeToken.ownerUserId === user?.id);
+  const isOwnCharacterTurn = Boolean(ownCharacterId && activeCombatant?.characterId === ownCharacterId);
   // «¡Tu turno!» aunque estés en otra ventana (Fase 3, añadido): el título
   // parpadea y, si lo has activado, llega una notificación; el móvil vibra.
   useEffect(() => {
@@ -316,6 +337,7 @@ export default function TacticalMap({
     if (!combat.active || !activeToken) return;
     setCameraCommand({
       type: 'focus',
+      combat: true,
       x: activeToken.position.x,
       z: activeToken.position.z,
       nonce: `${combat.round}-${combat.turnId}`,
@@ -337,12 +359,18 @@ export default function TacticalMap({
     const attacker = map.tokens.find((token) =>
       visual.from.characterId ? token.characterId === visual.from.characterId : token.serverId === visual.from.mapTokenId
     );
-    if (!attacker) return undefined;
+    if (!attacker?.visible) return undefined;
     setIncomingAttack({ id: visual.id, name: attacker.name, hit: visual.type === 'hit' });
     if (visual.type === 'hit') vibrar(visual.critical ? 'critico' : 'impacto');
-    const timer = setTimeout(() => setIncomingAttack((current) => (current?.id === visual.id ? null : current)), 1900);
-    return () => clearTimeout(timer);
   }, [latestCombatVisual?.id]);
+
+  // El daño suele llegar justo después del impacto. Ese segundo evento
+  // no debe cancelar el temporizador y dejar el cartel fijo en pantalla.
+  useEffect(() => {
+    if (!incomingAttack) return;
+    const timer = setTimeout(() => setIncomingAttack(null), 1900);
+    return () => clearTimeout(timer);
+  }, [incomingAttack]);
 
   useEffect(() => {
     if (!latestCombatVisual?.strong) return;
@@ -369,7 +397,7 @@ export default function TacticalMap({
   // quien "juega" el turno de verdad: mostrarle siempre su propio PJ (si
   // tiene uno en esta partida) confundía de quién era el turno.
   const myToken = ownCharacterId ? map.tokens.find((t) => t.characterId === ownCharacterId) ?? null : null;
-  const myCombatant = combat.combatants.find((c) => c.characterId === ownCharacterId) ?? null;
+  const myCombatant = ownCharacterId ? combat.combatants.find((c) => c.characterId === ownCharacterId) : null;
 
   // Mapa characterId → dueño, para saber qué filas de iniciativa son "mías"
   const ownerByCharId = useMemo(() => {
@@ -391,7 +419,7 @@ export default function TacticalMap({
   // Enemigo activo: sin ficha ni token de personaje, solo nombre + lo que
   // trae el combatiente (HP/CA/velocidad, ya filtrados para el DM en servidor)
   const hudDisplay = hudCombatant
-    ? { name: hudToken?.name ?? hudCombatant.name, imageUrl: hudToken?.imageUrl }
+    ? { name: hudToken?.name ?? hudCombatant.name, imageUrl: hudToken?.imageUrl ?? (isDm ? activeToken?.imageUrl : null) }
     : null;
   // Las notas son estrictamente privadas: el botón solo aparece viendo tu
   // propio personaje, nunca el de otro aunque seas el DM
@@ -415,12 +443,24 @@ export default function TacticalMap({
   // Las armas equipadas viven en el hotbar, no escondidas tras pulsar a un
   // enemigo: se empuña una (clic o tecla 1-4) y el tablero enseña a quién
   // llega. El panel de ataque sigue resolviendo la tirada.
-  const { weapons: hudWeapons, reload: reloadHudCharacter } = useCharacterWeapons(hudCharacterId);
+  const { character: hudCharacter, weapons: hudWeapons, error: hudError, reload: reloadHudCharacter } = useCharacterWeapons(hudCharacterId);
+  const helpTargets = combat.combatants.filter((c) =>
+    c.id !== hudCombatant?.id && (c.kind === 'pj' || c.kind === 'aliado') && !c.dead);
+  const turnKey = `${combat.round}-${combat.turnId}`;
+  useEffect(() => {
+    setEndTurnConfirm(null);
+    setHelpPickerOpen(false);
+    setAimingWeaponId(null);
+    setCombatTarget(null);
+    setHudNotice(null);
+  }, [turnKey, combat.active]);
   const aimingWeapon = hudWeapons.find((weapon) => weapon.id === aimingWeaponId) ?? null;
   // Al cambiar de personaje (o quedarte sin esa arma) el apuntado se cae solo.
   useEffect(() => {
-    if (aimingWeaponId && !hudWeapons.some((weapon) => weapon.id === aimingWeaponId)) setAimingWeaponId(null);
-  }, [aimingWeaponId, hudWeapons]);
+    if (aimingWeaponId && (!hudGate.act.allowed || !hudWeapons.some((weapon) => weapon.id === aimingWeaponId))) {
+      setAimingWeaponId(null);
+    }
+  }, [aimingWeaponId, hudWeapons, hudGate.act.allowed]);
 
   const aimOrigin = aimingWeapon && hudToken ? worldToGrid(hudToken.position, map.gridSize) : null;
   // Hasta dónde llega el arma empuñada, con la misma lectura que el alcance de
@@ -434,33 +474,41 @@ export default function TacticalMap({
   // A distancia el área cubriría medio tablero, así que el veredicto va sobre
   // cada objetivo: un aro verde (llega), ámbar (distancia larga, desventaja) o
   // rojo (fuera de alcance o sin línea de visión).
-  const aimTargetStates = useMemo(() => {
+  const weaponTargets = useMemo(() => {
     if (!aimOrigin || !aimingWeapon) return null;
     const states = new Map();
+    const checkSight = sightFrom(map, aimOrigin);
     for (const token of map.tokens) {
       if (!token.visible || token.characterId === hudCharacterId) continue;
       if (!token.characterId && token.kind !== 'enemigo' && token.kind !== 'aliado') continue;
       const cell = worldToGrid(token.position, map.gridSize);
       const distance = Math.max(Math.abs(cell.col - aimOrigin.col), Math.abs(cell.row - aimOrigin.row));
-      const lineOfSight = hasBoardLineOfSight(map, aimOrigin, cell);
+      const lineOfSight = checkSight(cell);
       states.set(token.id, targetRangeState(distance, aimingWeapon.geometry, { lineOfSight }).state);
     }
     return states;
   }, [aimOrigin?.col, aimOrigin?.row, aimingWeapon, hudCharacterId, map]);
 
-  // Empuñar un arma selecciona tu propio token: apuntar y mover comparten
-  // selección, y así el jugador ve de dónde sale el disparo.
+  function closeHudPanels() {
+    setInventoryOpen(false);
+    setNotesOpen(false);
+    setSpellOpen(false);
+    setSpellCast(null);
+    setSpellError('');
+    setHelpPickerOpen(false);
+    setAimingWeaponId(null);
+    setCombatTarget(null);
+    setInteractTarget(null);
+    setFallTarget(null);
+    setMovePreview(null);
+    setHudNotice(null);
+  }
+
   function aimWeapon(weaponId) {
-    setAimingWeaponId((current) => {
-      const next = current === weaponId ? null : weaponId;
-      if (next) {
-        if (hudToken) setSelectedTokenId(hudToken.id);
-        setMovePreview(null);
-        setSpellOpen(false);
-        setSpellCast(null);
-      }
-      return next;
-    });
+    closeHudPanels();
+    if (weaponId === aimingWeaponId) return;
+    setAimingWeaponId(weaponId);
+    if (hudToken) setSelectedTokenId(hudToken.id);
   }
 
   // Grid de casillas pisables del tablero (con coste por terreno difícil):
@@ -482,19 +530,8 @@ export default function TacticalMap({
     if (!spellCast?.data || !spellCast.aim || !spellOrigin) {
       return { validation: null, cells: [], affectedNames: [] };
     }
-    const sight = hasBoardLineOfSight(map, spellOrigin, spellCast.aim);
-    const validation = spellAimValidation(spellCast.data, spellOrigin, spellCast.aim, sight);
-    // La plantilla se pinta también cuando el apuntado NO es válido (en rojo):
-    // ver dónde caería el conjuro es justo lo que ayuda a corregir la mira.
-    const rawCells = spellCast.area
-      ? spellAreaCells({
-          origin: spellOrigin,
-          aim: spellCast.aim,
-          area: spellCast.area,
-          self: spellRangeSquares(spellCast.data) === 0,
-        })
-      : [];
-    const keys = new Set(rawCells.map((cell) => `${cell.x},${cell.y}`));
+    const { validation, cells } = previewSpell(map, spellOrigin, spellCast);
+    const keys = new Set(cells.map((cell) => `${cell.col},${cell.row}`));
     const affectedNames = spellCast.area
       ? map.tokens
           .filter((token) => {
@@ -509,7 +546,7 @@ export default function TacticalMap({
         : [];
     return {
       validation,
-      cells: rawCells.map((cell) => ({ col: cell.x, row: cell.y })),
+      cells,
       affectedNames,
     };
   }, [hudToken, map, spellCast, spellOrigin?.col, spellOrigin?.row]);
@@ -519,6 +556,9 @@ export default function TacticalMap({
   // demás llega por socket ya en coordenadas absolutas del editor, así que
   // hay que devolverlas al marco del tablero compuesto antes de dibujarlas.
   const spellAimValid = spellPreview.validation?.ok !== false;
+  const aimTargetStates = useMemo(() => spellCast
+    ? spellTargets(map, spellOrigin, spellCast, spellPreview.cells, spellAimValid) : weaponTargets,
+    [map, spellOrigin?.col, spellOrigin?.row, spellCast, spellPreview, spellAimValid, weaponTargets]);
   const aims = useMemo(() => {
     const entries = [];
     if (spellCast?.data && spellCast.aim && spellOrigin) {
@@ -713,6 +753,11 @@ export default function TacticalMap({
   useEffect(() => {
     function onKeyDown(e) {
       if (e.key !== 'Escape') return;
+      if (endTurnConfirm) return setEndTurnConfirm(null);
+      if (helpPickerOpen) return setHelpPickerOpen(false);
+      if (inventoryOpen) return setInventoryOpen(false);
+      if (notesOpen) return setNotesOpen(false);
+      if (combatTarget) return setCombatTarget(null);
       if (aimingWeaponId) {
         setAimingWeaponId(null);
         return;
@@ -730,7 +775,7 @@ export default function TacticalMap({
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [aimingWeaponId, spellOpen]);
+  }, [aimingWeaponId, spellOpen, endTurnConfirm, helpPickerOpen, inventoryOpen, notesOpen, combatTarget]);
 
   // Clic en el suelo: con un token tuyo seleccionado, calcula camino y coste
   // hasta esa casilla y muestra la vista previa (el movimiento espera a la
@@ -1056,6 +1101,7 @@ export default function TacticalMap({
       <CanvasErrorBoundary>
         <TacticalMapCanvas
           map={map}
+          campaignName={campaignName}
           user={user}
           role={role}
           selectedTokenId={selectedTokenId}
@@ -1087,6 +1133,7 @@ export default function TacticalMap({
       </CanvasErrorBoundary>
 
       <CombatAlert />
+      {hurtKey > 0 && <div key={hurtKey} className="hud-damage" aria-hidden="true" />}
       {/* Fase 4c: la trampa salta en todas las pantallas */}
       <TrapAlert alert={trapAlert} />
       {/* Fase 3 (añadido): quién te ataca */}
@@ -1096,7 +1143,7 @@ export default function TacticalMap({
             key={incomingAttack.id}
             role="status"
             className={`rounded-sm border bg-night-950/90 px-4 py-1.5 font-display text-sm uppercase tracking-[0.2em] shadow-xl motion-safe:animate-[attackBannerPop_320ms_ease-out] ${
-              incomingAttack.hit ? 'border-blood/60 text-blood' : 'border-bone/25 text-bone/70'
+              incomingAttack.hit ? 'border-red-400/60 text-red-200' : 'border-bone/25 text-bone/70'
             }`}
           >
             {incomingAttack.name} te ataca
@@ -1119,7 +1166,7 @@ export default function TacticalMap({
         hudToken?.ownerUserId === user?.id && (
           <DeathSaveOverlay name={hudDisplay?.name} saves={hudCombatant.deathSaves} onRoll={rollHudDeathSave} />
         )}
-      <TurnAlert trigger={combat.active && isOwnCharacterTurn ? `${combat.round}-${combat.turnId}` : null} />
+      <TurnAlert trigger={isOwnCharacterTurn ? turnKey : null} round={combat.round} combatant={hudCombatant} control={hudGate} />
       {combat.opportunities?.[0] && (
         <OpportunityPrompt
           key={combat.opportunities[0].id}
@@ -1129,7 +1176,10 @@ export default function TacticalMap({
 
       {spellOpen && hudCharacterId && hudToken && (
         <SpellPanel
-          characterId={hudCharacterId}
+          character={hudCharacter}
+          combatant={hudCombatant}
+          control={hudGate}
+          combatActive={combat.active}
           campaignId={campaignId}
           selection={spellCast}
           validation={spellPreview.validation}
@@ -1187,7 +1237,7 @@ export default function TacticalMap({
       )}
 
       {/* Arriba-izquierda: identidad y contexto estable, sin acciones. */}
-      <div className="tactical-surface pointer-events-none absolute left-3 top-3 z-10 max-w-[42vw] rounded-sm border border-gold/20 bg-night-900/90 px-3 py-2 text-bone shadow-xl backdrop-blur sm:left-4 sm:top-4">
+      <div className="hud-location tactical-surface pointer-events-none absolute left-3 top-3 z-10 max-w-[42vw] rounded-sm border border-gold/20 bg-night-900/90 px-3 py-2 text-bone shadow-xl backdrop-blur sm:left-4 sm:top-4">
         <p className="truncate font-display text-sm tracking-wide text-gold">{map.name}</p>
         <div className="mt-1 flex items-center gap-2 text-[0.65rem] uppercase tracking-widest text-bone/50">
           <span className="truncate">
@@ -1201,7 +1251,7 @@ export default function TacticalMap({
       {/* Arriba-centro en combate: la tira de retratos, el sitio de honor del
           HUD. En móvil baja bajo la caja de identidad para no pisarla. */}
       {combat.active && (
-        <div className="absolute left-1/2 top-[4.5rem] z-10 flex w-[min(36rem,calc(100%-1.5rem))] -translate-x-1/2 justify-center md:top-3">
+        <div className="hud-order pointer-events-none absolute left-1/2 top-[4.5rem] z-10 flex w-[min(36rem,calc(100%-1.5rem))] -translate-x-1/2 justify-center md:top-3">
           <InitiativeStrip
             combat={combat}
             tokens={map.tokens}
@@ -1310,8 +1360,8 @@ export default function TacticalMap({
       {/* Contexto efímero junto al hotbar: la información y las acciones
           mantienen cajas separadas para no volver a crear un cajón de sastre. */}
       {!movePreview && (
-        <div className="pointer-events-none absolute bottom-[12rem] left-1/2 z-10 flex w-[36rem] max-w-[calc(100%-1.5rem)] -translate-x-1/2 flex-col items-center gap-1.5 sm:bottom-[9rem] md:bottom-[5.5rem]">
-          {selectionSummary && (
+        <div className="hud-context pointer-events-none absolute left-1/2 z-10 flex w-[36rem] max-w-[calc(100%-1.5rem)] -translate-x-1/2 flex-col items-center gap-1.5">
+          {selectionSummary && !aimingWeaponId && !spellOpen && !hudNotice && (
             <p className="max-w-full truncate rounded-full border border-bone/10 bg-night-950/80 px-3 py-1 text-center text-[0.68rem] text-bone/55 shadow-lg backdrop-blur">
               {selectionSummary}
             </p>
@@ -1359,7 +1409,7 @@ export default function TacticalMap({
       {/* Vista previa de movimiento (estilo Baldur's Gate): coste del camino
           y confirmación antes de mover; el servidor re-valida al confirmar */}
       {movePreview && selectedToken && (
-        <div className="absolute bottom-[12rem] left-1/2 z-20 w-[19rem] max-w-[calc(100%-1.5rem)] -translate-x-1/2 rounded-sm border border-gold/30 bg-night-900/95 p-3 text-bone shadow-2xl backdrop-blur sm:bottom-[9rem] md:bottom-[5.5rem]">
+        <div className="hud-context hud-panel absolute left-1/2 z-20 w-[19rem] max-w-[calc(100%-1.5rem)] -translate-x-1/2 rounded-sm border border-gold/30 bg-night-900/95 p-3 text-bone shadow-2xl backdrop-blur">
           <div className="mb-1.5 flex items-center justify-between gap-2">
             <p className="min-w-0 truncate font-display text-sm tracking-wide text-gold">
               Mover a {selectedToken.name}
@@ -1475,9 +1525,9 @@ export default function TacticalMap({
       {inventoryOpen && hudToken && (
         <InventoryPanel
           token={hudToken}
+          control={hudGate}
           isOwner={hudToken.ownerUserId === user?.id}
           isDm={isDm}
-          combat={combat}
           onInventoryChange={reloadHudCharacter}
           onClose={() => setInventoryOpen(false)}
         />
@@ -1493,7 +1543,7 @@ export default function TacticalMap({
 
       {/* Ayudar (Fase 4c): a qué aliado. Gasta la acción al elegirlo. */}
       {helpPickerOpen && hudCombatant && (
-        <div className="absolute bottom-[13rem] left-1/2 z-30 w-[17rem] max-w-[calc(100%-1.5rem)] -translate-x-1/2 rounded-sm border border-moss/50 bg-night-900/95 p-3 text-bone shadow-2xl backdrop-blur sm:bottom-[10rem] md:bottom-[6.5rem]">
+        <div className="hud-context hud-panel absolute left-1/2 z-30 w-[17rem] max-w-[calc(100%-1.5rem)] -translate-x-1/2 rounded-sm border border-moss/50 bg-night-900/95 p-3 text-bone shadow-2xl backdrop-blur">
           <div className="mb-2 flex items-center justify-between">
             <p className="font-display text-xs uppercase tracking-widest text-moss">¿A quién ayudas?</p>
             <button type="button" onClick={() => setHelpPickerOpen(false)} aria-label="Cancelar" className="px-1 text-bone/60 hover:text-bone">
@@ -1504,9 +1554,7 @@ export default function TacticalMap({
             Ventaja en su próxima prueba, o en su próximo ataque contra una criatura a 5 pies de ti, antes de tu siguiente turno.
           </p>
           <div className="space-y-1">
-            {combat.combatants
-              .filter((c) => c.id !== hudCombatant.id && (c.kind === 'pj' || c.kind === 'aliado') && !c.dead)
-              .map((c) => (
+            {helpTargets.map((c) => (
                 <button
                   key={c.id}
                   type="button"
@@ -1536,7 +1584,7 @@ export default function TacticalMap({
               const dontAsk = event.currentTarget.elements.namedItem('no-preguntar')?.checked;
               if (dontAsk) {
                 try {
-                  window.localStorage.setItem(END_TURN_WARNING_KEY, 'no');
+                  window.localStorage.setItem(warningKey(user.id), 'no');
                 } catch {
                   // Sin almacenamiento: se volverá a preguntar
                 }
@@ -1588,7 +1636,7 @@ export default function TacticalMap({
 
       {/* Abajo-izquierda: dock estrecho de cámara y sistema, pegado al borde
           como en un videojuego. En móvil sube para dejar sitio al hotbar. */}
-      <div className="pointer-events-none absolute bottom-[17rem] left-3 z-10 sm:left-4 lg:bottom-[5rem]">
+      <div className="hud-dock pointer-events-none absolute left-3 z-10 sm:left-4 lg:bottom-[5rem]">
         <MapControls
           showGrid={showGrid}
           selectedToken={selectedToken}
@@ -1627,7 +1675,7 @@ export default function TacticalMap({
       {/* Abajo-centro: el personaje queda centrado respecto de toda la mesa,
           independientemente del tamaño de los controles de la izquierda. */}
       <div className="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex items-end justify-center px-3 sm:bottom-4 sm:px-4">
-        <div className="pointer-events-auto flex max-w-full items-end justify-center">
+        <div ref={hudRef} className="flex w-full max-w-full items-end justify-center [&>*]:pointer-events-auto">
           {dmOnPjTurn ? (
             // Turno de un PJ visto por el DM: barra mínima, sin ficha ni
             // inventario del jugador. Solo "Saltar turno" por si está ausente.
@@ -1647,6 +1695,15 @@ export default function TacticalMap({
             </div>
           ) : (
             <PlayerHud
+              key={hudCombatant?.id}
+              character={hudCharacter}
+              characterError={hudError}
+              round={combat.round}
+              canHelp={helpTargets.length > 0}
+              onNotice={(message) => { closeHudPanels(); showHudNotice(message); }}
+              hasToken={Boolean(hudToken)}
+              shortcutsEnabled={!inventoryOpen && !spellOpen && !sheetOpen && !notesOpen && !helpPickerOpen && !endTurnConfirm && !requestRollOpen}
+              panelOpen={spellOpen ? 'spells' : inventoryOpen ? 'inventory' : null}
               token={hudDisplay}
               combatant={hudCombatant}
               control={hudGate}
@@ -1654,11 +1711,16 @@ export default function TacticalMap({
               // El botón de terminar turno es de quien de verdad puede pulsarlo:
               // el dueño del PJ mostrado, o el DM (controla enemigos y, si hace
               // falta, PJ ausentes)
-              isMyTurn={Boolean(hudCombatant) && combat.turnId === hudCombatant.id && (isDm || isOwnCharacterTurn)}
+              isMyTurn={combat.active && Boolean(hudCombatant) && combat.turnId === hudCombatant.id && (isDm || isOwnCharacterTurn)}
               onEndTurn={async () => {
+                closeHudPanels();
                 // Te queda algo por gastar: una pregunta antes de pasar el turno
-                const warning = isOwnCharacterTurn && endTurnWarningEnabled()
-                  ? endTurnWarning(unspentTurnResources({ combatant: hudCombatant, remaining: hudGate?.remaining ?? null }))
+                const warning = isOwnCharacterTurn && !ownIsDown && endTurnWarningEnabled(user.id)
+                  ? endTurnWarning(unspentTurnResources({
+                      combatant: hudCombatant,
+                      canAct: hudGate.act.reason !== 'condiciones',
+                      remaining: hudGate.move.allowed ? hudGate.remaining : 0,
+                    }))
                   : null;
                 if (warning) {
                   setEndTurnConfirm({ message: warning });
@@ -1670,6 +1732,7 @@ export default function TacticalMap({
               // Acciones especiales del turno (gastan la acción): las lanza el
               // controlador del combatiente activo (su dueño, o el DM con enemigos)
               onSpecialAction={async (kind) => {
+                closeHudPanels();
                 // Ayudar necesita a quién: el tablero lo pregunta antes
                 if (kind === 'ayudar') {
                   setHelpPickerOpen(true);
@@ -1697,16 +1760,18 @@ export default function TacticalMap({
               }
               canSearchTraps={!isDm && Boolean(ownCharacterId) && hudCharacterId === ownCharacterId}
               searching={perceptionState.busy}
-              onSearchTraps={handleSearchTraps}
-              onOpenSheet={() => setSheetOpen(true)}
-              onOpenInventory={() => setInventoryOpen((v) => !v)}
+              onSearchTraps={() => { closeHudPanels(); handleSearchTraps(); }}
+              onOpenSheet={() => { closeHudPanels(); setSheetOpen(true); }}
+              onOpenInventory={() => {
+                closeHudPanels();
+                setInventoryOpen(!inventoryOpen);
+              }}
               onOpenSpells={() => {
-                setSpellOpen((open) => !open);
-                setSpellCast(null);
-                setSpellError('');
+                closeHudPanels();
+                setSpellOpen(!spellOpen);
                 if (hudToken) setSelectedTokenId(hudToken.id);
               }}
-              onOpenNotes={() => setNotesOpen((v) => !v)}
+              onOpenNotes={() => { closeHudPanels(); setNotesOpen(!notesOpen); }}
               notice={hudNotice}
               hurtKey={hurtKey}
             />

@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import HudSlot, { useSlotKeys } from './HudSlot.jsx';
+import { usableItems } from '../domain/hud.js';
 import { api } from '../../../api.js';
 import { useRoom } from '../../../store/socket.js';
 import { availableSlotsFor, equipItem, SLOT_LABELS } from '../../../lib/equipment.js';
@@ -14,7 +16,7 @@ import { availableSlotsFor, equipItem, SLOT_LABELS } from '../../../lib/equipmen
  * del tablero e ir a la ficha. El servidor revalida los slots y recalcula la
  * CA, como en cualquier otra escritura del inventario.
  */
-export default function InventoryPanel({ token, isOwner, isDm, combat, onClose, onInventoryChange }) {
+export default function InventoryPanel({ token, isOwner, isDm, control, onClose, onInventoryChange }) {
   const useItem = useRoom((s) => s.useItem);
   const [char, setChar] = useState(null);
   const [error, setError] = useState('');
@@ -36,9 +38,12 @@ export default function InventoryPanel({ token, isOwner, isDm, combat, onClose, 
     };
   }, [token.characterId]);
 
-  const myCombatant = combat?.combatants?.find((c) => c.characterId === token.characterId);
-  const myTurnActive = combat?.active && combat.turnId === myCombatant?.id;
   const canUse = isOwner || isDm;
+  const keys = useSlotKeys();
+  const items = canUse ? usableItems(char?.inventory) : [];
+  const equipment = (char?.inventory ?? []).filter((item) => !items.includes(item));
+  const [picked, setPicked] = useState(null);
+  const selected = items.find((item) => item.id === picked);
 
   async function use(item) {
     if (!canUse || busy) return;
@@ -50,6 +55,7 @@ export default function InventoryPanel({ token, isOwner, isDm, combat, onClose, 
       setError(resp.error);
       return;
     }
+    setPicked(null);
     setChar((c) => ({
       ...c,
       inventory:
@@ -81,7 +87,7 @@ export default function InventoryPanel({ token, isOwner, isDm, combat, onClose, 
   }
 
   return (
-    <div className="absolute bottom-20 left-1/2 z-20 w-[22rem] max-w-[calc(100%-1.5rem)] -translate-x-1/2 rounded-sm border border-gold/30 bg-night-900/95 p-3 text-bone shadow-2xl backdrop-blur">
+    <div ref={keys} className="hud-context hud-panel absolute left-1/2 z-20 w-[22rem] max-w-[calc(100%-1.5rem)] -translate-x-1/2 rounded-sm border border-gold/30 bg-night-900/95 p-3 text-bone shadow-2xl backdrop-blur">
       <div className="mb-2 flex items-center justify-between gap-2">
         <p className="min-w-0 truncate font-display text-sm tracking-wide text-gold">
           Inventario de {token.name}
@@ -92,15 +98,35 @@ export default function InventoryPanel({ token, isOwner, isDm, combat, onClose, 
       </div>
 
       {!char && !error && <p className="text-sm text-bone/50">Cargando…</p>}
-      {error && <p className="mb-2 text-xs text-blood">{error}</p>}
+      {error && <p role="alert" className="sticky top-0 z-10 mb-2 bg-night-900 text-xs text-red-200">{error}</p>}
 
       {char && char.inventory.length === 0 && (
         <p className="text-sm text-bone/50">Inventario vacío.</p>
       )}
 
-      {char && char.inventory.length > 0 && (
-        <div className="max-h-80 space-y-1.5 overflow-y-auto">
-          {char.inventory.map((item) => (
+      {items.length > 0 && (
+        <div className="mb-3">
+          <div className="hud-pocket">
+            {items.map((item, index) => (
+              <HudSlot key={item.id} icon="vial" label={item.name} shortcut={index < 9 ? String(index + 1) : null}
+                tone="gear" hint="Selecciona para confirmar su uso" active={picked === item.id}
+                reason={busy ? 'Actualizando inventario…' : control.act.message}
+                onNotice={setError} run={() => { setError(''); setPicked(item.id); }}>
+                <small>×{item.qty}</small>
+              </HudSlot>
+            ))}
+          </div>
+          {selected && (
+            <button type="button" className="mt-2 w-full border border-gold/60 bg-gold/15 p-2 text-sm text-bone disabled:opacity-50"
+              disabled={Boolean(busy) || !control.act.allowed} onClick={() => use(selected)}>
+              Usar {selected.name} · Consumir una unidad
+            </button>
+          )}
+        </div>
+      )}
+      {equipment.length > 0 && (
+        <div className="space-y-1.5">
+          {equipment.map((item) => (
             <div
               key={item.id}
               className="flex items-center justify-between gap-2 rounded-sm border border-bone/10 bg-night-950/60 px-2 py-1.5 text-sm"
@@ -116,7 +142,7 @@ export default function InventoryPanel({ token, isOwner, isDm, combat, onClose, 
               {isOwner && availableSlotsFor(item).length > 0 ? (
                 <select
                   value={item.slot ?? ''}
-                  disabled={busy === item.id}
+                  disabled={Boolean(busy)}
                   onChange={(e) => changeSlot(item, e.target.value)}
                   aria-label={`Dónde llevas ${item.name}`}
                   className="shrink-0 rounded-sm border border-bone/20 bg-night-950 px-1.5 py-0.5 text-xs text-bone/80 disabled:opacity-40"
@@ -130,27 +156,14 @@ export default function InventoryPanel({ token, isOwner, isDm, combat, onClose, 
                 </select>
               ) : item.weapon ? (
                 <span className="shrink-0 text-xs text-bone/40">ataca desde tu token</span>
-              ) : canUse ? (
-                <button
-                  onClick={() => use(item)}
-                  disabled={busy === item.id || (combat?.active && !myTurnActive)}
-                  title={
-                    combat?.active && !myTurnActive
-                      ? 'Solo puedes usar objetos en tu turno'
-                      : 'Gasta tu acción del turno'
-                  }
-                  className="shrink-0 rounded-sm border border-gold/50 px-2 py-0.5 text-xs text-gold hover:bg-gold/10 disabled:opacity-40"
-                >
-                  Usar
-                </button>
               ) : null}
             </div>
           ))}
         </div>
       )}
 
-      <p className="mt-2 text-[0.65rem] text-bone/40">
-        Usar un objeto gasta la acción del turno; no resuelve su efecto solo (tira los dados que haga falta).
+      <p className="mt-2 text-xs text-bone/70">
+        Usar un objeto gasta la acción del turno. Resuelve su efecto con los dados que correspondan.
       </p>
     </div>
   );

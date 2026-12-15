@@ -141,7 +141,7 @@ export default function InteractPanel({ type, target, campaignId, characterId, c
   const title = type === 'door' ? DOOR_LABELS[target.kind] ?? 'Puerta' : target.name;
 
   return (
-    <div className="absolute bottom-20 left-1/2 z-20 w-[20rem] max-w-[calc(100%-1.5rem)] -translate-x-1/2 rounded-sm border border-gold/30 bg-night-900/95 p-3 text-bone shadow-2xl backdrop-blur">
+    <div className="hud-context hud-panel absolute left-1/2 z-20 w-[20rem] max-w-[calc(100%-1.5rem)] -translate-x-1/2 rounded-sm border border-gold/30 bg-night-900/95 p-3 text-bone shadow-2xl backdrop-blur">
       <div className="mb-2 flex items-center justify-between gap-2">
         <p className="min-w-0 truncate font-display text-sm tracking-wide text-gold">{title}</p>
         <button onClick={onClose} aria-label="Cerrar" className="px-1 text-bone/60 hover:text-bone">

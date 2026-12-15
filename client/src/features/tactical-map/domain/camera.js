@@ -34,6 +34,28 @@ export function fitBoardZoom(map, viewport, view = { tilt: TILT_INITIAL, azimuth
   return Math.min(usableWidth / projectedWidth, usableHeight / projectedHeight, 85);
 }
 
+// En combate encuadramos al actor y su entorno inmediato. En mapas
+// pequeños conservamos la vista completa si ya tiene más detalle.
+export function combatZoom(map, viewport, view) {
+  const pixels = Math.min(54, viewport.width / 11, viewport.height / 13);
+  return Math.min(MAX_ZOOM, Math.max(fitBoardZoom(map, viewport, view), pixels / (map.gridSize || 1)));
+}
+
+// Al comenzar junto a un borde dejamos más espacio hacia el interior
+// del tablero. Los márgenes protegen al actor del dock y la iniciativa.
+export function combatFrame(map, viewport, point, zoom, view) {
+  const { width, height } = viewport;
+  const dx = (map.width / 2 - point.x) * zoom;
+  const dz = (map.height / 2 - point.z) * zoom;
+  const cos = Math.cos(view.azimuth);
+  const sin = Math.sin(view.azimuth);
+  const horizontal = Math.max(0, width / 2 - (width < 1024 ? 100 : 225));
+  const vertical = Math.max(0, height / 2 - 248) / Math.cos(view.tilt);
+  const x = clamp(dx * cos - dz * sin, -horizontal, horizontal);
+  const z = clamp(dx * sin + dz * cos, -vertical, vertical);
+  return { x: point.x + (x * cos + z * sin) / zoom, z: point.z + (z * cos - x * sin) / zoom };
+}
+
 /**
  * Órbita por arrastre: horizontal gira el tablero, vertical lo inclina.
  * Arrastrar hacia arriba levanta la vista (más escorzo), como en cualquier

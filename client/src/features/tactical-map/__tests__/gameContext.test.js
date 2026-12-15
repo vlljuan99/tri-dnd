@@ -11,6 +11,10 @@ test('muestra el tirador en la mesa y en la ficha de personaje', () => {
 test('oculta el tirador durante la preparación y la consulta', () => {
   const preparationRoutes = [
     '/',
+    '/campanas/crear',
+    '/campanas/escenarios',
+    '/campanas/escaramuzas',
+    '/campanas/donde-juego',
     '/campanas/12/taller',
     '/campanas/12/taller/mapas',
     '/campanas/12/archivo',
