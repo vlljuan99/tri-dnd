@@ -158,6 +158,9 @@ export default function TacticalMap({
   restBusy = false,
 }) {
   const [selectedTokenId, setSelectedTokenId] = useState(null);
+  const [figures, setFigures] = useState(() => {
+    try { return localStorage.getItem('tridnd.figuras') !== 'off'; } catch { return true; }
+  });
   const [showGrid, setShowGrid] = useState(true);
   const cameraKey = 'tridnd.camara.' + user?.id;
   const [cinema, setCinema] = useState(() => {
@@ -1169,6 +1172,7 @@ export default function TacticalMap({
           user={user}
           role={role}
           selectedTokenId={selectedTokenId}
+          figures={figures}
           showGrid={showGrid}
           savingTokenId={savingTokenId}
           cameraCommand={cameraCommand}
@@ -1678,6 +1682,11 @@ export default function TacticalMap({
           como en un videojuego. En móvil sube para dejar sitio al hotbar. */}
       <div className="hud-dock pointer-events-none absolute left-3 z-10 sm:left-4 lg:bottom-[5rem]">
         <MapControls
+          figures={figures}
+          onFigures={() => {
+            setFigures(!figures);
+            try { localStorage.setItem('tridnd.figuras', figures ? 'off' : 'on'); } catch { /* Preferencia temporal */ }
+          }}
           cinema={cinema}
           onCinema={() => {
             const next = cinema === 0 ? 0.55 : cinema === 1 ? 0 : 1;

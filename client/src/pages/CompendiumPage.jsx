@@ -201,7 +201,7 @@ export default function CompendiumPage() {
         <div>
           <h2 className="font-display text-3xl font-bold">Compendio</h2>
           <p className="mt-1 max-w-2xl text-ink/65">
-            Busca en toda la prosa del SRD y acota por magia, criaturas u objetos.
+            Consulta conjuros, criaturas, equipo y reglas de la mesa.
           </p>
         </div>
         {status.total != null && (
@@ -221,7 +221,6 @@ export default function CompendiumPage() {
       <label className="mt-6 block">
         <span className="sr-only">Buscar en el compendio</span>
         <input
-          autoFocus
           value={q}
           onChange={(event) => setQ(event.target.value)}
           placeholder="Buscar nombres, acciones, rasgos, efectos o reglas…"
@@ -229,7 +228,14 @@ export default function CompendiumPage() {
         />
       </label>
 
-      <section className="mt-4 rounded-sm border border-ink/10 bg-parchment-50/50 p-4" aria-label="Filtros del compendio">
+      <details className="mt-4 border-y border-ochre/30 bg-parchment-100/60 px-4">
+        <summary className="cursor-pointer py-3 font-display text-sm text-ochre">
+          Categorías y filtros
+          {(facetCount > 0 || categories.length !== ALL_CATEGORIES.length) && (
+            <span className="ml-2 text-xs text-ink">({categories.length} categorías · {facetCount} filtros)</span>
+          )}
+        </summary>
+        <section className="pb-4" aria-label="Filtros del compendio">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm font-semibold text-ink/65">Categorías ({categories.length} de {ALL_CATEGORIES.length})</p>
           <button
@@ -322,7 +328,8 @@ export default function CompendiumPage() {
             </FilterSelect>
           </fieldset>
         </div>
-      </section>
+        </section>
+      </details>
 
       {error && <p className="mt-4 text-blood">{error}</p>}
 
@@ -343,8 +350,8 @@ export default function CompendiumPage() {
                     disabled={openingIndex === key}
                     className="h-full w-full rounded-sm border border-ink/15 bg-parchment-50 p-4 text-left transition hover:border-ember/50 hover:shadow-sm disabled:opacity-60"
                   >
-                    <span className="flex items-start justify-between gap-3">
-                      <span className="font-display text-lg font-semibold leading-tight">{entry.name}</span>
+                    <span className="flex flex-col-reverse items-start gap-1">
+                      <span className="font-display text-lg font-semibold leading-tight wrap-anywhere">{entry.name}</span>
                       <span className="shrink-0 text-[0.65rem] uppercase tracking-wide text-ember">{COMPENDIUM_LABELS[entry.category]}</span>
                     </span>
                     <span className="mt-2 block text-sm text-ink/55">

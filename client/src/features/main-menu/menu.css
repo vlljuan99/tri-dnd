@@ -265,32 +265,6 @@
 .game-table p.live { color: #a7e4b6; }
 .game-table p.fighting { color: #ff9878; }
 .game-table span { color: #ddd0bc; font-size: .94rem; }
-.game-journal {
-  display: flow-root;
-  background: #070e15 url(/menu-principal-tridnd.png) center / cover fixed;
-}
-.journal-page {
-  margin: clamp(1.25rem, 5vh, 4rem) auto;
-  width: min(94%, 75rem);
-  min-height: 65vh;
-  padding: clamp(1rem, 2vw, 2.5rem);
-  background:
-    radial-gradient(ellipse at 42% 34%, #f5ebd2, transparent 76%),
-    linear-gradient(110deg, #c0a472, #e6d4af 15%, #e8d9ba 80%, #b89a65);
-  border: 3px double #825429;
-  outline: 1px solid #865326a6;
-  outline-offset: -12px;
-  box-shadow: inset 0 0 32px #73431366, 0 0 0 5px #452c1d, 0 0 0 6px #b79255, 0 10px 40px #000b;
-}
-@media (max-width: 640px) {
-  .journal-page {
-    margin-block: 1.25rem;
-    width: calc(100% - 1.75rem);
-    padding: 0 .25rem;
-    outline-offset: -8px;
-    background: radial-gradient(ellipse at 45% 28%, #f5ebd2, #dfcba2);
-  }
-}
 .game-loading {
   flex: 1;
   min-height: 100%;

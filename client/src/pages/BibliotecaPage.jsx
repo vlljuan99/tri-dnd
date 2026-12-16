@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { api } from '../api.js';
 import {
   listLibrary,
@@ -769,17 +768,12 @@ export default function BibliotecaPage() {
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-8">
-      <div className="mb-2 flex items-center justify-between">
-        <Link to="/campanas" className="font-display text-sm text-ember/80 hover:text-ember">← Campañas</Link>
-        <Link to="/personajes" className="font-display text-sm text-ember/80 hover:text-ember">Personajes →</Link>
-      </div>
       <h2 className="mb-1 font-display text-3xl font-semibold text-ink">Biblioteca del DM</h2>
       <p className="mb-6 text-sm text-ink/60">
-        Tu contenido propio, reutilizable en cualquier campaña: objetos, hechizos, y clases y razas con
-        efectos que se aplican solos a la ficha. Aparece junto al compendio SRD al construir un personaje.
+        Crea objetos, hechizos, clases y razas para tus campañas.
       </p>
 
-      <div className="mb-4 flex items-center gap-2">
+      <div className="mb-4 flex flex-wrap items-center gap-2">
         {tabs.map((t) => (
           <button
             key={t.key}
@@ -795,7 +789,8 @@ export default function BibliotecaPage() {
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder="Buscar…"
-          className="ml-auto w-40 rounded-sm border border-ink/25 bg-parchment-100 px-3 py-1.5 text-sm text-ink focus:border-ember focus:outline-none"
+          aria-label="Buscar en la biblioteca"
+          className="min-w-0 grow basis-36 rounded-sm border border-ink/25 bg-parchment-100 px-3 py-1.5 text-sm text-ink focus:border-ember focus:outline-none"
         />
         {tipo !== 'plantillas' && (
           <button

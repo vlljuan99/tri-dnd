@@ -179,20 +179,22 @@ function Aura({ start, size, heal, reduced }) {
   );
 }
 
-export default function TokenFeedback({ visuals, combatant, size, reduced }) {
+export default function TokenFeedback({ raised, visuals, combatant, size, reduced }) {
   const icons = tokenStatuses(combatant).map(({ icon, tone }) => icon + '/' + tone).join(',');
   const captions = visuals.map((event) => ({ event, caption: combatCaption(event) }))
     .filter(({ caption }) => caption).slice(-3);
   const pulse = visuals.findLast((event) => event.type === 'heal' || event.type === 'defense' || event.absorbed);
   return (
     <>
-      {icons && <StatusBadges icons={icons} size={size} />}
       {pulse && <Aura start={pulse.createdAt} size={size} reduced={reduced} heal={pulse.type === 'heal'} />}
-      {captions.map(({ event, caption }, i) => (
+      <group position={[0, raised ? size * .82 : 0, 0]}>
+        {icons && <StatusBadges icons={icons} size={size} />}
+        {captions.map(({ event, caption }, i) => (
         <Caption key={event.id} {...caption} start={event.createdAt}
           emphasis={event.type === 'damage' && !shielded(event) ? damageWeight(event) : 1}
           lane={captions.length - i - 1} size={size} reduced={reduced} badges={Boolean(icons)} />
-      ))}
+        ))}
+      </group>
     </>
   );
 }

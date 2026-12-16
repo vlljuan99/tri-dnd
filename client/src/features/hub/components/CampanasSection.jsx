@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
+import { Sigil } from '../../main-menu/GameArt.jsx';
 import CampaignCard from './CampaignCard.jsx';
 import { isDraft } from '../sections.js';
 
@@ -25,17 +26,14 @@ export default function CampanasSection() {
 
   if (all.length === 0) {
     return (
-      <div className="rounded-md border border-dashed border-ochre/40 bg-parchment-100/40 p-8 text-center">
-        <p className="font-display text-lg text-ink">Todavía no diriges ninguna campaña</p>
-        <p className="mx-auto mt-2 max-w-lg text-sm text-ink/60">
-          Una campaña trae taller de preparación, archivo narrativo, mapa de mundo y sesiones. Si solo
-          quieres un combate esta tarde, empieza por una escaramuza.
-        </p>
-        <Link
-          to="/campanas/crear"
-          className="mt-4 inline-block rounded-sm bg-ember px-4 py-2 font-display text-sm tracking-wide text-parchment-100 hover:bg-ember/90"
-        >
-          Crear una campaña
+      <div className="journal-paths">
+        <Link to="/campanas/crear">
+          <Sigil name="map" size={30} />
+          <span>Dirigir una campaña</span>
+        </Link>
+        <Link to="/campanas/escenarios">
+          <Sigil name="die" size={30} />
+          <span>Jugar un escenario</span>
         </Link>
       </div>
     );

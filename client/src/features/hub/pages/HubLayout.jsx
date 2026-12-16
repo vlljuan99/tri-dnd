@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import FeaturedTable from '../components/FeaturedTable.jsx';
 import { api } from '../../../api.js';
 import ConfirmationDialog from '../../../components/ConfirmationDialog.jsx';
 import { HUB_SECTIONS, campaignTypeOf, splitCampaigns } from '../sections.js';
@@ -127,7 +128,7 @@ export default function HubLayout() {
         <div>
           <h2 className="font-display text-3xl font-semibold text-ink">Tus campañas</h2>
           <p className="mt-1 text-sm text-ink/60">
-            Prepara el mundo del DM, abre una partida rápida o entra en una mesa ajena.
+            Elige una mesa o reúne a tu grupo para una nueva aventura.
           </p>
         </div>
         <NavLink
@@ -140,11 +141,12 @@ export default function HubLayout() {
             }`
           }
         >
-          + Crear o unirse
+          Crear o unirse
         </NavLink>
       </div>
 
-      <nav className="mt-5 flex flex-wrap gap-1 border-b border-ochre/25 pb-px">
+      <FeaturedTable campaigns={campaigns} />
+      <nav aria-label="Modos de juego" className="journal-tabs">
         {HUB_SECTIONS.map((section) => (
           <NavLink
             key={section.id}

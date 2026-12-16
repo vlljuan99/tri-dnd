@@ -124,6 +124,7 @@ export function composeBoardFromMap(map, preferredFloorId) {
     .map((t) => ({
       id: `pj-${t.characterId}`,
       characterId: t.characterId,
+      miniature: t.miniature,
       name: t.name,
       speed: t.speed,
       hp: Number.isInteger(t.hp) ? t.hp : null,

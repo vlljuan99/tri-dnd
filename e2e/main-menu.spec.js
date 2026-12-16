@@ -19,6 +19,27 @@ test('portada pública, registro y primera partida en móvil con movimiento redu
   await expect(page.getByRole('link', { name: 'Entrar' })).toBeVisible();
 });
 
+test('menús interiores con teclado y acceso a la mesa en móvil', async ({ page, context }) => {
+  await registerInContext(context, { username: uniqueUser('menus') });
+  const table = await createSkirmish(context);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/campanas');
+  await expect(page.getByRole('link', { name: /Continuar/ })).toHaveAttribute('href', `/campanas/${table.id}`);
+  const nav = page.getByRole('navigation', { name: 'Secciones del juego' });
+  await nav.getByRole('link', { name: 'Campañas' }).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(nav.getByRole('link', { name: 'Personajes' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Salón de héroes' })).toBeVisible();
+  await nav.getByRole('link', { name: 'Biblioteca' }).click();
+  await expect(page.getByRole('textbox', { name: 'Buscar en la biblioteca' })).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await nav.getByRole('link', { name: 'Compendio' }).click();
+  await page.getByText('Categorías y filtros').click();
+  await expect(page.getByRole('region', { name: 'Filtros del compendio' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
 test('Continuar recuerda la selección al volver de la mesa y respeta las sesiones en vivo', async ({ browser, page, context }) => {
   await registerInContext(context, { username: uniqueUser('dm') });
   const first = await createSkirmish(context);

@@ -113,6 +113,7 @@ export default function MapControls({
   onToggleMeasureMode,
   editorHref,
   showArchive,
+  figures, onFigures,
   cinema, onCinema,
   onCenter,
   onZoomIn,
@@ -210,6 +211,10 @@ export default function MapControls({
             Cine<br />{mode}
           </button>
           <IconButton label="Acercar" icon="zoom-in" shortcut={CAMERA_KEYS.acercar} onClick={onZoomIn} />
+          <button type="button" onClick={onFigures} aria-pressed={figures} aria-label="Miniaturas 3D"
+            className="col-span-3 min-h-8 rounded-sm border border-gold/30 bg-night-950/60 text-xs text-gold hover:bg-gold/15">
+            {figures ? 'Miniaturas 3D' : 'Retratos 2D'}
+          </button>
         </div>
       </div>
 

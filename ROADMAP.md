@@ -4,7 +4,9 @@ Desarrollo por fases, confirmando con el usuario entre fases (ver contexto compl
 
 Este documento es el **estado e historial** del proyecto. La visión de producto, los cuatro dominios y el backlog arquitectónico (economía, servicios del mundo, interactivos, motor de tiradas, contenedores, objetos mágicos, misiones, disparadores…) viven en [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md), para que esta hoja de ruta no se vuelva inmanejable.
 
-## Mejoras de partida en local · 16-dic-2026
+Las propuestas de creación de personajes, progresión y juego en mesa se recogen en [Mejoras de TriDnD](docs/MEJORAS.md). El orden sugerido queda pendiente de elección.
+
+## Mejoras de partida desplegadas · 16-dic-2026
 
 1. Sonido de pasos y ataques, música procedural de exploración, combate y jefes, latidos y mezcla por canales. Los pasos de madera dependen del nombre de la sala.
 2. Desenlace con estadísticas del encuentro. El DM puede repartir cada lote real del combate desde el cofre o dejarlo en el mapa.

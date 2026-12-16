@@ -4,7 +4,17 @@ Diseño de arquitectura del **Character Creator 3D propio** y de la **miniatura 
 personalizable**: una figura low-poly sobre peana, creada dentro de la app, que es **la misma
 representación** en el creador, la ficha, el visor ampliado, el mapa táctico y el retrato 2D.
 
-Este documento **define la arquitectura y planifica la rebanada**. No implementa nada.
+Este documento define la arquitectura objetivo de la rebanada.
+
+## Primera entrega local · figuras de sobremesa
+
+En `client/src/features/hero-hall/`, el Salón y el tablero comparten una escultura procedural de Three.js. Cada figura combina las piezas en una única geometría con pigmentos por vértice. El tablero reduce los segmentos, omite ornamentos menores y reutiliza la peana de juego y sus indicadores. La peana sigue el desplazamiento del token. Los huesos de la figura articulan el paso, el gesto de ataque, el lanzamiento y la reacción al impacto. Al caer se recupera el marcador con su estado.
+
+El Salón ofrece «Animar» para probar la figura sin emitir acciones. Con movimiento reducido se omite la demostración. En el tablero, `enemies.js` elige el aspecto de cada enemigo por nombre visible. Las figuras sin correspondencia usan un bandido encapuchado. La silueta no indica las estadísticas o el equipo del DM. Los PNJ aliados mantienen su marcador.
+
+La migración 80 añade `characters.miniature`. Solo almacena las opciones cosméticas validadas. El servidor obtiene la especie y las formas del equipo de la ficha. `tableMiniature` proyecta únicamente rasgos visibles en los PJ permitidos por la niebla. Se puede desactivar la representación 3D por dispositivo desde Cámara.
+
+Quedan pendientes la personalización desde el asistente de creación, el retrato generado automáticamente y la validación del objetivo de rendimiento en dispositivos físicos. El diseño de las fases siguientes se conserva como referencia.
 
 - Visión y backlog arquitectónico: [ARQUITECTURA.md](ARQUITECTURA.md)
 - Rebanada vertical **1** (reglas/equipo): [VERTICAL-SLICE.md](VERTICAL-SLICE.md)

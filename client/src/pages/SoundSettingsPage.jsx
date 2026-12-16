@@ -178,8 +178,7 @@ export default function SoundSettingsPage() {
     <div className="mx-auto max-w-3xl px-4 py-6 sm:px-6">
       <h2 className="font-display text-2xl tracking-wide text-ink">Sonido y ritmo</h2>
       <p className="mt-1 text-sm text-ink/70">
-        Los efectos nacen sintetizados, sin ficheros. Cualquiera de ellos se puede sustituir por una
-        grabación propia: un dado de verdad sobre madera no hay síntesis que lo imite.
+        Ajusta el ambiente de la mesa, el ritmo de los dados y los sonidos de tus acciones.
       </p>
 
       <section className="mt-5 rounded-sm border border-ink/15 bg-parchment-100/60 p-4">

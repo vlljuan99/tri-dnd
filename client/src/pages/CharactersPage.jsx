@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api.js';
-import { CLASS_NAMES } from '../lib/dnd.js';
+import HeroHall from '../features/hero-hall/HeroHall.jsx';
+import ConfirmationDialog from '../components/ConfirmationDialog.jsx';
 import { srdCampaignPath } from '../lib/srdCampaign.js';
 
 const DM_CATEGORY_LABELS = {
@@ -58,8 +59,10 @@ export default function CharactersPage() {
   const [error, setError] = useState('');
   const [creating, setCreating] = useState(false);
   const [classifyingId, setClassifyingId] = useState(null);
-  const [classNames, setClassNames] = useState({});
-  const [raceNames, setRaceNames] = useState({});
+  const [names, setNames] = useState({});
+  const [dmView, setDmView] = useState(false);
+  const [removing, setRemoving] = useState(null);
+  const [deleting, setDeleting] = useState(false);
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -81,21 +84,18 @@ export default function CharactersPage() {
                 api(srdCampaignPath('classes', campaignId)),
                 api(srdCampaignPath('races', campaignId)),
               ]);
-              return { classes: classResponse.results, races: raceResponse.results };
+              return { campaignId, classes: classResponse.results, races: raceResponse.results };
             } catch {
-              return { classes: [], races: [] };
+              return { campaignId, classes: [], races: [] };
             }
           })
         );
       })
       .then((responses) => {
         if (!responses) return;
-        setClassNames(
-          Object.fromEntries(responses.flatMap((response) => response.classes.map((entry) => [entry.index, entry.name])))
-        );
-        setRaceNames(
-          Object.fromEntries(responses.flatMap((response) => response.races.map((entry) => [entry.index, entry.name])))
-        );
+        const byIndex = (rows) => Object.fromEntries(rows.map((entry) => [entry.index, entry.name]));
+        setNames(Object.fromEntries(responses.map(({ campaignId, classes, races }) =>
+          [campaignId, { classes: byIndex(classes), races: byIndex(races) }])));
       })
       .catch((e) => setError(e.message));
   }, []);
@@ -116,14 +116,17 @@ export default function CharactersPage() {
     }
   }
 
-  async function deleteCharacter(character) {
-    const msg =
-      character.status === 'draft'
-        ? `¿Descartar el borrador de ${character.name}?`
-        : `¿Retirar a ${character.name} para siempre?`;
-    if (!window.confirm(msg)) return;
-    await api(`/characters/${character.id}`, { method: 'DELETE' });
-    setCharacters((cs) => cs.filter((c) => c.id !== character.id));
+  async function deleteCharacter() {
+    setDeleting(true);
+    try {
+      await api('/characters/' + removing.id, { method: 'DELETE' });
+      setCharacters((rows) => rows.filter((row) => row.id !== removing.id));
+    } catch (cause) {
+      setError(cause.message);
+    } finally {
+      setDeleting(false);
+      setRemoving(null);
+    }
   }
 
   async function classifyDmCharacter(character, category) {
@@ -146,56 +149,31 @@ export default function CharactersPage() {
   const playerCharacters = characters?.filter((c) => c.kind !== 'boss') ?? [];
   const dmCharacters = characters?.filter((c) => c.kind === 'boss') ?? [];
 
-  function characterCard(c, { dm = false } = {}) {
-    const category = dm ? dmCategory(c) : null;
+  function dmCard(c) {
+    const category = dmCategory(c);
     return (
       <li
         key={c.id}
-        className="group overflow-hidden rounded-md border border-ink/20 bg-parchment-100/70 shadow-sm transition-shadow hover:shadow-md"
+        className="journal-hero group overflow-hidden rounded-md border border-ink/20 bg-parchment-100/70 shadow-sm transition-shadow hover:shadow-md"
       >
         <Link
-          to={c.status === 'draft' ? `/personajes/${c.id}/asistente` : `/personajes/${c.id}`}
+          to={`/personajes/${c.id}`}
           className="flex gap-3 p-4"
         >
           <AvatarBadge character={c} />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <span className="min-w-0 flex-1 truncate font-display text-lg font-semibold text-ink">{c.name}</span>
-              {dm && (
-                <span
-                  className={`shrink-0 rounded-sm border px-1.5 py-0.5 font-mono text-xs ${DM_CATEGORY_STYLES[category]}`}
-                >
-                  {DM_CATEGORY_LABELS[category]}
-                </span>
-              )}
-              {c.status === 'draft' ? (
-                <span className="shrink-0 rounded-sm border border-ochre/50 bg-ochre/10 px-1.5 py-0.5 font-mono text-xs text-ochre">
-                  Borrador
-                </span>
-              ) : (
-                <span className="shrink-0 font-mono text-sm text-ink/60">nv. {c.level}</span>
-              )}
+              <span className={DM_CATEGORY_STYLES[category]}>{DM_CATEGORY_LABELS[category]}</span>
             </div>
-            {c.status === 'draft' ? (
-              <p className="mt-1 text-sm italic text-ink/70">Continúa la creación guiada donde la dejaste.</p>
-            ) : (
-              <>
-                <p className="mt-0.5 truncate text-sm text-ink/70">
-                  {dm ? 'Ficha completa del DM' : classNames[c.class_index] ?? CLASS_NAMES[c.class_index] ?? 'Sin clase'}
-                  {!dm && raceNames[c.race_index] ? ` · ${raceNames[c.race_index]}` : ''}
-                </p>
-                <div className="mt-2 flex flex-wrap items-center gap-3">
-                  <HpBar current={c.hp_current} max={c.hp_max} />
-                  <span className="rounded-sm border border-ink/20 px-1.5 py-0.5 font-mono text-xs text-ink/70">
-                    CA {c.ac}
-                  </span>
-                </div>
-              </>
-            )}
+            <div className="mt-2 flex flex-wrap items-center gap-3">
+              <HpBar current={c.hp_current} max={c.hp_max} />
+              <span>CA {c.ac}</span>
+              <span>Nivel {c.level}</span>
+            </div>
           </div>
         </Link>
-        {dm && (
-          <div className="flex items-center gap-2 border-t border-ink/10 px-3 py-2">
+        <div className="flex items-center gap-2 border-t border-ink/10 px-3 py-2">
             <label className="text-xs text-ink/55" htmlFor={`dm-category-${c.id}`}>
               Organizar como
             </label>
@@ -210,61 +188,33 @@ export default function CharactersPage() {
               <option value="pnj">PNJ</option>
               <option value="jefe">Jefe</option>
             </select>
-          </div>
-        )}
+        </div>
         <button
-          onClick={() => deleteCharacter(c)}
-          className="w-full border-t border-ink/10 py-1 text-xs text-ink/40 opacity-0 transition-opacity hover:text-ember group-hover:opacity-100"
+          onClick={() => setRemoving(c)}
+          className="w-full border-t border-ink/10 py-1 text-xs text-ink/40 hover:text-ember"
         >
-          {c.status === 'draft' ? 'Descartar borrador' : dm ? 'Retirar ficha del DM' : 'Retirar personaje'}
+          Retirar ficha del DM
         </button>
       </li>
     );
   }
 
   return (
-    <div className="mx-auto max-w-3xl px-4 py-8">
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <h2 className="font-display text-3xl font-semibold text-ink">Personajes y criaturas</h2>
-        <div className="flex gap-2">
-          <Link
-            to="/biblioteca"
-            title="Tus objetos y hechizos propios, reutilizables en cualquier campaña"
-            className="rounded-sm border border-ink/30 px-4 py-2 font-display tracking-wide text-ink hover:bg-ink/5"
-          >
-            Biblioteca
-          </Link>
+    <div className="hero-hall">
+      <div className="hero-heading">
+        <h2 className="font-display font-semibold">Salón de héroes</h2>
+        <div className="hero-modes">
+          <button aria-pressed={!dmView} onClick={() => setDmView(false)}>Aventureros</button>
+          <button aria-pressed={dmView} onClick={() => setDmView(true)}>PNJ y enemigos</button>
         </div>
       </div>
-
-      {error && <p className="mb-4 text-sm text-ember">{error}</p>}
+      {error && <p role="alert" className="mb-4 text-sm text-ember">{error}</p>}
       {characters === null ? (
-        <p className="text-ink/60">Cargando…</p>
+        !error && <p>Cargando…</p>
+      ) : !dmView ? (
+        <HeroHall heroes={playerCharacters} names={names} creating={creating} onCreate={() => createCharacter('pj')}
+          onRemove={setRemoving} onUpdate={(updated) => setCharacters((rows) => rows.map((row) => row.id === updated.id ? updated : row))} />
       ) : (
-        <div className="space-y-10">
-          <section>
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h3 className="font-display text-xl font-semibold text-ink">Personajes jugadores</h3>
-                <p className="text-sm text-ink/55">Aventureros que pertenecen a un jugador.</p>
-              </div>
-              <button
-                onClick={() => createCharacter('pj')}
-                disabled={creating}
-                className="rounded-sm bg-ember px-4 py-2 font-display tracking-wide text-parchment-100 hover:bg-ember/90 disabled:opacity-40"
-              >
-                + Crear personaje
-              </button>
-            </div>
-            {playerCharacters.length === 0 ? (
-              <p className="rounded-md border border-dashed border-ink/20 p-4 text-sm italic text-ink/55">
-                Aún no tienes personajes jugadores.
-              </p>
-            ) : (
-              <ul className="grid gap-3 sm:grid-cols-2">{playerCharacters.map((c) => characterCard(c))}</ul>
-            )}
-          </section>
-
           <section>
             <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
               <div>
@@ -303,12 +253,15 @@ export default function CharactersPage() {
               </p>
             ) : (
               <ul className="grid gap-3 sm:grid-cols-2">
-                {dmCharacters.map((c) => characterCard(c, { dm: true }))}
+                {dmCharacters.map(dmCard)}
               </ul>
             )}
           </section>
-        </div>
       )}
+      <ConfirmationDialog open={Boolean(removing)} busy={deleting}
+        title={removing?.status === 'draft' ? 'Descartar borrador' : 'Retirar personaje'}
+        description={'¿Eliminar a ' + removing?.name + ' para siempre?'}
+        confirmLabel="Eliminar" onCancel={() => setRemoving(null)} onConfirm={deleteCharacter} />
     </div>
   );
 }

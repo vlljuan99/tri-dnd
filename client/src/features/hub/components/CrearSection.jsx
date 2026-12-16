@@ -16,8 +16,7 @@ export default function CrearSection() {
             <p className="font-mono text-[0.65rem] uppercase tracking-[0.22em] text-ochre">El taller del DM</p>
             <h3 className="mt-1 font-display text-2xl font-semibold text-ink">Crear una campaña</h3>
             <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink/70">
-              Un taller con todos tus materiales en orden: identidad, lore, mundo, reparto, mapas y
-              eventos, paso a paso y retomable cuando quieras, antes de abrir la mesa a los jugadores.
+              Da nombre a tu mundo, prepara el mapa y reúne al grupo cuando quieras.
             </p>
           </div>
           <button
@@ -28,11 +27,6 @@ export default function CrearSection() {
           >
             + Nueva campaña
           </button>
-        </div>
-        <div className="grid border-t border-ochre/20 bg-ochre/5 text-xs text-ink/60 sm:grid-cols-3">
-          <span className="px-5 py-2.5">Archivo narrativo estructurado</span>
-          <span className="border-y border-ochre/15 px-5 py-2.5 sm:border-x sm:border-y-0">Mundo, reparto y sesiones</span>
-          <span className="px-5 py-2.5">Imágenes, vídeo, música y enlaces</span>
         </div>
       </section>
 

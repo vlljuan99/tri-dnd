@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { useBoardReducedMotion } from '../hooks/useBoardReducedMotion.js';
 import { GameLoading } from '../../main-menu/GameArt.jsx';
 import * as THREE from 'three';
+import { spellPoint } from '../domain/spellFx.js';
 import { tokenGroundY } from '../domain/elevation.js';
 import { attackReaction } from '../domain/tokenMotion.js';
 import { canMoveToken } from '../domain/permissions.js';
@@ -101,6 +102,7 @@ export default function TacticalMapCanvas({
   user,
   role,
   selectedTokenId,
+  figures,
   showGrid,
   savingTokenId,
   cameraCommand, cinema,
@@ -259,14 +261,18 @@ export default function TacticalMapCanvas({
           const matchesToken = (entry) => token.characterId
             ? entry.characterId === token.characterId
             : entry.mapTokenId === token.serverId;
-          // Sus propios golpes (Fase 3, añadido): embiste hacia el objetivo
+          // Cada gesto sigue al lanzamiento original, sin repetirlo al llegar el daño.
           const ownStrikes = combatVisuals
-            .filter((entry) => !entry.spell && !entry.projectileKind && (entry.type === 'hit' || entry.type === 'miss') && entry.from && matchesToken(entry.from))
+            .filter((entry) => !entry.spell && (entry.type === 'hit' || entry.type === 'miss') && entry.from && matchesToken(entry.from))
             .map((entry) => {
               const target = findToken(entry);
-              return target ? { start: entry.createdAt, to: target.position, critical: entry.critical } : null;
+              return target ? { start: entry.createdAt, to: target.position, critical: entry.critical, kind: entry.projectileKind ? 'ranged' : 'melee' } : null;
             })
             .filter(Boolean);
+          const cast = token.characterId && spellFx.findLast((fx) => fx.casterId === token.characterId);
+          if (cast && cast.createdAt >= (ownStrikes.at(-1)?.start ?? 0)) {
+            ownStrikes.push({ start: cast.createdAt, to: spellPoint(cast.aim, map.gridSize, elevation), kind: 'cast' });
+          }
           const visuals = combatVisuals.filter(matchesToken).map((entry) => {
             if (reduced || !entry.from || !['hit', 'miss'].includes(entry.type)) return entry;
             const source = findToken(entry.from);
@@ -277,6 +283,7 @@ export default function TacticalMapCanvas({
           const combatant = combatants.find(matchesToken);
           return (
             <MapToken
+              figures={figures}
               key={`${map.floorId}/${map.origin?.x}/${map.origin?.y}/${token.id}`}
               board={board}
               token={token}

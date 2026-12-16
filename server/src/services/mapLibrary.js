@@ -1,3 +1,4 @@
+import { tableMiniature } from './miniature.js';
 import { db } from '../db.js';
 import { computeFloorVision } from './vision.js';
 import { rollInitiativeDetailed, ensureTurnStarted, activateTurnMode } from './turnEconomy.js';
@@ -167,6 +168,7 @@ export function serializeCharacterToken(row) {
     name: row.character_name,
     ownerUserId: row.user_id,
     avatarUrl: row.avatar_path,
+    miniature: tableMiniature(row),
     speed: row.speed,
     hp: row.hp_current,
     hpMax: row.hp_max,
@@ -179,7 +181,7 @@ function loadCharacterTokens(mapId) {
   return db
     .prepare(
       `SELECT t.*, c.name AS character_name, c.user_id, c.avatar_path, c.speed,
-              c.hp_current, c.hp_max, c.darkvision
+              c.hp_current, c.hp_max, c.darkvision, c.race_index, c.class_index, c.inventory, c.miniature
        FROM map_character_tokens t JOIN characters c ON c.id = t.character_id
        WHERE t.map_id = ? ORDER BY t.id`
     )

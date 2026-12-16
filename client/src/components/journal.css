@@ -1,0 +1,160 @@
+.game-journal {
+  --edge: clamp(9px, 1.2vw, 22px);
+  --rail: clamp(14rem, 21vw, 19rem);
+  min-height: 100svh;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: var(--rail) minmax(0, 1fr);
+  color: #f7e7c9;
+  background: #070e15;
+}
+.game-journal .night-scene, .game-journal .game-frame { position: fixed; }
+.game-journal .night-scene::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, #04090fed, #09121be6 var(--rail), #08111abf 68%, #060c14aa),
+    linear-gradient(#060d1422, #070e1580 64%, transparent);
+}
+.game-journal .game-frame { z-index: 1; }
+.game-journal :is(a,button,select) { cursor: pointer; }
+.game-journal :focus-visible { outline: 2px solid #ffd78a; outline-offset: 2px; }
+.journal-rail {
+  position: sticky;
+  top: 0;
+  height: 100svh;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: clamp(2rem,8vh,6rem) 1rem clamp(2rem,6vh,5rem) calc(var(--edge) + 1rem);
+  gap: 2rem;
+  font-family: var(--font-display);
+  background: linear-gradient(transparent, #dcb06a99 25%, #dcb06a66 80%, transparent) right center / 1px 96% no-repeat;
+}
+.journal-crest { width: 78%; }
+.journal-rail nav { width: 100%; margin-block: auto; }
+.journal-rail nav a {
+  display: flex;
+  gap: .85rem;
+  align-items: center;
+  padding: .95rem .5rem .95rem 10%;
+  margin: .25rem 0;
+  color: #e6d9c6;
+  font-size: clamp(.95rem, 1.25vw, 1.18rem);
+  border-block: 1px solid transparent;
+  transition: color .18s, background-color .18s;
+}
+.journal-rail nav svg { color: #d3a66a; }
+.journal-rail nav a:is(:hover,:focus-visible) { color: #fff3cc; background-color: #e4ad4912; }
+.journal-rail nav [aria-current] {
+  border-image: linear-gradient(90deg, transparent, #d09b53, transparent) 1;
+  background: linear-gradient(90deg, transparent, #8b341dc9 30%, #6f281797 72%, transparent);
+  color: #ffe4a8;
+  text-shadow: 0 2px 3px #000;
+  font-weight: 700;
+}
+.journal-user, .journal-user button, .journal-state, .journal-go { display: flex; align-items: center; gap: .55rem; }
+.journal-user { max-width: 100%; color: #cfbc9d; font-size: .9rem; }
+.journal-user span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.journal-user button { color: #efc788; padding: .5rem; }
+.journal-page {
+  --color-ink: #fff1d9;
+  --color-parchment-100: #10202e;
+  --color-parchment-200: #233344;
+  --color-ochre: #efc17d;
+  --color-sage: #98c498;
+  --color-moss: #a7d6a8;
+  --color-blood: #ff9986;
+  --color-ember: #ffb978;
+  color-scheme: dark;
+  color: var(--color-ink);
+  padding: clamp(1.5rem,5vh,4rem) clamp(1.3rem,4vw,6rem) 5rem;
+  min-width: 0;
+}
+.journal-page h2:not([role="dialog"] h2) {
+  color: #ffe0a6;
+  text-shadow: 0 2px 3px #000;
+  font-size: clamp(1.8rem, 3.2vw, 3.1rem);
+  line-height: 1.16;
+}
+.journal-page h3 { color: #edcc90; }
+.journal-page :is(.text-ink\/40,.text-ink\/45,.text-ink\/50,.text-ink\/55,.text-ink\/60,.text-ink\/65,.text-ink\/70) { color: #d1c7b7; }
+.journal-page :is(input:not([type=range],[type=checkbox],[type=radio]),select,textarea) { background-color: #08131d; color: #fff1d9; }
+.journal-page :is(a,button).bg-ember, .journal-go {
+  color: #fff0cc;
+  background: linear-gradient(#803221,#672219 75%,#461511);
+  border: 1px solid #c49256;
+  box-shadow: inset 0 0 0 2px #461813, inset 0 0 0 3px #c4935644, 0 3px 8px #0006;
+  text-shadow: 0 1px 2px #330d08;
+}
+.journal-page :is(a,button).bg-ember:hover, .journal-adventure:hover .journal-go { filter: brightness(1.24); }
+.journal-page :is(.rounded-md,.rounded-lg,.rounded-sm) { border-radius: 2px; }
+.journal-page .border-dashed { border-style: solid; border-inline: none; background: linear-gradient(90deg, transparent, #181d21cd, transparent); }
+.journal-adventure {
+  display: grid;
+  justify-items: start;
+  gap: .65rem;
+  margin-top: 1.65rem;
+  padding: clamp(1.4rem,3vw,2.4rem);
+  background: linear-gradient(90deg,#050c13ed, #06101a99 50%, #0c0b091a), url(/skirmishes/paso-del-cuervo.webp) center 48% / cover;
+  border: 1px solid #bf975f;
+  outline: 1px solid #edcd8644;
+  outline-offset: -6px;
+  box-shadow: inset 0 0 50px #0009, 0 6px 25px #0007;
+  font-family: var(--font-display);
+}
+.journal-state { font-size: .8rem; letter-spacing: .14em; color: #ffcf82; text-transform: uppercase; }
+.journal-adventure strong { font-size: clamp(1.35rem,2.25vw,2.2rem); text-shadow: 0 2px 5px #000; overflow-wrap: anywhere; }
+.journal-go { padding: .55rem 1.6rem; font-weight: 600; margin-top: .5rem; }
+.journal-tabs {
+  display: flex;
+  margin-block: 1.65rem 1rem;
+  flex-wrap: wrap;
+  border-bottom: 1px solid #be904766;
+}
+.journal-tabs a { flex: 1 0 auto; text-align: center; padding: .8rem .35rem; }
+.journal-tabs [aria-current] { color: #ffda92; background: linear-gradient(transparent,#c5914d24); }
+.journal-paths {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 1rem;
+  margin-top: 1.6rem;
+}
+.journal-paths a {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  font: 600 1.1rem var(--font-display);
+  padding: 1.75rem 1.25rem;
+  border-block: 1px solid #b98f54aa;
+  text-shadow: 0 2px 6px black;
+  background: linear-gradient(90deg, #06111bef, #07111b6b), url(/campamento.jpg) 50% 60% / cover;
+}
+.journal-paths a + a { background-image: linear-gradient(90deg, #090e15f5, #15070677), url(/skirmishes/puente-igneo.webp); }
+.journal-paths a:hover { border-color: #efc788; color: #ffda92; }
+.journal-paths svg { color: #efc788; flex-shrink: 0; }
+.journal-hero {
+  background: linear-gradient(100deg,#152532f5,#0b131db3), url(/campamento.jpg) center / cover;
+  border-color: #bb925c99;
+  box-shadow: inset 0 0 22px #0007;
+}
+.journal-hero:hover { border-color: #f6c37c; }
+.journal-hero img { width: 5rem; height: 5rem; box-shadow: 0 0 0 3px #110c09, 0 0 0 4px #aa824d; }
+@media (max-width: 900px) {
+  .game-journal { display: block; }
+  .journal-rail { position: relative; height: auto; padding: 1.25rem 1rem 0; gap: .5rem; flex-flow: row wrap; justify-content: space-between; background: #070f17ad; overflow: visible; }
+  .journal-crest { width: 6rem; }
+  .journal-crest .game-crest, .journal-crest p { display: none; }
+  .journal-rail nav { order: 3; display: flex; }
+  .journal-rail nav a { flex: 1; flex-direction: column; font-size: clamp(.6rem, 2.6vw, .85rem); padding: .5rem 0; gap: .25rem; }
+  .journal-user { max-width: 52%; font-size: .8rem; }
+  .journal-page { padding: 0 .45rem 2rem; }
+  .journal-tabs { display: grid; grid-template-columns: 1fr 1fr; }
+  .journal-tabs a { font-size: .82rem; padding: .6rem 0; }
+}
+@media (max-width: 365px) {
+  .journal-rail nav a span { display: none; }
+  .journal-rail nav a[aria-current] span { display: inline; }
+  .journal-hero img { width: 3.5rem; height: 3.5rem; }
+}

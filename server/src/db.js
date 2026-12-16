@@ -1547,6 +1547,9 @@ export const migrations = [
   `
   ALTER TABLE map_tokens ADD COLUMN figure_key TEXT;
   `,
+
+  // v80 — Pintura y rasgos cosméticos, independientes de las reglas y el equipo.
+  `ALTER TABLE characters ADD COLUMN miniature TEXT NOT NULL DEFAULT '{}';`,
 ];
 
 export function runMigrations() {

@@ -1,6 +1,7 @@
 import { Router, raw as expressRaw } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
+import { validMiniature, tableMiniature } from '../services/miniature.js';
 import { db } from '../db.js';
 import { requireAuth } from '../auth.js';
 import { AVATAR_UPLOADS_DIR } from '../config.js';
@@ -35,12 +36,13 @@ const JSON_FIELDS = [
   'other_proficiencies',
   'wizard_data',
   'custom_sections',
+  'miniature',
 ];
 const ABILITY_KEYS = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
 const DM_CATEGORIES = new Set(['enemigo', 'jefe', 'pnj']);
 
 function serialize(row) {
-  const c = { ...row };
+  const c = { ...row, visual: tableMiniature(row) };
   for (const f of JSON_FIELDS) c[f] = JSON.parse(row[f]);
   return c;
 }
@@ -216,6 +218,7 @@ charactersRouter.post('/:id/avatar/generar', async (req, res) => {
 });
 
 const UPDATABLE = {
+  miniature: validMiniature,
   name: (v) => typeof v === 'string' && v.trim().length > 0 && v.length <= 60,
   class_index: (v) => v === null || typeof v === 'string',
   race_index: (v) => v === null || typeof v === 'string',
@@ -411,7 +414,7 @@ charactersRouter.put('/:id', (req, res) => {
   // Curarse o cambiar HP/CA desde la ficha refresca las barras del tablero
   if (
     updated.campaign_id &&
-    ['hp_current', 'hp_max', 'ac', 'name', 'speed', 'darkvision'].some((k) => k in plainUpdates)
+    ['hp_current', 'hp_max', 'ac', 'name', 'speed', 'darkvision', 'miniature', 'inventory', 'class_index', 'race_index'].some((k) => k in plainUpdates)
   ) {
     notifyCampaignMap(updated.campaign_id);
   }

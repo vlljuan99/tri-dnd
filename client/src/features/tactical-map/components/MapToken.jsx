@@ -5,6 +5,8 @@ import * as THREE from 'three';
 import { damageWeight, reactionWeight, tokenWalk, walkPose } from '../domain/tokenMotion.js';
 import { Sparks } from './SpellFx.jsx';
 import SelectionIndicator from './SelectionIndicator.jsx';
+import { enemyVisual } from '../../hero-hall/enemies.js';
+import Miniature from '../../hero-hall/Miniature.jsx';
 import TokenIcon from './TokenIcon.jsx';
 import TokenFeedback from './TokenFeedback.jsx';
 import { shielded } from '../domain/combatFeedback.js';
@@ -104,6 +106,7 @@ function RangeIndicator({ size, state, reducedMotion }) {
 }
 
 export default function MapToken({
+  figures,
   token,
   board,
   selected,
@@ -158,6 +161,12 @@ export default function MapToken({
   }, [surfaces]);
   const life = lifeState(combatant, token);
   const downed = life != null && life !== 'up';
+  const model = useMemo(() => token.miniature ?? (token.kind === 'enemigo' ? enemyVisual(token.name) : null),
+    [token.miniature, token.kind, token.name]);
+  const standing = figures && model && !downed;
+  const motion = useRef({});
+  const figure = useRef(null);
+  const facing = useRef(token.kind === 'enemigo' ? .41 : -.23);
   const previousLife = useRef(life);
   const [change, setChange] = useState(null);
   // Al montar una planta solo se dibuja su estado actual. No se repiten
@@ -201,13 +210,20 @@ export default function MapToken({
     const now = Date.now();
     const walk = walkRef.current;
     const time = performance.now();
+    const pose = motion.current;
+    pose.walk = pose.stride = pose.attack = pose.recoil = 0;
     let lift = 0;
     if (walk && time < walk.start + walk.duration) {
-      const step = Math.floor((time - walk.start) / walk.duration * (walk.points.length - 1)) + 1;
+      const progress = (time-walk.start)/walk.duration;
+      const step = Math.floor(progress * (walk.points.length - 1)) + 1;
+      pose.walk = Math.min(1,progress*7,(1-progress)*7);
+      pose.stride = progress*Math.PI*2*Math.max(1,Math.round(walk.duration/365));
       if (walk.lastStep !== step && board.map && step > 0) {
         walk.lastStep = step;
         stepSound(board.map, walk.points[step]);
       }
+      const a = walk.points[step-1], b = walk.points[step];
+      if (a && b && (a.x !== b.x || a.z !== b.z)) facing.current = Math.atan2(b.x-a.x,b.z-a.z);
       lift = walkPose(walk, time, position) * token.size * 0.115;
     } else {
       walkRef.current = null;
@@ -215,16 +231,25 @@ export default function MapToken({
     }
     if (!reducedMotion && strike) {
       const age = now - strike.start;
-      const t = (age - (strike.critical ? Math.min(85, Math.max(0, age - 158)) : 0)) / LUNGE_MS;
+      const duration = strike.kind === 'melee' ? LUNGE_MS : 470;
+      const t = (age - (strike.critical ? Math.min(85, Math.max(0, age - 158)) : 0)) / duration;
       if (t >= 0 && t < 1) {
+        pose.attack = t;
+        pose.kind = strike.kind;
         const dx = strike.to.x - targetPosition.x;
         const dz = strike.to.z - targetPosition.z;
-        const reach = Math.sin(Math.PI * t) * token.size * 0.36 / (Math.hypot(dx, dz) || 1);
+        if (dx || dz) facing.current = Math.atan2(dx, dz);
+        const reach = Number(strike.kind === 'melee') * Math.sin(Math.PI * t) * token.size * 0.36 / (Math.hypot(dx, dz) || 1);
         position.x += dx * reach;
         position.z += dz * reach;
       }
     }
+    if (figure.current) {
+      const diff = facing.current - figure.current.rotation.y;
+      figure.current.rotation.y += Math.atan2(Math.sin(diff), Math.cos(diff)) * (reducedMotion ? 1 : 1 - Math.exp(-16 * delta));
+    }
     const recoil = incoming && !reducedMotion ? reactionWeight(incoming, now) : 0;
+    pose.recoil = recoil;
     if (recoil) {
       position.x += recoil * token.size * incoming.dx;
       position.z += recoil * token.size * incoming.dz;
@@ -321,7 +346,11 @@ export default function MapToken({
           <ringGeometry args={[portraitRadius, portraitRadius + token.size * 0.018, 64]} />
           <meshStandardMaterial color="#272b27" roughness={0.65} metalness={0.3} />
         </mesh>
-        <TokenIcon translucent={!downed && combatant?.conditions?.includes('invisible')} imageUrl={token.imageUrl} radius={portraitRadius} color={token.color} kind={token.kind} />
+        {standing ? (
+          <group ref={figure} position={[0,.126,0]} scale={token.size * .359}>
+            <Miniature visual={model} motion={motion} board invisible={combatant?.conditions?.includes('invisible')} />
+          </group>
+        ) : <TokenIcon translucent={!downed && combatant?.conditions?.includes('invisible')} imageUrl={token.imageUrl} radius={portraitRadius} color={token.color} kind={token.kind} />}
         {/* Velo gris sobre el retrato: desatura también las texturas sin
             necesitar un shader adicional y desaparece al recuperar PG. */}
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.123, 0]} raycast={() => null}>
@@ -350,7 +379,7 @@ export default function MapToken({
         </mesh>
       )}
       <TokenLabel token={token} selected={selected} active={active} />
-      <TokenFeedback visuals={feedback} combatant={combatant} size={token.size} reduced={reducedMotion} />
+      <TokenFeedback raised={Boolean(standing)} visuals={feedback} combatant={combatant} size={token.size} reduced={reducedMotion} />
     </group>
   );
 }
