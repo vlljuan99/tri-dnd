@@ -133,6 +133,27 @@ export function BoardMaterials({ children }) {
   return <MaterialsContext.Provider value={resources}>{children}</MaterialsContext.Provider>;
 }
 
+// La bruma usa el mismo ruido periódico que la piedra, sin costuras al
+// desplazarse. Una sola textura de un canal para todas sus capas.
+export function mistTexture() {
+  const random = randomGenerator(6819);
+  const fields = [80, 40, 20, 10, 5].map((scale) => noiseField(scale, random));
+  const size = 256;
+  const data = new Uint8Array(size * size);
+  for (let i = 0; i < data.length; i++) {
+    const u = (i % size) / size;
+    const v = Math.floor(i / size) / size;
+    let value = 0;
+    for (const field of fields) value = value * 0.62 + field(u, v);
+    data[i] = Math.floor(value * 105);
+  }
+  const texture = new THREE.DataTexture(data, size, size, THREE.RedFormat);
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.minFilter = texture.magFilter = THREE.LinearFilter;
+  texture.needsUpdate = true;
+  return texture;
+}
+
 export function StoneMaterial({ color = '#aaa99d', ...props }) {
   const textures = useContext(MaterialsContext);
   return <meshStandardMaterial map={textures.color} bumpMap={textures.relief} bumpScale={0.045}

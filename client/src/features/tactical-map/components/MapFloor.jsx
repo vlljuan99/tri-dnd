@@ -1,4 +1,5 @@
-import { Suspense, useEffect, useLayoutEffect, useMemo } from 'react';
+import { useBoardReducedMotion } from '../hooks/useBoardReducedMotion.js';
+import { useRef, Suspense, useEffect, useLayoutEffect, useMemo } from 'react';
 import { useFrame, useLoader } from '@react-three/fiber';
 import * as THREE from 'three';
 import { disabledCellsToSet, cellKey } from '../domain/cells.js';
@@ -13,6 +14,9 @@ import {
   wallEdgeKey,
 } from '../lib/structureGeometry.js';
 import { buildTerrainSurface } from '../lib/terrainGeometry.js';
+import { cellGroundY } from '../domain/elevation.js';
+import DungeonDepth from './DungeonDepth.jsx';
+import TorchGlow from './TorchGlow.jsx';
 
 // Construye la geometría del suelo de una sala: un cuadrado por casilla
 // activa (las desactivadas se omiten, quedando como vacío/oscuro). Las UV de
@@ -21,7 +25,7 @@ import { buildTerrainSurface } from '../lib/terrainGeometry.js';
 function useRoomGeometry(room, gridSize, stone = false) {
   const geometry = useMemo(
     () => buildTerrainSurface(room, gridSize, stone),
-    [room.col, room.row, room.width, room.height, room.disabledCells, room.elevationCells, gridSize, stone]
+    [room.col, room.row, room.width, room.height, room.disabledCells, room.elevationCells, room.nightCells, gridSize, stone]
   );
   useEffect(() => () => geometry.dispose(), [geometry]);
   return geometry;
@@ -46,6 +50,16 @@ function boardDoorEdges(doors = []) {
   return edges;
 }
 
+// La máscara ya viene recortada por la niebla. Se aplica al suelo tras
+// iluminarlo para conservar las sombras, el relieve y la textura.
+function nightShader(shader) {
+  shader.vertexShader = 'attribute float nightVision; varying float night;\n' +
+    shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nnight = nightVision;');
+  shader.fragmentShader = 'varying float night;\n' +
+    shader.fragmentShader.replace('#include <opaque_fragment>',
+      'outgoingLight = mix(outgoingLight, vec3(dot(outgoingLight,vec3(.2126,.7152,.0722)) * .72), night);\n#include <opaque_fragment>');
+}
+
 function RoomImageFloor({ room, gridSize }) {
   const texture = useLoader(THREE.TextureLoader, room.backgroundUrl);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -59,6 +73,7 @@ function RoomImageFloor({ room, gridSize }) {
           ilustración mantiene detalle mínimo sin convertirse en un plano sin luz. */}
       <meshStandardMaterial
         map={texture}
+        onBeforeCompile={nightShader}
         vertexColors
         emissive="#ffffff"
         emissiveMap={texture}
@@ -74,7 +89,7 @@ function RoomPlainFloor({ room, gridSize }) {
   const geometry = useRoomGeometry(room, gridSize, true);
   return (
     <mesh geometry={geometry} receiveShadow raycast={() => null}>
-      <StoneMaterial vertexColors {...dimmedProps(room)} />
+      <StoneMaterial vertexColors onBeforeCompile={nightShader} {...dimmedProps(room)} />
     </mesh>
   );
 }
@@ -320,7 +335,7 @@ function BoardFluids({ rooms, gridSize }) {
 // decorativa. La niebla por niveles de luz llegará en la fase 12.
 const MAX_REAL_LIGHTS = 16;
 
-function collectBoardLights(map) {
+function collectBoardLights(map, elevation) {
   const lights = [];
   const every = map.wallLightEvery ?? 0;
   const doorEdges = boardDoorEdges(map.doors);
@@ -338,13 +353,13 @@ function collectBoardLights(map) {
         const inset = 0.16;
         const px = horizontal ? x + 0.5 : side === 'o' ? x + inset : x + 1 - inset;
         const pz = horizontal ? (side === 'n' ? y + inset : y + 1 - inset) : y + 0.5;
-        lights.push({ x: px * map.gridSize, y: 0.62, z: pz * map.gridSize, dim: room.revealed === false });
+        lights.push({ x: px * map.gridSize, y: cellGroundY(elevation, x, y) + 0.62, z: pz * map.gridSize, dim: room.revealed === false });
       }
     }
     for (const [c, r] of room.lightCells ?? []) {
       lights.push({
         x: (room.col + c + 0.5) * map.gridSize,
-        y: 0.3,
+        y: cellGroundY(elevation, room.col + c, room.row + r) + 0.3,
         z: (room.row + r + 0.5) * map.gridSize,
         dim: room.revealed === false,
       });
@@ -353,11 +368,22 @@ function collectBoardLights(map) {
   return lights;
 }
 
-function BoardLights({ map }) {
-  const lights = useMemo(() => collectBoardLights(map), [map]);
+function FlameLight({ size, seed }) {
+  const ref = useRef(null);
+  const reduced = useBoardReducedMotion();
+  useFrame(({ clock }) => {
+    const t = clock.elapsedTime + seed;
+    ref.current.intensity = reduced ? 2.8 : 2.8 + 0.26 * Math.sin(t * 7) + 0.14 * Math.sin(t * 13);
+  });
+  return <pointLight ref={ref} color="#ffb668" intensity={2.8} distance={size * 4.5} decay={1.7} />;
+}
+
+function BoardLights({ map, elevation }) {
+  const lights = useMemo(() => collectBoardLights(map, elevation), [map, elevation]);
   if (!lights.length) return null;
   return (
     <group>
+      <TorchGlow lights={lights} size={map.gridSize} />
       {lights.map((light, index) => (
         <group key={`${light.x},${light.z}`} position={[light.x, light.y, light.z]}>
           {/* Cazoleta de hierro: ancla la brasa al escenario. Las fuentes
@@ -377,7 +403,7 @@ function BoardLights({ map }) {
             />
           </mesh>
           {index < MAX_REAL_LIGHTS && !light.dim && (
-            <pointLight color="#ffb668" intensity={2.8} distance={map.gridSize * 4.5} decay={1.7} />
+            <FlameLight size={map.gridSize} seed={light.x + light.z * 7} />
           )}
         </group>
       ))}
@@ -397,7 +423,7 @@ function PendingFloor({ pending, room, gridSize }) {
   return <RoomPlainFloor room={room} gridSize={gridSize} />;
 }
 
-export default function MapFloor({ map, pending }) {
+export default function MapFloor({ map, pending, elevation }) {
   // Compatibilidad con mapas sin salas (datos de prueba): un solo rectángulo
   const rooms = map.rooms?.length
     ? map.rooms
@@ -423,6 +449,7 @@ export default function MapFloor({ map, pending }) {
 
   return (
     <BoardMaterials>
+      <DungeonDepth map={map} />
       {rooms.map((room) => (
         <group key={room.id}>
           {room.backgroundUrl ? (
@@ -438,7 +465,7 @@ export default function MapFloor({ map, pending }) {
         </group>
       ))}
       <BoardFluids rooms={rooms} gridSize={map.gridSize} />
-      <BoardLights map={map} />
+      <BoardLights map={map} elevation={elevation} />
     </BoardMaterials>
   );
 }

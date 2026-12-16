@@ -1,3 +1,5 @@
+import { db } from '../db.js';
+import { recordRecovery } from './combatLedger.js';
 import { getActiveMapId } from './mapLibrary.js';
 
 // Puente entre las rutas HTTP del editor y la sala de Socket.io de cada
@@ -105,6 +107,11 @@ export function notifyCampaignLevel(campaignId, grantedLevel) {
 // Eventos visuales efímeros: nunca contienen estadísticas privadas, solo el
 // objetivo público y el número ya narrado en mesa.
 export function notifyCombatVisual(campaignId, visual) {
+  if (visual.type === 'heal' && visual.characterId) {
+    const pj = db.prepare(`SELECT c.name FROM characters c JOIN game_tables g ON g.campaign_id=c.campaign_id
+      WHERE c.id=? AND c.kind='pj' AND c.campaign_id=? AND g.combat_active=1`).get(visual.characterId, campaignId);
+    if (pj) recordRecovery(campaignId, pj.name, visual.value);
+  }
   ioRef?.to(`campaign:${campaignId}`).emit('combat:visual', visual);
 }
 

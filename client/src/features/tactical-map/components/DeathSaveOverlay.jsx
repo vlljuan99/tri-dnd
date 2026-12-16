@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { motion, useReducedMotion } from 'framer-motion';
+import { motion } from 'framer-motion';
+import { useBoardReducedMotion } from '../hooks/useBoardReducedMotion.js';
 import { play } from '../../../lib/sfx/index.js';
 
 // Salvación de muerte con tensión (Fase 4c). En tu turno, a 0 PG y agonizando,
@@ -32,7 +33,7 @@ function Huecos({ label, count, tone }) {
 }
 
 export default function DeathSaveOverlay({ name, saves, onRoll }) {
-  const reducir = useReducedMotion();
+  const reducir = useBoardReducedMotion();
   const [busy, setBusy] = useState(false);
 
   // Un único golpe sordo al empezar el turno a las puertas de la muerte
@@ -66,7 +67,7 @@ export default function DeathSaveOverlay({ name, saves, onRoll }) {
       >
         <p className="font-display text-[0.65rem] uppercase tracking-[0.3em] text-blood/80">{name} agoniza</p>
         <h2 className="mt-1 font-display text-2xl tracking-wide text-bone">Salvación de muerte</h2>
-        <p className="mt-1 text-xs text-bone/55">Un d20: 10 o más es un éxito. Un 20 te devuelve a la vida con 1 PG.</p>
+        <p className="mt-1 text-xs text-bone/55">Un 10 o más suma un éxito. Un 1 natural suma dos fallos. Con un 20 natural recuperas 1 PG.</p>
         <div className="mt-4 flex justify-center gap-8">
           <Huecos label="Éxitos" count={saves?.successes ?? 0} tone="exito" />
           <Huecos label="Fallos" count={saves?.failures ?? 0} tone="fallo" />

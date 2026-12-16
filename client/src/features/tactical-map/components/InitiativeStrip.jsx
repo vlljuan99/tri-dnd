@@ -42,9 +42,9 @@ function entryTitle(entry) {
   if (entry.active) parts.push('Turno actual');
   if (entry.next) parts.push('Turno siguiente');
   if (entry.helpFrom) parts.push(`Le ayuda ${entry.helpFrom}`);
-  if (entry.healthLabel && entry.kind !== 'pj') parts.push(entry.healthLabel);
+  if (entry.healthLabel && entry.kind !== 'pj' && entry.state !== 'dead') parts.push(entry.healthLabel);
   if (entry.hp && entry.showNumbers) parts.push(`${entry.hp.current}/${entry.hp.max} PG${entry.hp.temp > 0 ? ` +${entry.hp.temp} temp.` : ''}`);
-  if (entry.state === 'dead') parts.push('Muerto');
+  if (entry.state === 'dead') parts.push(entry.kind === 'pj' ? 'Muerto' : 'Derrotado');
   if (entry.state === 'dying') parts.push('Agonizando');
   if (entry.state === 'stable') parts.push('Estable');
   if (entry.concentration) parts.push(`Concentrado en ${entry.concentration}`);
@@ -148,7 +148,8 @@ function InitiativeCard({ entry, selected, onSelect }) {
       )}
 
       {/* Fase 4d: el estado de un enemigo con palabras, sin números */}
-      {entry.next ? <span className="hud-up-next">Después</span> : entry.healthLabel && entry.kind !== 'pj' && entry.state !== 'dead' && (
+      {dead ? <span className="text-[0.55rem] leading-none text-bone/70">{entry.kind === 'pj' ? 'Muerto' : 'Caído'}</span>
+        : entry.next ? <span className="hud-up-next">Después</span> : entry.healthLabel && entry.kind !== 'pj' && entry.state !== 'dead' && (
         <span
           className={`w-full truncate text-center text-[0.5rem] leading-none ${
             entry.healthLabel === 'ileso' ? 'text-bone/45' : 'text-blood/75'

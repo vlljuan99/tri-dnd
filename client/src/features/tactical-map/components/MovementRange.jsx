@@ -1,6 +1,84 @@
-import { useRef } from 'react';
+import { useLayoutEffect, useMemo, useRef } from 'react';
+import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
-import { cellGroundY } from '../domain/elevation.js';
+import { cellGroundY, tokenGroundY } from '../domain/elevation.js';
+
+// Se distingue al atacante (mira partida) del primer paso que abandona
+// su alcance (triángulo). Varios rivales pueden compartir el mismo paso.
+export function ThreatMarkers({ threats, size, elevation }) {
+  const steps = new Map(threats.map(({ step, cell }) => [step, cell]));
+  return (
+    <group>
+      {threats.map(({ attacker }) => (
+        <group key={attacker.id} position={[attacker.position.x, tokenGroundY(elevation, attacker.position, size) + 0.13, attacker.position.z]}>
+          {[0, 1, 2, 3].map((i) => (
+            <mesh key={i} rotation={[-Math.PI / 2, 0, i * Math.PI / 2 + 0.13]} raycast={() => null}>
+              <ringGeometry args={[size * 0.54, size * 0.63, 18, 1, 0, 1.31]} />
+              <meshBasicMaterial color="#ff633c" toneMapped={false} />
+            </mesh>
+          ))}
+        </group>
+      ))}
+      {[...steps].map(([step, { col, row }]) => (
+        <group key={step} scale={size} rotation={[-Math.PI / 2, 0, 0]}
+          position={[(col + 0.5) * size, cellGroundY(elevation, col, row) + 0.085, (row + 0.5) * size]}>
+          <mesh raycast={() => null}>
+            <circleGeometry args={[0.43, 3, Math.PI / 2]} />
+            <meshBasicMaterial color="#ff8b42" toneMapped={false} />
+          </mesh>
+          {[0.096, -0.116].map((y) => (
+            <mesh key={y} position={[0, y, 0.012]} raycast={() => null}>
+              <planeGeometry args={[0.086, y > 0 ? 0.232 : 0.085]} />
+              <meshBasicMaterial color="#301718" toneMapped={false} />
+            </mesh>
+          ))}
+        </group>
+      ))}
+    </group>
+  );
+}
+
+// Una sola malla para todos los giros del recorrido. La punta señala la
+// siguiente casilla y el aro marca el destino, incluso con la cámara girada.
+export function PathMarkers({ cells, gridSize, tooFar, elevation }) {
+  const arrows = useRef(null);
+  const shape = useMemo(() => new THREE.Shape()
+    .moveTo(-0.3, -0.07).lineTo(0, 0.21).lineTo(0.3, -0.07)
+    .lineTo(0.3, -0.23).lineTo(0, 0.03).lineTo(-0.3, -0.23).closePath(), []);
+  const color = tooFar ? '#ff8264' : '#ffe4a0';
+  const end = cells.at(-1);
+  useLayoutEffect(() => {
+    if (!arrows.current) return;
+    const transform = new THREE.Object3D();
+    transform.scale.setScalar(gridSize);
+    for (let i = 0; i < cells.length - 1; i++) {
+      const { col, row } = cells[i];
+      const next = cells[i + 1];
+      transform.rotation.set(-Math.PI / 2, 0, Math.atan2(col - next.col, row - next.row));
+      transform.position.set((col + 0.5) * gridSize, cellGroundY(elevation, col, row) + 0.06, (row + 0.5) * gridSize);
+      transform.updateMatrix();
+      arrows.current.setMatrixAt(i, transform.matrix);
+    }
+    arrows.current.instanceMatrix.needsUpdate = true;
+  }, [cells, elevation, gridSize]);
+  return (
+    <>
+      <MovementRange cells={cells} gridSize={gridSize} color={tooFar ? '#c3371c' : '#e8b44e'}
+        opacity={0.28} y={0.028} elevation={elevation} />
+      {cells.length > 1 && (
+        <instancedMesh ref={arrows} args={[null, null, cells.length - 1]} frustumCulled={false} raycast={() => null}>
+          <shapeGeometry args={[shape]} />
+          <meshBasicMaterial color={color} toneMapped={false} />
+        </instancedMesh>
+      )}
+      <mesh position={[(end.col + 0.5) * gridSize, cellGroundY(elevation, end.col, end.row) + 0.06, (end.row + 0.5) * gridSize]}
+        rotation={[-Math.PI / 2, 0, 0]} raycast={() => null}>
+        <ringGeometry args={[0.29 * gridSize, 0.37 * gridSize, 36]} />
+        <meshBasicMaterial color={color} toneMapped={false} />
+      </mesh>
+    </>
+  );
+}
 
 function OverlayCell({ col, row, gridSize, color, opacity, y, animated, index }) {
   const meshRef = useRef(null);

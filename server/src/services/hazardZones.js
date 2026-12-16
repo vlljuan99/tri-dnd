@@ -234,7 +234,8 @@ function finishZone(campaignId, target, zone, triggerText, saveRoll) {
       : saved
         ? rolled.components.map((component) => ({ ...component, amount: 0 }))
         : rolled.components;
-    damageResult = applyEnvironmentalDamage(campaignId, target, components);
+    damageResult = applyEnvironmentalDamage(campaignId, target, components,
+      saved ? zone.half_on_save ? 'half' : 'avoid' : null);
     damageText = `recibe ${damageResult.damage} de daño${saved && zone.half_on_save ? ' tras reducirlo a la mitad' : ''}${damageResult.suffix}. `;
   }
 
@@ -251,15 +252,8 @@ function finishZone(campaignId, target, zone, triggerText, saveRoll) {
     campaignId,
     `${target.name} ${triggerText} ${zone.name}. ${saveText}${damageText}${conditionText}`.trim()
   );
-  if (damageResult.damage > 0) {
-    notifyCombatVisual(campaignId, {
-      type: 'damage',
-      ...(target.kind === 'personaje'
-        ? { characterId: target.character.id }
-        : { mapTokenId: target.token.id }),
-      value: damageResult.damage,
-      strong: damageResult.damage >= 10,
-    });
+  if (damageResult.visual) {
+    notifyCombatVisual(campaignId, { ...damageResult.visual, strong: damageResult.damage >= 10 });
   }
   return {
     changed: damageResult.changed || Boolean(conditionText),

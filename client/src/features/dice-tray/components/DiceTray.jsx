@@ -182,7 +182,7 @@ export default function DiceTray({ roll, rollId, onSettled, vueloMs = VUELO_MS, 
         // En la mesa, justo encima del HUD (mismas alturas que sus paneles):
         // la mitad alta del tablero, donde suele estar el objetivo, queda libre.
         enMesa
-          ? 'bottom-[12rem] h-[min(28vh,15rem)] sm:bottom-[9rem] md:bottom-[5.5rem] md:h-[min(34vh,17rem)]'
+          ? 'bottom-[var(--hud-top,12rem)] h-[min(28vh,15rem)] md:h-[min(34vh,17rem)]'
           : 'top-1/2 h-[min(60vh,26rem)] -translate-y-1/2'
       }`}
       aria-hidden="true"

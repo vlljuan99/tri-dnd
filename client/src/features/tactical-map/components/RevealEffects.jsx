@@ -86,7 +86,7 @@ function RoomVeil({ sweep, gridSize, onDone }) {
   );
 }
 
-function TrapGlow({ glow, gridSize, onDone }) {
+function DiscoveryGlow({ glow, gridSize, onDone }) {
   const materialRef = useRef(null);
   const meshRef = useRef(null);
   useFrame(() => {
@@ -102,7 +102,7 @@ function TrapGlow({ glow, gridSize, onDone }) {
   return (
     <mesh ref={meshRef} rotation={[-Math.PI / 2, 0, 0]} position={[glow.position.x, 0.06, glow.position.z]} raycast={() => null}>
       <ringGeometry args={[gridSize * 0.38, gridSize * 0.52, 40]} />
-      <meshBasicMaterial ref={materialRef} color="#e8c368" transparent opacity={0.8} depthWrite={false} toneMapped={false} />
+      <meshBasicMaterial ref={materialRef} color={glow.color} transparent opacity={0.8} depthWrite={false} toneMapped={false} />
     </mesh>
   );
 }
@@ -127,27 +127,39 @@ function sweepOrigin(room, doors) {
 export default function RevealEffects({ map }) {
   const [sweeps, setSweeps] = useState([]);
   const [glows, setGlows] = useState([]);
-  const seenRef = useRef({ floorId: null, rooms: null, traps: null });
+  const seenRef = useRef({ floorId: null, rooms: null, discoveries: null });
 
   useEffect(() => {
     const revealedRooms = (map.rooms ?? []).filter((room) => room.revealed);
-    const traps = (map.tokens ?? []).filter((token) => token.kind === 'trampa' && token.visible !== false);
+    const discoveries = (map.tokens ?? [])
+      .filter((token) => token.visible !== false && (token.kind === 'trampa' || (token.kind === 'objeto' && token.hasLoot)))
+      .map((token) => ({ id: 't' + token.id, position: token.position, color: token.kind === 'trampa' ? '#ef9055' : '#e8c368' }));
+    for (const door of map.doors ?? []) {
+      if (door.visible === false) continue;
+      discoveries.push({
+        id: 'd' + door.id, color: '#80d8cc',
+        position: {
+          x: (door.col + 0.5 + (door.edge ? door.dirX * 0.5 : 0)) * map.gridSize,
+          z: (door.row + 0.5 + (door.edge ? door.dirY * 0.5 : 0)) * map.gridSize,
+        },
+      });
+    }
     const seen = seenRef.current;
     // Primera carga o cambio de planta: lo que ya estaba no se «revela»
     if (seen.floorId !== map.floorId || !seen.rooms) {
       seenRef.current = {
         floorId: map.floorId,
         rooms: new Set(revealedRooms.map((room) => room.id)),
-        traps: new Set(traps.map((token) => token.id)),
+        discoveries: new Set(discoveries.map((token) => token.id)),
       };
       return;
     }
     const freshRooms = revealedRooms.filter((room) => !seen.rooms.has(room.id));
-    const freshTraps = traps.filter((token) => !seen.traps.has(token.id));
+    const freshDiscoveries = discoveries.filter((token) => !seen.discoveries.has(token.id));
     seenRef.current = {
       floorId: map.floorId,
       rooms: new Set(revealedRooms.map((room) => room.id)),
-      traps: new Set(traps.map((token) => token.id)),
+      discoveries: new Set(discoveries.map((token) => token.id)),
     };
     if (prefiereMenosMovimiento()) return;
     const now = performance.now();
@@ -157,10 +169,10 @@ export default function RevealEffects({ map }) {
         ...freshRooms.map((room) => ({ id: `${room.id}-${now}`, room, origin: sweepOrigin(room, map.doors), start: now })),
       ]);
     }
-    if (freshTraps.length) {
+    if (freshDiscoveries.length) {
       setGlows((current) => [
         ...current,
-        ...freshTraps.map((token) => ({ id: `${token.id}-${now}`, position: token.position, start: now })),
+        ...freshDiscoveries.map((token) => ({ id: `${token.id}-${now}`, position: token.position, color: token.color, start: now })),
       ]);
     }
   }, [map]);
@@ -176,7 +188,7 @@ export default function RevealEffects({ map }) {
         />
       ))}
       {glows.map((glow) => (
-        <TrapGlow
+        <DiscoveryGlow
           key={glow.id}
           glow={glow}
           gridSize={map.gridSize}

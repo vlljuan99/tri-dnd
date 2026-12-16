@@ -3,6 +3,8 @@ import { io } from 'socket.io-client';
 import { toastInfo } from './toast.js';
 import { conditionLabel } from '../features/tactical-map/domain/conditions.js';
 import { sfxForCombatVisual } from '../features/tactical-map/domain/attackFlow.js';
+import { statusChanges } from '../features/tactical-map/domain/combatFeedback.js';
+import { spellFlightMs } from '../features/tactical-map/domain/spellFx.js';
 import { loadOverrides, play } from '../lib/sfx/index.js';
 import { api } from '../api.js';
 import { useReveal } from './reveal.js';
@@ -61,6 +63,7 @@ export const useRoom = create((set, get) => ({
   // Trayecto efímero emitido por el servidor antes de confirmar el viaje.
   worldTravel: null,
   combatVisuals: [],
+  recentEffects: [],
   // Apuntado de conjuro de los DEMÁS lanzadores (el propio se pinta en local
   // sin pasar por el servidor) y destellos efímeros de los ya lanzados
   spellAims: [],
@@ -82,7 +85,7 @@ export const useRoom = create((set, get) => ({
   // petición de «¿cómo quieres hacerlo?» y la presentación de un jefe
   subtitle: null,
   finisherRequest: null,
-  bossIntro: null,
+  bossIntro: null, presentedBossIds: [],
   // Fase 4 (añadido): el susurro que te acaba de llegar (nota secreta sobre
   // el tablero) y la tarjeta de resumen al acabar un combate
   whisperNote: null,
@@ -155,24 +158,30 @@ export const useRoom = create((set, get) => ({
     socket.on('table:live', ({ isLive }) => set({ isLive }));
     // El estado de combate (vida, turno, recursos) también espera: si no, la
     // barra de vida bajaba antes de que cayera el dado del daño.
-    socket.on('combat:state', (combat) => afterDice(get().campaignId, () => set({ combat })));
+    socket.on('combat:state', (combat) => afterDice(get().campaignId, () => {
+      const changes = statusChanges(get().combat, combat);
+      set({ combat });
+      for (const change of changes) showCombatVisual(change);
+    }));
     socket.on('combat:condition-expired', ({ name, condition }) => {
       afterDice(get().campaignId, () => toastInfo(`${name}: termina ${conditionLabel(condition)}.`));
     });
-    socket.on('combat:visual', (visual) => {
-      afterDice(get().campaignId, () => {
-        const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-        const entry = { id, createdAt: Date.now(), ...visual };
-        set((state) => ({ combatVisuals: [...state.combatVisuals.slice(-19), entry] }));
-        // Impacto, crítico, fallo o curación: suena en toda la mesa a la vez
-        // que se pinta, con el sample subido si lo hay.
-        const sonido = sfxForCombatVisual(entry);
-        if (sonido) play(sonido);
-        setTimeout(() => {
-          set((state) => ({ combatVisuals: state.combatVisuals.filter((item) => item.id !== id) }));
-        }, 1800);
-      });
-    });
+    function showCombatVisual(visual) {
+      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const { active, round } = get().combat;
+      const entry = { id, createdAt: Date.now(), ...visual, round: active ? round : null };
+      set((state) => ({
+        combatVisuals: [...state.combatVisuals.slice(-19), entry],
+        recentEffects: ['hit', 'miss', 'heal', 'damage', 'defense', 'status'].includes(entry.type)
+          ? [entry, ...state.recentEffects.slice(0, 59)] : state.recentEffects,
+      }));
+      const sonido = sfxForCombatVisual(entry);
+      if (sonido) play(sonido);
+      setTimeout(() => {
+        set((state) => ({ combatVisuals: state.combatVisuals.filter((item) => item.id !== id) }));
+      }, 1800);
+    }
+    socket.on('combat:visual', (visual) => afterDice(get().campaignId, () => showCombatVisual(visual)));
     // Alguien de la mesa está apuntando un conjuro: se guarda una sola mira
     // por lanzador y se sustituye con cada movimiento de la plantilla.
     socket.on('combate:apuntando', (aim) => {
@@ -195,17 +204,28 @@ export const useRoom = create((set, get) => ({
       );
     });
     socket.on('combate:efecto', (fx) => {
-      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-      set((state) => ({ spellFx: [...state.spellFx.slice(-5), { id, createdAt: Date.now(), ...fx }] }));
-      setTimeout(() => {
-        set((state) => ({ spellFx: state.spellFx.filter((entry) => entry.id !== id) }));
-      }, 1700);
+      const room = get().campaignId;
+      afterDice(room, () => {
+        const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+        const travel = reduced ? 0 : spellFlightMs(fx);
+        const entry = { ...fx, id, travel, reduced, createdAt: Date.now() };
+        set((state) => ({ spellFx: [...state.spellFx.slice(-5), entry] }));
+        if (fx.impact) {
+          setTimeout(() => {
+            if (get().campaignId === room && get().spellFx.includes(entry)) showCombatVisual(fx.impact);
+          }, travel);
+        }
+        setTimeout(() => {
+          set((state) => ({ spellFx: state.spellFx.filter((item) => item.id !== id) }));
+        }, travel + 1300);
+      });
     });
     socket.on('bestiario:actualizado', () => set((state) => ({ bestiaryVersion: state.bestiaryVersion + 1 })));
     socket.on('campana:nivel', ({ grantedLevel }) =>
       set((state) => ({ grantedLevel, grantedLevelVersion: state.grantedLevelVersion + 1 }))
     );
-    socket.on('combat:started', () => set((s) => ({ combatAlert: s.combatAlert + 1 })));
+    socket.on('combat:started', () => set((s) => ({ combatAlert: s.combatAlert + 1, recentEffects: [] })));
     // Tiradas pendientes (Fase 4c). El aviso no pasa por la cola de dados: es
     // una petición de gesto, no un resultado, y llega antes que cualquier dado.
     socket.on('tirada:pendiente', (pending) => {
@@ -243,7 +263,11 @@ export const useRoom = create((set, get) => ({
       afterDice(get().campaignId, () => set({ combatSummary: { ...summary, key: Date.now() } }));
     });
     socket.on('jefe:presentacion', (boss) => {
-      afterDice(get().campaignId, () => set({ bossIntro: { ...boss, key: Date.now() } }));
+      // Solo los jefes que el servidor ya presentó en esta mesa.
+      afterDice(get().campaignId, () => set((state) => ({
+        bossIntro: { ...boss, key: Date.now() },
+        presentedBossIds: [...new Set([...state.presentedBossIds, boss.id])],
+      })));
     });
     socket.on('trampa:activada', (trap) => {
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -288,8 +312,8 @@ export const useRoom = create((set, get) => ({
     clearAimTimers();
     set({
       campaignId, messages: [], online: [], joinError: null, removedCampaignId: null,
-      worldTravel: null, spellAims: [], spellFx: [], pendingRolls: [], pendingResults: [], trapAlert: null,
-      subtitle: null, finisherRequest: null, bossIntro: null, whisperNote: null, combatSummary: null,
+      worldTravel: null, spellAims: [], spellFx: [], combatVisuals: [], recentEffects: [], pendingRolls: [], pendingResults: [], trapAlert: null,
+      subtitle: null, finisherRequest: null, bossIntro: null, presentedBossIds: [], whisperNote: null, combatSummary: null,
     });
     s.emit('room:join', { campaignId }, (resp) => {
       if (resp?.error) {
@@ -326,12 +350,14 @@ export const useRoom = create((set, get) => ({
       worldTravel: null,
       spellAims: [],
       spellFx: [],
+      combatVisuals: [],
+      recentEffects: [],
       pendingRolls: [],
       pendingResults: [],
       trapAlert: null,
       subtitle: null,
       finisherRequest: null,
-      bossIntro: null,
+      bossIntro: null, presentedBossIds: [],
       whisperNote: null,
       combatSummary: null,
     });
@@ -537,9 +563,16 @@ export const useRoom = create((set, get) => ({
     if (socket && campaignId) socket.emit('combat:next', { campaignId });
   },
 
-  endCombat() {
+  giveReward(tokenId, characterId) {
     const { campaignId } = get();
-    if (socket && campaignId) socket.emit('combat:end', { campaignId });
+    if (!socket?.connected || !campaignId) return Promise.resolve({ error: 'Sin conexión con la mesa' });
+    return new Promise((resolve) => socket.timeout(7000).emit('combat:reward', { campaignId, tokenId, characterId },
+      (err, response) => resolve(err ? { error: 'Comprueba el inventario antes de reintentar' } : response)));
+  },
+
+  endCombat(result = 'neutral') {
+    const { campaignId } = get();
+    if (socket && campaignId) socket.emit('combat:end', { campaignId, result });
   },
 
   /** Acepta o deja pasar una reacción provocada por un movimiento. */

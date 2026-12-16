@@ -115,7 +115,7 @@ export function reachCrossing(path, attacker, reach) {
     const before = path[index - 1];
     const after = path[index];
     if (gridDistance(attacker, before) <= reach && gridDistance(attacker, after) > reach) {
-      return { before, after, distance: gridDistance(attacker, before) };
+      return { before, after, step: index, distance: gridDistance(attacker, before) };
     }
   }
   return null;
@@ -150,15 +150,16 @@ function attackerRows(campaignId, moverKind, floorId, mapId) {
   return rows;
 }
 
-export function queueOpportunityAttacks({
+// Vista previa y movimiento confirmado comparten el cálculo. La consulta
+// no crea oportunidades ni gasta la reacción. El paso 1 sale del origen.
+function opportunityCandidates({
   campaignId,
   moverKind,
   moverCharacterId = null,
-  moverMapTokenId = null,
-  moverName,
   moverCombatant,
   floorId,
   path,
+  visibleMarkers,
 }) {
   const table = db
     .prepare('SELECT combat_active, combat_round FROM game_tables WHERE campaign_id = ?')
@@ -176,9 +177,10 @@ export function queueOpportunityAttacks({
   if (!mapId) return [];
   const rooms = db.prepare('SELECT * FROM map_rooms WHERE floor_id = ?').all(floorId);
   const doors = db.prepare('SELECT * FROM map_doors WHERE map_id = ?').all(mapId);
-  const created = [];
+  const candidates = [];
 
   for (const { combatant, character, token } of attackerRows(campaignId, moverKind, floorId, mapId)) {
+    if (visibleMarkers && !visibleMarkers.has(token.id)) continue;
     if (combatant.reaction_used_round === table.combat_round || conditionsPreventActions(combatant.conditions)) continue;
     const attackerConditions = parseConditions(combatant.conditions);
     if (attackerConditions.includes('cegado')) continue;
@@ -186,6 +188,7 @@ export function queueOpportunityAttacks({
       ? characterOpportunityOptions(character)
       : monsterOpportunityOptions(combatant);
     const eligible = [];
+    let step = Infinity;
     for (const option of options) {
       const crossing = reachCrossing(path, { x: token.x, y: token.y }, option.reach);
       if (!crossing) continue;
@@ -200,9 +203,25 @@ export function queueOpportunityAttacks({
         continue;
       }
       eligible.push({ ...option, triggerDistance: crossing.distance });
+      step = Math.min(step, crossing.step);
     }
     if (!eligible.length) continue;
+    candidates.push({ combatant, eligible, step, round: table.combat_round });
+  }
+  return candidates;
+}
 
+export function previewOpportunities(movement) {
+  return opportunityCandidates(movement).map(({ combatant, step }) => ({
+    step,
+    ...(combatant.kind === 'pj' ? { characterId: combatant.character_id } : { mapTokenId: combatant.map_token_id }),
+  })).sort((a, b) => a.step - b.step);
+}
+
+export function queueOpportunityAttacks(movement) {
+  const { campaignId, moverKind, moverCharacterId = null, moverMapTokenId = null, moverName } = movement;
+  const created = [];
+  for (const { combatant, eligible, round } of opportunityCandidates(movement)) {
     if (moverKind === 'personaje') {
       db.prepare(
         'DELETE FROM opportunity_attacks WHERE attacker_combatant_id = ? AND target_character_id = ?'
@@ -226,7 +245,7 @@ export function queueOpportunityAttacks({
       combatant.name,
       moverName,
       JSON.stringify(eligible),
-      table.combat_round
+      round
     );
     created.push(Number(info.lastInsertRowid));
   }

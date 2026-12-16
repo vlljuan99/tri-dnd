@@ -1,20 +1,21 @@
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { useBoardReducedMotion } from '../hooks/useBoardReducedMotion.js';
 import { GameLoading } from '../../main-menu/GameArt.jsx';
 import * as THREE from 'three';
-import { cellGroundY, tokenGroundY } from '../domain/elevation.js';
-import { buildBoardElevation } from '../domain/pathfinding.js';
+import { tokenGroundY } from '../domain/elevation.js';
+import { attackReaction } from '../domain/tokenMotion.js';
 import { canMoveToken } from '../domain/permissions.js';
 import { sceneLighting } from '../domain/weather.js';
-import AimOverlay from './AimOverlay.jsx';
+import AimOverlay, { Obstruction } from './AimOverlay.jsx';
 import MapDoor from './MapDoor.jsx';
 import MapFloor from './MapFloor.jsx';
 import MapGrid from './MapGrid.jsx';
 import MapToken from './MapToken.jsx';
 import MeasureOverlay from './MeasureOverlay.jsx';
 import MovementOutline from './MovementOutline.jsx';
-import MovementRange from './MovementRange.jsx';
+import MovementRange, { PathMarkers, ThreatMarkers } from './MovementRange.jsx';
 import PingMarker from './PingMarker.jsx';
 import Projectiles from './Projectiles.jsx';
 import AimLine from './AimLine.jsx';
@@ -95,13 +96,14 @@ function FirstFrame({ pending, onReady }) {
 
 export default function TacticalMapCanvas({
   map,
+  board,
   campaignName,
   user,
   role,
   selectedTokenId,
   showGrid,
   savingTokenId,
-  cameraCommand,
+  cameraCommand, cinema,
   onViewChange,
   onSelectToken,
   onGroundClick,
@@ -120,18 +122,22 @@ export default function TacticalMapCanvas({
   aimLine = null,
   terrainCells = [],
   pathCells = [],
+  pathTooFar = false,
+  threats = [],
   visionCells = [],
   // Miras de conjuro (la propia y las de la mesa) y destellos de los ya
   // lanzados, todo en coordenadas del tablero
   aims = [],
   spellFx = [],
   activeTokenId = null,
+  presentedBossIds = [],
   combatVisuals = [],
   combatants = [],
 }) {
   const missedHandlerRef = useRef(null);
+  const activeWalk = useRef(null);
   const pending = useRef(0);
-  const reduced = useReducedMotion();
+  const reduced = useBoardReducedMotion();
   const [ready, setReady] = useState(false);
   useEffect(() => {
     if (ready) return;
@@ -142,7 +148,11 @@ export default function TacticalMapCanvas({
   // Relieve del tablero: todo lo que se apoya en el suelo (fichas, contorno de
   // alcance, camino, terreno) sube con la cornisa en la que cae. Es el mismo
   // mapa de niveles que usa el pathfinding para cobrar la subida.
-  const elevation = useMemo(() => buildBoardElevation(map), [map]);
+  const { elevation } = board;
+  const visible = map.tokens.filter((token) => token.visible);
+  const findToken = (ref) => visible.find((candidate) =>
+    ref.characterId != null ? candidate.characterId === ref.characterId : candidate.serverId === ref.mapTokenId
+  );
 
   // Las antorchas suman luz cálida sobre una base siempre legible.
   const hasLights =
@@ -162,7 +172,8 @@ export default function TacticalMapCanvas({
       <color attach="background" args={[lighting.background]} />
       <SceneLighting map={map} lighting={lighting} />
       <WeatherLayer map={map} />
-      <TacticalCamera map={map} command={cameraCommand} onViewChange={onViewChange} />
+      <TacticalCamera map={map} intensity={reduced ? 0 : cinema} activeWalk={activeWalk}
+        activeId={activeTokenId} visuals={combatVisuals} spell={spellFx.at(-1)} command={cameraCommand} onViewChange={onViewChange} />
       <PointerMissedMovement
         measureMode={measureMode}
         onGroundClick={onGroundClick}
@@ -171,7 +182,7 @@ export default function TacticalMapCanvas({
           missedHandlerRef.current = handler;
         }}
       />
-      <MapFloor map={map} pending={pending} />
+      <MapFloor map={map} pending={pending} elevation={elevation} />
       {!ready && <FirstFrame pending={pending} onReady={setReady} />}
       <MapGrid map={map} visible={showGrid} />
       {/* Fase 3 (añadido): barrido al revelar una sala y brillo de trampa descubierta */}
@@ -202,7 +213,10 @@ export default function TacticalMapCanvas({
         y={0.022}
         elevation={elevation}
       />
-      <MovementRange cells={pathCells} gridSize={map.gridSize} color="#e8c368" opacity={0.4} y={0.024} elevation={elevation} />
+      {pathCells.length > 0 && (
+        <PathMarkers cells={pathCells} gridSize={map.gridSize} tooFar={pathTooFar} elevation={elevation} />
+      )}
+      {threats.length > 0 && <ThreatMarkers threats={threats} size={map.gridSize} elevation={elevation} />}
       {(map.hazardZones ?? []).map((zone, index) => (
         <MovementRange
           key={zone.id}
@@ -216,20 +230,21 @@ export default function TacticalMapCanvas({
         />
       ))}
       {aims.map((aim) => (
-        <AimOverlay key={aim.id} aim={aim} gridSize={map.gridSize} />
+        <AimOverlay key={aim.id} aim={aim} gridSize={map.gridSize} elevation={elevation} />
       ))}
       {spellFx.map((fx) => (
-        <SpellFx key={fx.id} fx={fx} gridSize={map.gridSize} />
+        <SpellFx key={fx.id} fx={fx} gridSize={map.gridSize} elevation={elevation} />
       ))}
       {(map.doors ?? []).map((door, index) => (
-        <MapDoor key={`${door.id}-${index}`} door={door} gridSize={map.gridSize} onOpen={onOpenDoor} />
+        <MapDoor ground={tokenGroundY(elevation, { x: (door.col + 0.5) * map.gridSize, z: (door.row + 0.5) * map.gridSize }, map.gridSize)} key={`${door.id}-${index}`} door={door} gridSize={map.gridSize} onOpen={onOpenDoor} />
       ))}
+      {aimLine?.block && <Obstruction cell={aimLine.block} size={map.gridSize} />}
       {aimLine && (
-        <AimLine from={aimLine.from} to={aimLine.to} state={aimLine.state} gridSize={map.gridSize} />
+        <AimLine from={aimLine.from} to={aimLine.block ?? aimLine.to} y={0.17} state={aimLine.state} gridSize={map.gridSize} />
       )}
       {/* Los disparos vuelan por encima de las fichas, entre las dos puntas que
           manda el servidor: los ve toda la mesa, no solo quien tira. */}
-      <Projectiles visuals={combatVisuals} tokens={map.tokens} gridSize={map.gridSize} />
+      <Projectiles visuals={combatVisuals} tokens={visible} gridSize={map.gridSize} elevation={elevation} />
       <DoubleClickPing onPing={onPing} />
       {measureMode && <MeasureOverlay points={measurePoints} gridSize={map.gridSize} />}
       {pings
@@ -237,8 +252,7 @@ export default function TacticalMapCanvas({
         .map((ping) => (
           <PingMarker key={ping.id} ping={ping} gridSize={map.gridSize} origin={map.origin} />
         ))}
-      {map.tokens
-        .filter((token) => token.visible)
+      {visible
         .map((token) => {
           // El mismo emparejamiento alimenta los efectos de combate y el
           // estado de muerte; así un PJ y un marcador nunca divergen.
@@ -247,24 +261,33 @@ export default function TacticalMapCanvas({
             : entry.mapTokenId === token.serverId;
           // Sus propios golpes (Fase 3, añadido): embiste hacia el objetivo
           const ownStrikes = combatVisuals
-            .filter((entry) => (entry.type === 'hit' || entry.type === 'miss') && entry.from && matchesToken(entry.from))
+            .filter((entry) => !entry.spell && !entry.projectileKind && (entry.type === 'hit' || entry.type === 'miss') && entry.from && matchesToken(entry.from))
             .map((entry) => {
-              const target = map.tokens.find((candidate) =>
-                entry.characterId ? candidate.characterId === entry.characterId : candidate.serverId === entry.mapTokenId
-              );
-              return target ? { id: entry.id, to: target.position } : null;
+              const target = findToken(entry);
+              return target ? { start: entry.createdAt, to: target.position, critical: entry.critical } : null;
             })
             .filter(Boolean);
+          const visuals = combatVisuals.filter(matchesToken).map((entry) => {
+            if (reduced || !entry.from || !['hit', 'miss'].includes(entry.type)) return entry;
+            const source = findToken(entry.from);
+            if (!source) return entry;
+            const reaction = attackReaction(entry, source.position, token.position, map.gridSize);
+            return reaction ? { ...entry, reaction, createdAt: reaction.start } : entry;
+          });
+          const combatant = combatants.find(matchesToken);
           return (
             <MapToken
-              key={token.id}
+              key={`${map.floorId}/${map.origin?.x}/${map.origin?.y}/${token.id}`}
+              board={board}
               token={token}
               groundY={tokenGroundY(elevation, token.position, map.gridSize)}
               rangeState={aimTargetStates?.get(token.id) ?? null}
               selected={token.id === selectedTokenId}
               active={token.id === activeTokenId}
-              dead={Boolean(combatants.find(matchesToken)?.dead)}
-              visuals={combatVisuals.filter(matchesToken)}
+              activeWalk={token.id === activeTokenId ? activeWalk : null}
+              combatant={combatant}
+              boss={token.kind === 'enemigo' && (token.presentedBoss || presentedBossIds.includes(token.serverId))}
+              visuals={visuals}
               strikes={ownStrikes}
               movable={canMoveToken({ token, user, role })}
               saving={token.id === savingTokenId}

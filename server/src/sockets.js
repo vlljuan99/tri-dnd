@@ -19,7 +19,7 @@ import {
 } from './services/liveMap.js';
 import { getActiveMapId, touchMap } from './services/mapLibrary.js';
 import { projectileKind } from './services/projectiles.js';
-import { rollLoot, dropLootMarker } from './services/loot.js';
+import { rollLoot, dropLootMarker, lootMarkerInto } from './services/loot.js';
 import { buildFallDamageRoll, fallDiceForFeet } from './services/fallDamage.js';
 import { buildPerceptionRoll, discoverableTrapIds } from './services/perception.js';
 import {
@@ -74,6 +74,7 @@ import { wearingUnproficientArmor } from './rules/proficiency.js';
 import {
   absorbTemporaryHitPoints,
   damageDetailForViewer,
+  damageVisual,
   damageAdjustmentText,
   resolveDamageComponents,
   sanitizeDamageComponents,
@@ -83,7 +84,7 @@ import { sanitizeChatReferences, standaloneChatReference } from './services/chat
 import { buildServerD20Roll, buildServerDamageRoll, parseDiceNotation } from './services/serverDice.js';
 import { attackOutcome, checkOutcome, rollWithOutcome, saveOutcome } from './services/rollOutcome.js';
 import { healthLabel } from './services/healthLabels.js';
-import { recordFall, recordFinalBlow, recordRoll, summaryForPlayer, takeSummary } from './services/combatLedger.js';
+import { recordDrop, recordFall, recordFinalBlow, recordRoll, summaryForPlayer, takeSummary } from './services/combatLedger.js';
 import { pendingRolls, TIPOS_TIRADA } from './services/pendingRolls.js';
 import {
   ABILITY_KEYS,
@@ -1018,14 +1019,17 @@ function combatVisualSource({ character = null, token = null } = {}) {
  * `attacker` y `weapon` son opcionales: sin ellos se emite solo el impacto,
  * como hasta ahora (fluidos, trampas y demás fuentes sin tirador).
  */
-function emitAttackVisual(campaignId, resolved, { hit, crit = false, attacker = null, weapon = null } = {}) {
+function emitAttackVisual(campaignId, resolved, { hit, roll, crit = false, attacker = null, weapon = null } = {}) {
   const from = attacker ? combatVisualSource(attacker) : null;
   const kind = weapon
     ? projectileKind({ geometry: weapon.geometry, srdIndex: weapon.srdIndex, name: weapon.name })
     : null;
+  // Roce puramente visual. La CA y el total ya se muestran con la tirada.
+  const deflected = !hit && roll && !roll.fumble && resolved.ac - roll.total <= 2;
   if (from && kind) {
     notifyCombatVisual(campaignId, {
       type: 'proyectil',
+      ...(deflected ? { deflected: true } : {}),
       kind,
       from,
       to: combatVisualTarget(resolved),
@@ -1034,17 +1038,21 @@ function emitAttackVisual(campaignId, resolved, { hit, crit = false, attacker = 
   }
   notifyCombatVisual(campaignId, {
     type: hit ? 'hit' : 'miss',
+    ...(weapon && !kind ? { timbre: /martillo|maza|hammer|mace|club|mazo|puño|desarmado/i.test(weapon.srdIndex || weapon.name) ? 'grave' : 'metal' } : {}),
     ...combatVisualTarget(resolved),
     // Quién golpea (Fase 3, añadido): su ficha embiste hacia el objetivo y, si
     // el objetivo eres tú, la mesa te dice quién te ataca. Es la misma
     // referencia pública que ya viajaba con los proyectiles.
     from: from ?? null,
+    // El receptor sincroniza el retroceso con el vuelo que acaba de salir.
+    ...(from && kind ? { projectileKind: kind } : {}),
+    ...(deflected ? { deflected: true } : {}),
     critical: Boolean(crit),
     strong: Boolean(crit),
   });
 }
 
-function applyCombatDamage(campaignId, resolved, incoming, { source = 'attack', critical = false } = {}) {
+function applyCombatDamage(campaignId, resolved, incoming, { source = 'attack', critical = false, save = null } = {}) {
   const resolution = resolveDamageComponents(incoming.components, targetDamageProfile(resolved), { source });
   const damage = resolution.appliedTotal;
   const adjustments = damageAdjustmentText(resolution.components);
@@ -1093,7 +1101,10 @@ function applyCombatDamage(campaignId, resolved, incoming, { source = 'attack', 
           if (table?.combat_turn_id === combatant.id) {
             db.prepare('UPDATE game_tables SET combat_turn_id = NULL WHERE campaign_id = ?').run(campaignId);
           }
-          if (firstDefeat) dropLootMarker(resolved.token, rolledLoot);
+          if (firstDefeat) {
+            const drop = dropLootMarker(resolved.token, rolledLoot);
+            if (drop && combatIsActive(campaignId)) recordDrop(campaignId, drop);
+          }
         })();
         detail.remainingHp = 0;
         detail.defeated = true;
@@ -1184,15 +1195,15 @@ function applyCombatDamage(campaignId, resolved, incoming, { source = 'attack', 
     if (absorption.absorbed) body += ` Sus PG temporales absorben ${absorption.absorbed}.`;
   }
 
-  if (damage > 0) {
+  const visual = damageVisual(resolved, resolution, { absorbed: detail.tempAbsorbed, save });
+  if (visual) {
     notifyCombatVisual(campaignId, {
-      type: 'damage',
-      ...combatVisualTarget(resolved),
-      value: damage,
+      ...visual,
       // Fase 4d: tras el «−8», cómo ha quedado (solo la palabra, nunca los PG)
       healthLabel: resolved.kind === 'marcador' ? healthLabel(detail.remainingHp, detail.maxHp) : null,
       critical: Boolean(critical),
-      strong: Boolean(critical || (detail.maxHp && damage >= Math.max(10, detail.maxHp / 3))),
+      strong: damage > 0 && !(resolved.kind === 'personaje' && detail.tempAbsorbed === damage) &&
+        Boolean(critical || (detail.maxHp && damage >= Math.max(10, detail.maxHp / 3))),
     });
   }
   return { body, detail };
@@ -1222,6 +1233,42 @@ function validateAttackMode(roll, effects) {
 }
 
 export function setupSockets(io) {
+  // Entre el d20 y el daño solo queda abierto el último impacto de cada
+  // atacante. El id del mensaje distingue dos golpes del mismo multiataque.
+  // El servidor decide el crítico y consume el impacto antes de publicar daño.
+  const pendingDamage = new Map();
+  function damageKey(campaignId, actor) {
+    return `${Number(campaignId)}:${actor}`;
+  }
+  function damageTurn(campaignId) {
+    const table = db.prepare('SELECT combat_active, combat_round, combat_turn_id FROM game_tables WHERE campaign_id = ?').get(campaignId);
+    return `${table.combat_active}:${table.combat_round}:${table.combat_turn_id}`;
+  }
+  function resetDamage(campaignId) {
+    for (const key of pendingDamage.keys()) {
+      if (key.startsWith(`${Number(campaignId)}:`)) pendingDamage.delete(key);
+    }
+  }
+  function rememberHit(campaignId, actor, userId, target, action, attackId, hit, crit) {
+    const key = damageKey(campaignId, actor);
+    if (!hit) {
+      pendingDamage.delete(key);
+      return null;
+    }
+    pendingDamage.set(key, {
+      userId, attackId, action, crit, kind: target.kind, targetId: Number(target.id),
+      turn: damageTurn(campaignId),
+    });
+    return attackId;
+  }
+  function consumeHit(campaignId, actor, userId, target, action, attackId) {
+    const key = damageKey(campaignId, actor);
+    const hit = pendingDamage.get(key);
+    if (!hit || hit.userId !== userId || hit.attackId !== attackId || hit.action !== action ||
+        hit.kind !== target.kind || hit.targetId !== Number(target.id) || hit.turn !== damageTurn(campaignId)) return null;
+    pendingDamage.delete(key);
+    return hit;
+  }
   // Una sola jugada pendiente por campaña aunque haya varios sockets unidos.
   // El temporizador corto deja que la interfaz pinte el turno y permite al DM
   // pausarlo o adelantarlo antes de que la IA actúe.
@@ -1614,15 +1661,28 @@ export function setupSockets(io) {
   // --- Resumen de combate (Fase 4, añadido) -----------------------------
   // Al acabar el combate, una tarjeta para toda la mesa. Los números de los
   // enemigos solo los recibe el DM.
-  function publishCombatSummary(campaignId, { rounds = null } = {}) {
+  // Solo el último encuentro puede repartir sus propios marcadores.
+  const unclaimed = new Map();
+  function publishCombatSummary(campaignId, { rounds = null, result = 'neutral' } = {}) {
     const pcNames = db
       .prepare("SELECT name FROM characters WHERE campaign_id = ? AND kind = 'pj'")
       .all(campaignId)
       .map((row) => row.name);
     const round =
       rounds ?? db.prepare('SELECT combat_round FROM game_tables WHERE campaign_id = ?').get(campaignId)?.combat_round ?? null;
-    const summary = takeSummary(campaignId, { pcNames, rounds: round });
-    if (!summary) return;
+    const summary = takeSummary(campaignId, { pcNames, rounds: round })
+      ?? { rounds: round, party: [], enemies: [], fallen: [], finalBlows: [], drops: [] };
+    summary.result = result;
+    const drops = summary.drops.flatMap((id) => {
+      const row = db.prepare('SELECT name, loot FROM map_tokens WHERE id=? AND hidden=0').get(id);
+      return row ? [{ id, name: row.name, items: JSON.parse(row.loot).map(({ name, qty }) => ({ name, qty })) }] : [];
+    });
+    unclaimed.delete(Number(campaignId));
+    if (drops.length && !isSoloCampaign(campaignId)) {
+      unclaimed.set(Number(campaignId), new Set(drops.map((drop) => drop.id)));
+    }
+    summary.drops = drops;
+    summary.recipients = db.prepare("SELECT id,name FROM characters WHERE campaign_id=? AND kind='pj' AND status='complete'").all(campaignId);
     const dmUserId = campaignDmId(campaignId);
     const forPlayers = summaryForPlayer(summary);
     for (const sid of io.sockets.adapter.rooms.get(roomName(campaignId)) ?? []) {
@@ -1632,7 +1692,7 @@ export function setupSockets(io) {
       memberSocket.emit('combate:resumen', isDm ? summary : forPlayers);
     }
   }
-  bindCombatEndedNotifier((campaignId) => setImmediate(() => publishCombatSummary(campaignId)));
+  bindCombatEndedNotifier((campaignId) => setImmediate(() => publishCombatSummary(campaignId, { result: 'victoria' })));
 
   // El libro solo apunta durante un combate
   function whileInCombat(campaignId, fn) {
@@ -2276,6 +2336,7 @@ export function setupSockets(io) {
 
       // Arranque fresco: resetea los recursos de todos y tira iniciativa según
       // lo que haya elegido el DM (por todos, o solo por quien no tenga)
+      resetDamage(campaignId);
       const { rolls, deferred } = activateTurnMode(campaignId, {
         rerollAll: rerollAll !== false,
         deferPj: deferPjInitiative,
@@ -2294,6 +2355,7 @@ export function setupSockets(io) {
     // dar la vuelta, y resetea sus recursos del turno. Compartido por
     // combat:next (solo DM) y combat:end-turn (el propio jugador o el DM).
     function advanceTurn(campaignId) {
+      resetDamage(campaignId);
       const table = db.prepare('SELECT combat_round, combat_turn_id FROM game_tables WHERE campaign_id = ?').get(campaignId);
       const endExpirations = table?.combat_turn_id
         ? tickConditionsForTurn(campaignId, table.combat_turn_id, 'end')
@@ -2542,7 +2604,7 @@ export function setupSockets(io) {
           )
         );
         emitAttackVisual(campaignId, resolved, {
-          hit,
+          hit, roll: attackRoll,
           crit: critical,
           attacker: { token: { id: currentCombatant.map_token_id } },
           weapon: actionData,
@@ -3063,6 +3125,7 @@ export function setupSockets(io) {
 
       const table = db.prepare('SELECT combat_active FROM game_tables WHERE campaign_id = ?').get(campaignId);
       const turningOn = !table?.combat_active;
+      resetDamage(campaignId);
 
       let body;
       let rolls = [];
@@ -3136,12 +3199,31 @@ export function setupSockets(io) {
       cb?.({ ok: true, ...initiativeSummary(campaignId) });
     });
 
-    socket.on('combat:end', ({ campaignId }, cb) => {
+    socket.on('combat:reward', ({ campaignId, tokenId, characterId } = {}, cb) => {
+      if (getMembership(campaignId, user.id)?.role !== 'dm') return cb?.({ error: 'Solo el DM puede repartir el botín' });
+      const ids = unclaimed.get(Number(campaignId));
+      if (!ids?.has(tokenId) || combatIsActive(campaignId) || !Number.isInteger(characterId)) {
+        return cb?.({ error: 'Este reparto ya no está disponible' });
+      }
+      const target = db.prepare("SELECT name FROM characters WHERE id=? AND kind='pj' AND campaign_id=? AND status='complete'").get(characterId, campaignId);
+      const marker = db.prepare(`SELECT t.id FROM map_tokens t JOIN map_rooms r ON r.id=t.room_id JOIN map_floors f ON f.id=r.floor_id
+        WHERE t.id=? AND t.kind='objeto' AND t.hidden=0 AND f.map_id=?`).get(tokenId, getActiveMapId(campaignId));
+      if (!target || !marker) return cb?.({ error: 'El destinatario o el botín ya no está disponible' });
+      const transfer = lootMarkerInto(tokenId, characterId);
+      if (!transfer.ok) return cb?.({ error: transfer.error });
+      ids.delete(tokenId);
+      postSystemMessage(campaignId, target.name + ' recibe ' + transfer.looted.map((item) => item.name + ' ×' + item.qty).join(', ') + '.');
+      notifyCampaignMap(campaignId);
+      cb?.({ ok: true });
+    });
+
+    socket.on('combat:end', ({ campaignId, result = 'neutral' }, cb) => {
       const membership = getMembership(campaignId, user.id);
       if (membership?.role !== 'dm') return cb?.({ error: 'Solo el DM puede terminar el combate' });
 
       // El resumen sale antes de vaciar el tracker (Fase 4, añadido)
-      publishCombatSummary(campaignId);
+      if (!['victoria', 'derrota', 'neutral'].includes(result)) return cb?.({ error: 'Resultado no válido' });
+      publishCombatSummary(campaignId, { result });
       db.prepare('DELETE FROM combatants WHERE campaign_id = ?').run(campaignId);
       db.prepare(
         'UPDATE game_tables SET combat_active = 0, combat_round = 1, combat_turn_id = NULL WHERE campaign_id = ?'
@@ -3530,8 +3612,10 @@ export function setupSockets(io) {
       const outcomes = [];
       let damageRoll = null;
       let spellAttackCritical = false;
+      let impact = null;
 
       if (attackType && targetForAttack) {
+        pendingDamage.delete(damageKey(campaignId, `pj:${character.id}`));
         const attackRoll = buildServerD20Roll({
           bonus: profile.attackBonus,
           advantage: attackEffects.advantage,
@@ -3556,14 +3640,16 @@ export function setupSockets(io) {
         const message = insertMessage({ campaignId, userId: user.id, type: 'roll', body: JSON.stringify(shared) });
         io.to(roomName(campaignId)).emit('chat:new', message);
         outcomes.push({ target: targetForAttack, hit, saved: null, critical: spellAttackCritical });
-        emitAttackVisual(campaignId, targetForAttack, {
-          hit,
-          crit: spellAttackCritical,
-          attacker: { character },
-          // Un ataque de conjuro siempre sale del lanzador hacia el objetivo:
-          // vuela como destello arcano, sea rayo de escarcha o descarga.
-          weapon: { geometry: { ranged: true }, name: data.name, srdIndex: null },
-        });
+        // Un solo vuelo. El impacto se presenta al llegar el conjuro, no
+        // como un segundo proyectil de arma que sale a la vez.
+        impact = {
+          type: hit ? 'hit' : 'miss',
+          ...combatVisualTarget(targetForAttack),
+          from: { characterId: character.id },
+          critical: spellAttackCritical,
+          strong: spellAttackCritical,
+          spell: true,
+        };
       } else {
         const pendingSaves = [];
         for (const resolved of targets) {
@@ -3631,6 +3717,21 @@ export function setupSockets(io) {
         if (pendingSaves.length) await Promise.all(pendingSaves);
       }
 
+      // Va detrás del d20 o de las salvaciones y ANTES de la tirada de
+      // daño. Cada pantalla lo sincroniza con su propio ritmo de dados.
+      io.to(roomName(campaignId)).emit('combate:efecto', {
+        casterId: character.id,
+        floorId: attackerToken.floor_id,
+        origin: { x: attackerToken.x, y: attackerToken.y },
+        aim: aimCell,
+        cells: areaCells.slice(0, 400),
+        element: data.damage?.damage_type?.index ?? null,
+        projectile: !area,
+        areaType: area?.type ?? null,
+        impact,
+        spellName: data.name,
+      });
+
       const hasDamage = Boolean(spellDamageNotation(data, character.level, requestedSlot));
       if (hasDamage && (!attackType || outcomes[0]?.hit)) {
         damageRoll = spellDamageComponents(data, character, requestedSlot, spellAttackCritical);
@@ -3650,6 +3751,9 @@ export function setupSockets(io) {
       for (const outcome of outcomes) {
         let detail = null;
         const avoidsDamage = outcome.saved && data.dc?.dc_success !== 'half';
+        if (damageRoll && avoidsDamage) {
+          notifyCombatVisual(campaignId, damageVisual(outcome.target, null, { save: 'avoid' }));
+        }
         if (damageRoll && outcome.hit && !avoidsDamage) {
           const components = outcome.saved
             ? halfDamage(damageRoll.components)
@@ -3658,7 +3762,7 @@ export function setupSockets(io) {
             campaignId,
             outcome.target,
             { ...damageRoll, components },
-            { source: 'spell', critical: outcome.critical }
+            { source: 'spell', critical: outcome.critical, save: outcome.saved ? 'half' : null }
           );
           const note = insertMessage({ campaignId, userId: user.id, type: 'system', body: applied.body });
           io.to(roomName(campaignId)).emit('chat:new', note);
@@ -3693,20 +3797,6 @@ export function setupSockets(io) {
         body: `${character.name} lanza ${data.name}${requestedSlot > Number(data.level) ? ` con un espacio de nivel ${requestedSlot}` : ''}.`,
       });
       io.to(roomName(campaignId)).emit('chat:new', castNote);
-      // Destello del conjuro para toda la mesa: proyectil hasta el objetivo o
-      // estallido sobre la plantilla, en el color del tipo de daño. Es solo
-      // presentación de algo YA resuelto arriba, y viaja con lo que el tablero
-      // ya muestra (posiciones y casillas), sin datos ocultos del DM.
-      io.to(roomName(campaignId)).emit('combate:efecto', {
-        casterId: character.id,
-        floorId: attackerToken.floor_id,
-        origin: { x: attackerToken.x, y: attackerToken.y },
-        aim: aimCell,
-        cells: areaCells.slice(0, 400),
-        element: data.damage?.damage_type?.index ?? null,
-        projectile: !area,
-        spellName: data.name,
-      });
       io.to(roomName(campaignId)).emit('combate:apuntando', { casterId: character.id, clear: true });
       if (mapId) touchMap(mapId);
       notifyCampaignMap(campaignId);
@@ -3762,7 +3852,7 @@ export function setupSockets(io) {
       const rollMessage = insertMessage({ campaignId, userId: user.id, type: 'roll', body: JSON.stringify(sharedRoll) });
       io.to(roomName(campaignId)).emit('chat:new', rollMessage);
       emitAttackVisual(campaignId, resolved, {
-        hit,
+        hit, roll,
         crit,
         attacker: { character: checked.character },
         weapon: weaponData,
@@ -3781,13 +3871,14 @@ export function setupSockets(io) {
       broadcastCombat(campaignId);
       // La CA viaja solo tras resolver el ataque: es el feedback de por qué
       // impacta o falla (en la mesa real también se acaba deduciendo)
-      cb?.({ ok: true, hit, crit, ac: resolved.ac, total: Number(roll.total), effects, outcome });
+      const attackId = rememberHit(campaignId, `pj:${checked.character.id}`, user.id, target, weaponId, rollMessage.id, hit, crit);
+      cb?.({ ok: true, hit, crit, attackId, ac: resolved.ac, total: Number(roll.total), effects, outcome });
     });
 
     // Aplica el daño al objetivo: enemigos por el tracker (y si caen,
     // desaparecen del tablero y del tracker), personajes por su ficha.
     // El mensaje de sistema nunca revela el HP restante de un enemigo.
-    socket.on('combate:danio', ({ campaignId, characterId, target, weaponId, components, roll }, cb) => {
+    socket.on('combate:danio', ({ campaignId, characterId, target, weaponId, attackId, components, roll }, cb) => {
       const membership = getMembership(campaignId, user.id);
       if (!membership) return cb?.({ error: 'No perteneces a esta campaña' });
       const checked = validateCombatEvent({ campaignId, characterId, roll, user, membershipRole: membership.role });
@@ -3801,6 +3892,8 @@ export function setupSockets(io) {
       if (!weaponData) return cb?.({ error: 'El arma no está equipada o ya no existe' });
       const incoming = sanitizeDamageComponents(components, roll.total, { forcedTypes: weaponData.damageTypes });
       if (incoming.error) return cb?.({ error: incoming.error });
+      const impact = consumeHit(campaignId, `pj:${checked.character.id}`, user.id, target, weaponId, attackId);
+      if (!impact) return cb?.({ error: 'Necesitas un impacto pendiente contra ese objetivo para tirar daño.' });
       // El jugador no decide si un arma ignora defensas no mágicas: las
       // propiedades mecánicas salen del objeto equipado guardado en servidor.
       incoming.components = incoming.components.map((component) => ({
@@ -3814,7 +3907,7 @@ export function setupSockets(io) {
 
       const { body, detail } = applyCombatDamage(campaignId, resolved, incoming, {
         source: 'attack',
-        critical: Boolean(roll.crit),
+        critical: impact.crit,
       });
       broadcastCombat(campaignId);
 
@@ -3930,7 +4023,7 @@ export function setupSockets(io) {
       const rollMessage = insertMessage({ campaignId, userId: user.id, type: 'roll', body: JSON.stringify(sharedRoll) });
       io.to(roomName(campaignId)).emit('chat:new', rollMessage);
       emitAttackVisual(campaignId, resolved, {
-        hit,
+        hit, roll,
         crit,
         attacker: { token: attackerToken },
         weapon: actionData,
@@ -3956,10 +4049,12 @@ export function setupSockets(io) {
       });
       io.to(roomName(campaignId)).emit('chat:new', note);
       broadcastCombat(campaignId);
+      const attackId = rememberHit(campaignId, `marcador:${Number(tokenId)}`, user.id, target, attackName, rollMessage.id, hit, crit);
       cb?.({
         ok: true,
         hit,
         crit,
+        attackId,
         ac: resolved.ac,
         total: Number(roll.total),
         effects,
@@ -3970,7 +4065,7 @@ export function setupSockets(io) {
       });
     });
 
-    socket.on('combate:danio-marcador', ({ campaignId, tokenId, target, actionName, components, roll }, cb) => {
+    socket.on('combate:danio-marcador', ({ campaignId, tokenId, target, actionName, attackId, components, roll }, cb) => {
       const membership = getMembership(campaignId, user.id);
       if (membership?.role !== 'dm') return cb?.({ error: 'Solo el DM controla a los enemigos' });
       if (!Number.isFinite(Number(roll?.total))) return cb?.({ error: 'Tirada no válida' });
@@ -3989,6 +4084,8 @@ export function setupSockets(io) {
       const forcedTypes = actionData?.damageTypes?.length ? actionData.damageTypes : null;
       const incoming = sanitizeDamageComponents(components, roll.total, { forcedTypes });
       if (incoming.error) return cb?.({ error: incoming.error });
+      const impact = consumeHit(campaignId, `marcador:${Number(tokenId)}`, user.id, target, actionData?.name ?? 'Ataque manual', attackId);
+      if (!impact) return cb?.({ error: 'Necesitas un impacto pendiente contra ese objetivo para tirar daño.' });
       const magical = monsterUsesMagicalAttacks(data);
       incoming.components = incoming.components.map((component) => ({
         ...component,
@@ -4001,7 +4098,7 @@ export function setupSockets(io) {
 
       const { body, detail } = applyCombatDamage(campaignId, resolved, incoming, {
         source: 'attack',
-        critical: Boolean(roll.crit),
+        critical: impact.crit,
       });
       broadcastCombat(campaignId);
 

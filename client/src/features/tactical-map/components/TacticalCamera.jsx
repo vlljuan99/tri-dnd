@@ -1,17 +1,17 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { TACTICAL_CAMERA_DISTANCE } from '../domain/weather.js';
-import { useReducedMotion } from 'framer-motion';
+import { useBoardReducedMotion } from '../hooks/useBoardReducedMotion.js';
 import { TILT_INITIAL, MIN_ZOOM, MAX_ZOOM, combatFrame, combatZoom, fitBoardZoom, orbitBy as orbitView, rotateBy, viewDegrees, withTilt } from '../domain/camera.js';
+
+import { cinematicPose, duelFrame, tremor } from '../domain/cinematic.js';
+import { attackReaction } from '../domain/tokenMotion.js';
+import { gridToWorld } from '../domain/grid.js';
 
 // Orientación (inclinación y azimut) y sus topes viven en domain/camera.js:
 // el comando 'tilt' trae el ángulo elegido en radianes (0 = cenital puro) y
 // 'rotate' gira el tablero en pasos de 45°; la geometría de abajo generaliza
 // el caso cenital (tilt 0 y azimut 0 reproducen la vista y el `up` originales).
-
-// Empujón de cámara de un crítico: cuánto dura y cuánto acerca en su pico.
-const PUNCH_MS = 520;
-const PUNCH_ZOOM = 0.07;
 
 function clamp(value, min, max) {
   return Math.min(Math.max(value, min), max);
@@ -21,7 +21,7 @@ function pointerDistance(a, b) {
   return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
 }
 
-export default function TacticalCamera({ map, command, onViewChange }) {
+export default function TacticalCamera({ map, command, onViewChange, intensity, activeWalk, activeId, visuals, spell }) {
   const cameraRef = useRef(null);
   const pointersRef = useRef(new Map());
   const lastPointerRef = useRef(null);
@@ -35,9 +35,11 @@ export default function TacticalCamera({ map, command, onViewChange }) {
   const focusRef = useRef(null);
   const autoFitRef = useRef(true);
   const combatFocus = useRef(null);
-  const reducedMotion = useReducedMotion();
-  const shakeUntilRef = useRef(0);
-  const punchRef = useRef(null);
+  const reducedMotion = useBoardReducedMotion();
+  const shotRef = useRef(null);
+  const shakeRef = useRef(null);
+  const manualUntil = useRef(0);
+  const seen = useRef(new Set());
   // Orientación de la vista: inclinada por defecto (se ve el relieve); el DM
   // gradúa la inclinación por escalones o rota el tablero en pasos de 45°
   const viewRef = useRef({ tilt: TILT_INITIAL, azimuth: 0 });
@@ -100,11 +102,86 @@ export default function TacticalCamera({ map, command, onViewChange }) {
     applyCamera();
   }
 
+  function stopTake(restore = false) {
+    const shot = shotRef.current;
+    if (shot && restore && cameraRef.current) {
+      targetRef.current = { x: shot.home.x, z: shot.home.z };
+      cameraRef.current.zoom = shot.home.zoom;
+    }
+    shotRef.current = null;
+    shakeRef.current = null;
+  }
+
+  function manualControl() {
+    if (shotRef.current) autoFitRef.current = false;
+    stopTake();
+    focusRef.current = null;
+    manualUntil.current = performance.now() + 850;
+  }
+
+  function beginTake(goal, contact, walk = null) {
+    const camera = cameraRef.current;
+    if (!camera) return;
+    const from = { ...targetRef.current, zoom: camera.zoom };
+    const home = shotRef.current?.home ?? from;
+    focusRef.current = null;
+    shotRef.current = { home, from, goal, contact, walk, intensity, start: performance.now() };
+  }
+
+  useEffect(() => {
+    stopTake(true);
+    applyCamera();
+  }, [intensity, activeId, map.floorId, map.id]);
+
+  // Consumir cada aviso una vez, aunque caduquen otros o cambie la vista.
+  // Los conjuros arrancan al salir el proyectil, no al llegar su daño.
+  useEffect(() => {
+    const fresh = visuals.filter((v) => !seen.current.has(v.id));
+    const cast = spell && !seen.current.has(spell.id);
+    seen.current = new Set(visuals.map((v) => v.id));
+    if (spell) seen.current.add(spell.id);
+    const now = performance.now();
+    if (!intensity || pointersRef.current.size || now < manualUntil.current || !cameraRef.current) return;
+    const visible = (ref) => ref && map.tokens.find((t) => t.visible && (ref.characterId != null
+      ? t.characterId === ref.characterId : ref.mapTokenId != null && t.serverId === ref.mapTokenId));
+    function frame(a, b, delay, critical, shake) {
+      const zoom = shotRef.current?.home.zoom ?? cameraRef.current.zoom;
+      const goal = duelFrame(a, b, zoom, size, viewRef.current, map.gridSize, intensity, critical);
+      // En modo suave, si ya caben los dos, desplazamos solo parte de
+      // la distancia. En un ataque largo sigue entrando el duelo entero.
+      const home = shotRef.current?.home ?? targetRef.current;
+      const offset = Math.hypot(home.x - goal.x, home.z - goal.z) * goal.zoom;
+      const radius = (Math.hypot(a.x - b.x, a.z - b.z) / 2 + map.gridSize) * goal.zoom;
+      if (offset + radius < Math.min(size.width * 0.41, size.height * 0.23)) {
+        goal.x = home.x + intensity * (goal.x - home.x);
+        goal.z = home.z + intensity * (goal.z - home.z);
+      }
+      beginTake(goal, now + delay);
+      if (shake) shakeRef.current = now + delay;
+    }
+    if (cast && spell.origin && !spell.reduced && visible({ characterId: spell.casterId })) {
+      const source = gridToWorld(spell.origin, map.gridSize);
+      const target = gridToWorld(spell.aim, map.gridSize);
+      const critical = Boolean(spell.impact?.critical);
+      frame(source, target, spell.travel, critical, critical || spell.cells.length >= 5);
+    }
+    const attack = fresh.findLast((v) => !v.spell && (v.type === 'hit' || v.type === 'miss'));
+    const a = visible(attack?.from);
+    const b = visible(attack);
+    if (a && b) {
+      const reaction = attackReaction(attack, a.position, b.position, map.gridSize);
+      frame(a.position, b.position, reaction ? reaction.start - attack.createdAt : 0, attack.critical, attack.strong);
+    }
+    if (fresh.some((v) => v.type === 'damage' && v.strong && visible(v)) &&
+        (shakeRef.current == null || now - shakeRef.current > 350)) shakeRef.current = now;
+  }, [visuals, spell?.id]);
+
   // El frustum ortográfico se define en píxeles de canvas; `zoom` actúa
   // entonces como una escala de píxeles por unidad de mundo (rejilla).
   useEffect(() => {
     const camera = cameraRef.current;
     if (!camera) return;
+    stopTake(true);
     camera.left = -size.width / 2;
     camera.right = size.width / 2;
     camera.top = size.height / 2;
@@ -133,6 +210,8 @@ export default function TacticalCamera({ map, command, onViewChange }) {
 
   useEffect(() => {
     if (!command) return;
+    if (command.combat) stopTake(true);
+    else manualControl();
     if (command.type === 'center') {
       focusRef.current = null;
       combatFocus.current = null;
@@ -158,17 +237,6 @@ export default function TacticalCamera({ map, command, onViewChange }) {
         applyCamera();
       } else focusRef.current = point;
     }
-    if (!reducedMotion && command.type === 'shake') {
-      shakeUntilRef.current = performance.now() + (command.strong ? 420 : 240);
-    }
-    // Empujón de un crítico (Fase 4b): la cámara se acerca un pelo y vuelve,
-    // con la sacudida fuerte encima. No se desplaza: si el objetivo no está a
-    // la vista, quien manda el comando no lo pide.
-    if (!reducedMotion && command.type === 'punch' && cameraRef.current) {
-      if (punchRef.current) cameraRef.current.zoom = punchRef.current.zoom;
-      punchRef.current = { start: performance.now(), zoom: cameraRef.current.zoom };
-      shakeUntilRef.current = performance.now() + 420;
-    }
     // Rotar el tablero 45° por pulsación (dir +1 = horario en pantalla)
     if (command.type === 'rotate') {
       viewRef.current = rotateBy(viewRef.current, command.dir);
@@ -187,6 +255,7 @@ export default function TacticalCamera({ map, command, onViewChange }) {
   }, [center, command]);
 
   useFrame((_, delta) => {
+    const now = performance.now();
     let changed = false;
     if (focusRef.current) {
       const step = 1 - Math.exp(-8 * delta);
@@ -198,20 +267,33 @@ export default function TacticalCamera({ map, command, onViewChange }) {
         focusRef.current = null;
       }
     }
-    const punch = punchRef.current;
-    if (punch && cameraRef.current) {
-      const t = (performance.now() - punch.start) / PUNCH_MS;
-      cameraRef.current.zoom = t >= 1 ? punch.zoom : punch.zoom * (1 + PUNCH_ZOOM * Math.sin(Math.PI * t));
-      if (t >= 1) punchRef.current = null;
+    const pending = activeWalk.current;
+    if (pending) {
+      activeWalk.current = null;
+      if (intensity && pending.id === activeId && pending.walk && !pointersRef.current.size &&
+          now >= manualUntil.current && map.tokens.some((t) => t.visible && t.id === activeId)) {
+        beginTake(null, now, pending.walk);
+      }
+    }
+    const shot = shotRef.current;
+    if (shot && cameraRef.current) {
+      const pose = cinematicPose(shot, now);
+      if (pose) {
+        targetRef.current = { x: pose.x, z: pose.z };
+        cameraRef.current.zoom = pose.zoom;
+      } else {
+        stopTake(true);
+      }
       changed = true;
     }
-    const shaking = shakeUntilRef.current > performance.now();
-    if (changed || shaking) applyCamera();
-    if (shaking && cameraRef.current) {
-      const remaining = shakeUntilRef.current - performance.now();
-      const strength = Math.min(0.16, remaining / 1700);
-      cameraRef.current.position.x += (Math.random() - 0.5) * strength;
-      cameraRef.current.position.z += (Math.random() - 0.5) * strength;
+    if (changed || shakeRef.current != null) applyCamera();
+    if (shakeRef.current != null && cameraRef.current) {
+      const age = now - shakeRef.current;
+      const shift = tremor(age, intensity, cameraRef.current.zoom);
+      if (shift) {
+        cameraRef.current.position.x += shift.x;
+        cameraRef.current.position.z += shift.z;
+      } else if (age >= 0) shakeRef.current = null;
     }
   });
 
@@ -221,6 +303,7 @@ export default function TacticalCamera({ map, command, onViewChange }) {
     function handleWheel(event) {
       event.preventDefault();
       if (!cameraRef.current) return;
+      manualControl();
       const zoomFactor = event.deltaY < 0 ? 1.12 : 1 / 1.12;
       setZoom(cameraRef.current.zoom * zoomFactor);
     }
@@ -234,6 +317,7 @@ export default function TacticalCamera({ map, command, onViewChange }) {
       if (event.pointerType === 'mouse' && event.button === 0) orbitingRef.current = false;
       else if (event.pointerType === 'mouse' && (event.button === 2 || event.button === 1)) orbitingRef.current = true;
       else if (event.pointerType === 'mouse') return;
+      manualControl();
       pointersRef.current.set(event.pointerId, event);
       focusRef.current = null;
       lastPointerRef.current = { x: event.clientX, y: event.clientY };

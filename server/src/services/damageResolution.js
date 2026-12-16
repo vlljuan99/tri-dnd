@@ -160,3 +160,22 @@ export function damageDetailForViewer(detail, { enemy = false, isDm = false } = 
     maxHp: null,
   };
 }
+
+// Proyección pública del golpe. Solo defensas que se han manifestado en
+// este daño. De un marcador nunca se publica su reserva ni cuánto absorbió.
+export function damageVisual(target, resolution, { absorbed = 0, save = null } = {}) {
+  const value = resolution?.appliedTotal ?? 0;
+  if (!value && !resolution?.rolledTotal && !save) return null;
+  const character = target.kind === 'personaje';
+  const defenses = (resolution?.components ?? [])
+    .filter((part) => part.amount > 0 && part.adjustment !== 'normal')
+    .map((part) => part.adjustment);
+  return {
+    type: value > 0 ? 'damage' : 'defense',
+    ...(character ? { characterId: target.character.id } : { mapTokenId: target.token.id }),
+    value,
+    defenses: [...new Set(defenses)],
+    absorbed: character ? absorbed : Boolean(absorbed),
+    save,
+  };
+}

@@ -1,3 +1,4 @@
+import AttackResult from './AttackResult.jsx';
 import { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { api } from '../../../api.js';
@@ -92,7 +93,7 @@ export default function MonsterAttackPanel({
   targetCombatant,
   distance = Infinity,
   highGround = false,
-  lineOfSight = true,
+  lineOfSight = true, trace,
   // Ayudar (Fase 4c): nombre de quien ayuda si está a 5 pies del objetivo
   helpedBy = null,
   onClose,
@@ -116,6 +117,7 @@ export default function MonsterAttackPanel({
   const [multiattackState, setMultiattackState] = useState(attackerCombatant?.multiattackState ?? {});
   // { type: 'attack', weaponId, hit, crit, ac, roll } | { type: 'damage', weaponId, damage, remainingHp, maxHp, defeated }
   const [feedback, setFeedback] = useState(null);
+  const [expanded, setExpanded] = useState(false);
   // El panel se aparta mientras rueda la tirada (Fase 4b)
   const [rolling, setRolling] = useState(false);
 
@@ -152,7 +154,8 @@ export default function MonsterAttackPanel({
   // vuelven todas para elegir el siguiente.
   const attackLeft = hasAttackLeft({ combatActive, combatant: attackerCombatant, multiattackState });
   const rows = visibleAttackRows(allRows, { feedback, attackLeft });
-  const showAttackControls = canStartAttack({ feedback, attackLeft });
+  const spent = combatActive && attackerCombatant?.actionUsed && !attackLeft;
+  const showAttackControls = !spent && canStartAttack({ feedback, attackLeft });
   const multiattackPlans = data ? buildMultiattackPlans(data) : [];
   const activePlanId = multiattackState?.planId ?? '';
   const effectivePlanId = activePlanId || selectedPlanId;
@@ -278,9 +281,11 @@ export default function MonsterAttackPanel({
       );
     }
     if (resp.multiattackCompleted) setSelectedPlanId('');
+    setExpanded(false);
     setFeedback({
       type: 'attack',
       weaponId: row.id,
+      attackId: resp.attackId,
       hit: resp.hit,
       crit: resp.crit,
       // Una acción sin dados de daño conocidos se queda en el impacto
@@ -292,7 +297,7 @@ export default function MonsterAttackPanel({
   }
 
   async function damage(row) {
-    if (busy || !awaitingDamage(feedback)) return;
+    if (busy || !awaitingDamage(feedback) || row.id !== feedback.weaponId) return;
     setBusy(true);
     setError('');
     let roll;
@@ -335,6 +340,7 @@ export default function MonsterAttackPanel({
       roll,
       (tirada) =>
         dealDamageMarker({
+          attackId: feedback.attackId,
           tokenId: attacker.serverId,
           target: targetRef,
           actionName: row.actionName,
@@ -368,6 +374,14 @@ export default function MonsterAttackPanel({
     });
   }
 
+  if (feedback?.type === 'attack' && !expanded && !busy && !rolling && !error) {
+    const row = rows.find((item) => item.id === feedback.weaponId);
+    if (row) return (
+      <AttackResult feedback={feedback} target={target} attackLeft={attackLeft}
+        onDetails={() => setExpanded(true)} onDamage={() => damage(row)} onClose={onClose} />
+    );
+  }
+
   return (
     <div
       className={`hud-context hud-panel absolute left-1/2 z-20 w-[24rem] max-w-[calc(100%-1.5rem)] -translate-x-1/2 rounded-sm border border-blood/40 bg-night-900/95 p-3 text-bone shadow-2xl backdrop-blur transition-all duration-300 motion-reduce:transition-none ${
@@ -378,6 +392,11 @@ export default function MonsterAttackPanel({
       <div className="mb-2 flex items-center justify-between gap-2">
         <p className="min-w-0 truncate font-display text-sm tracking-wide text-gold">
           {attacker.name} <span className="text-blood">⚔</span> {target.name}
+          <span className="block whitespace-normal font-sans text-xs text-bone/80">
+            {distance * 5} pies · {combatActive ? (spent ? 'Acción usada' : attackerCombatant?.actionUsed ? 'Ataque restante' : 'Acción') : 'Libre'}
+            {trace?.block && <span className="block text-orange-300">{trace.block.label}</span>}
+            {!trace?.block && trace?.cover.length > 0 && <span className="block text-amber-300">Posible cobertura por {trace.cover.join(', ')} · decide el DM</span>}
+          </span>
           {Number.isInteger(target.hp) && Number.isInteger(target.hpMax) && (
             <span className="ml-2 font-mono text-xs text-bone/60">
               {Math.max(0, target.hp)}/{target.hpMax} PG
@@ -390,6 +409,7 @@ export default function MonsterAttackPanel({
       </div>
 
       {loadError && <p className="mb-2 text-xs text-gold/70">{loadError}</p>}
+      {spent && !feedback && !busy && <p className="mb-2 text-sm text-orange-200">Ya has usado la acción de este turno.</p>}
       {error && <p className="mb-2 text-xs text-blood">{error}</p>}
 
       {multiattackPlans.length > 0 && (

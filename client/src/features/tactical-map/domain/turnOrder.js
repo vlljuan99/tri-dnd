@@ -7,6 +7,15 @@
 // divergir del servidor sin que nadie se entere: si un día cambia el criterio
 // de avance allí, este test es el que lo canta.
 
+import { lifeState } from './defeat.js';
+
+function hasTurn(actor) {
+  const life = lifeState(actor);
+  if (actor.kind === 'enemigo') return life !== 'defeated';
+  if (actor.kind === 'pj') return !life || life === 'up' || life === 'dying';
+  return true;
+}
+
 /**
  * @param combatants lista ya ordenada por iniciativa (como la sirve el socket)
  * @param turnId id del combatiente activo, o null si no hay ninguno
@@ -17,13 +26,11 @@ export function nextTurnPreview(combatants, turnId) {
   if (!combatants?.length) return { next: null, closesRound: false };
 
   const index = combatants.findIndex((c) => c.id === turnId);
-  // Sin turno activo (tracker recién abierto, o el activo se ha ido del
-  // tablero) el servidor arranca por el primero y NO cuenta como dar la
-  // vuelta: la ronda no sube.
-  const nextIndex = index === -1 ? 0 : (index + 1) % combatants.length;
-
-  return {
-    next: combatants[nextIndex],
-    closesRound: index !== -1 && nextIndex === 0,
-  };
+  // Buscar desde la posición original incluso si acaba de caer el activo.
+  // Los agonizantes conservan turno para hacer su salvación.
+  for (let step = 1; step <= combatants.length; step++) {
+    const next = combatants[(index + step) % combatants.length];
+    if (hasTurn(next)) return { next, closesRound: index + step >= combatants.length };
+  }
+  return { next: null, closesRound: false };
 }

@@ -1,4 +1,4 @@
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { motion, useReducedMotion } from 'framer-motion';
 import { desgloseCorto, textoContra, textoDelMargen, veredictoDe } from '../lib/reveal.js';
 
 // El rótulo que acompaña a los dados (Fase 4b): quién tira y qué, y en cuanto
@@ -7,9 +7,9 @@ import { desgloseCorto, textoContra, textoDelMargen, veredictoDe } from '../lib/
 
 const TONOS = {
   exito: 'text-gold',
-  fallo: 'text-bone/60',
+  fallo: 'text-orange-100',
   critico: 'text-gold drop-shadow-[0_0_14px_rgba(232,195,104,0.75)]',
-  pifia: 'text-blood',
+  pifia: 'text-red-300',
 };
 
 function nombreDeQuienTira(entrada) {
@@ -25,6 +25,7 @@ export default function RevealCaption({ entrada, paso, pasos, escenario = 'centr
   const veredicto = visibles.has('veredicto') ? veredictoDe(outcome) : null;
   const margen = veredicto ? textoDelMargen(roll) : null;
   const esDanio = roll?.kind === 'damage';
+  const sinDanio = outcome?.tipo === 'ataque' && ['falla', 'pifia'].includes(outcome.resultado);
   const quien = nombreDeQuienTira(entrada);
   const aparecer = reducir
     ? { initial: false, animate: { opacity: 1 } }
@@ -34,8 +35,7 @@ export default function RevealCaption({ entrada, paso, pasos, escenario = 'centr
     <div
       className={`pointer-events-none fixed inset-x-0 z-[61] flex justify-center px-4 ${
         escenario === 'mesa'
-          ? // Pegado a los dados: la mitad alta del lienzo de la bandeja está vacía
-            'bottom-[calc(12rem+min(28vh,15rem)*0.6)] sm:bottom-[calc(9rem+min(28vh,15rem)*0.6)] md:bottom-[calc(5.5rem+min(34vh,17rem)*0.62)]'
+          ? 'hud-roll-caption top-[12vh] md:top-auto md:bottom-[calc(var(--hud-top,6rem)+min(34vh,17rem)*0.62)]'
           : 'top-[12vh]'
       }`}
       role="status"
@@ -78,24 +78,23 @@ export default function RevealCaption({ entrada, paso, pasos, escenario = 'centr
           </div>
         )}
 
-        <AnimatePresence>
-          {veredicto && (
-            <motion.p
-              key="veredicto"
-              initial={reducir ? false : { opacity: 0, scale: 1.8, rotate: -6 }}
-              animate={{ opacity: 1, scale: 1, rotate: 0 }}
-              transition={{ type: 'spring', stiffness: 420, damping: 16 }}
-              className={`mt-1 font-display text-2xl uppercase tracking-[0.18em] ${TONOS[veredicto.tono] ?? ''}`}
-            >
-              {veredicto.texto}
-              {margen && (
-                <span className="ml-2 align-middle font-sans text-xs normal-case tracking-normal text-bone/60">
-                  {margen}
-                </span>
-              )}
-            </motion.p>
-          )}
-        </AnimatePresence>
+        {veredicto && (
+          <motion.p
+            key="veredicto"
+            initial={reducir ? false : { opacity: 0, scale: 1.8, rotate: -6 }}
+            animate={{ opacity: 1, scale: 1, rotate: 0 }}
+            transition={{ type: 'spring', stiffness: 420, damping: 16 }}
+            className={`mt-1 font-display text-2xl uppercase tracking-[0.18em] ${TONOS[veredicto.tono] ?? ''}`}
+          >
+            {veredicto.texto}
+            {margen && (
+              <span className="ml-2 align-middle font-sans text-xs normal-case tracking-normal text-bone/60">
+                {margen}
+              </span>
+            )}
+            {sinDanio && <span className="text-sm tracking-wide text-orange-200"> · Sin daño</span>}
+          </motion.p>
+        )}
       </div>
     </div>
   );

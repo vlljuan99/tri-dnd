@@ -22,6 +22,21 @@ test('el DM juega un turno desde la barra móvil y recibe el bloqueo de la segun
     const hud = page.locator('.tactical-hud');
     await expect(hud).toHaveAttribute('data-vital', 'herido');
     await expect(hud).toContainText('Centinela');
+    const toggleCamera = page.getByRole('button', { name: 'Mostrar controles de cámara' });
+    await toggleCamera.click();
+    const cinema = page.getByRole('button', { name: /Cámara cinematográfica/ });
+    await expect(cinema).toBeDisabled();
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await expect(cinema).toHaveAccessibleName(/Suave/);
+    await cinema.click();
+    await expect(cinema).toHaveAccessibleName(/Épica/);
+    await cinema.click();
+    await expect(cinema).toHaveAccessibleName(/· No$/);
+    await page.reload();
+    await toggleCamera.click();
+    await expect(cinema).toHaveAccessibleName(/· No$/);
+    await page.getByRole('button', { name: 'Ocultar controles de cámara' }).click();
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     const healed = await socket.timeout(5000).emitWithAck('combat:update', {
       campaignId, combatantId, hpCurrent: 9, hpTemp: 3,
     });
@@ -33,11 +48,21 @@ test('el DM juega un turno desde la barra móvil y recibe el bloqueo de la segun
     await expect(dodge).toBeEnabled();
     await page.keyboard.press('5');
     await expect(dodge).toBeDisabled();
+    const portrait = hud.getByRole('button', { name: 'Estados y últimos efectos' });
+    await portrait.click();
+    const history = hud.locator('.hud-effects');
+    await expect(history).toBeInViewport();
+    await expect(history.locator('ol')).toContainText('Corriendo');
+    await page.keyboard.press('Escape');
+    await expect(history).toBeHidden();
     await page.keyboard.press('6');
     await expect(hud.getByRole('alert')).toContainText('Ya has usado tu acción');
     await hud.getByRole('button', { name: 'Terminar turno' }).click();
     await expect(hud).toContainText('Ronda 2');
     await expect(dodge).toBeEnabled();
+    await portrait.click();
+    await expect(history.locator('ul')).toHaveCount(0);
+    await expect(history.locator('ol')).toContainText('Ronda 1');
   } finally {
     socket.disconnect();
   }

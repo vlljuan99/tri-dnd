@@ -135,13 +135,16 @@ test('con «tirar automáticamente» no hay espera, y la CD oculta no sale del D
     const pendingForAria = collect(aria.socket, 'tirada:pendiente');
     const pendingForBruno = collect(bruno.socket, 'tirada:pendiente');
     const brunoMessages = collect(bruno.socket, 'chat:new');
+    // El aviso de Bruno y el resultado automático de Aria son eventos
+    // distintos. Recibir uno aún no garantiza haber recibido el otro.
+    const brunoNotified = waitForEvent(bruno.socket, 'tirada:pendiente');
     const ariaRolled = waitForEvent(
       bruno.socket,
       'chat:new',
       (message) => message.type === 'roll' && message.body?.actorName === 'Aria'
     );
     await emitAck(dm, 'tirada:pedir', { campaignId, tipo: 'salvacion', caracteristica: 'con', cd: 15 });
-    const roll = await ariaRolled;
+    const [roll] = await Promise.all([ariaRolled, brunoNotified]);
     assert.equal(pendingForAria.length, 0, 'Aria no recibe aviso: se tira al instante');
     assert.equal(roll.body.outcome, undefined, 'sin CD revelada la tirada viaja sin veredicto');
     assert.equal(pendingForBruno.length, 1);
@@ -363,6 +366,8 @@ test('un conjuro de área espera las salvaciones de los PJ y se resuelve una sol
     const pendings = collect(socket, 'tirada:pendiente');
     const messages = collect(socket, 'chat:new');
     const firstPending = waitForEvent(socket, 'tirada:pendiente', () => true, 5000);
+    const effects = collect(socket, 'combate:efecto');
+    const visuals = collect(socket, 'combat:visual');
 
     const cast = emitAck(socket, 'combate:lanzar-conjuro', {
       campaignId,
@@ -380,7 +385,18 @@ test('un conjuro de área espera las salvaciones de los PJ y se resuelve una sol
     await emitAck(socket, 'tirada:resolver', { campaignId, id: bruno.id });
 
     const result = await cast;
+    assert.equal(effects.length, 1, 'una única animación para todo el grupo');
+    assert.equal(effects[0].areaType, 'sphere');
+    assert.equal(effects[0].impact, null, 'una salvación no es un ataque individual');
     assert.equal(result.outcomes.length, 3, 'el conjuro se resuelve con las tres salvaciones');
+    const impacts = visuals.filter((v) => ['damage', 'defense'].includes(v.type));
+    assert.equal(impacts.length, 3);
+    for (const [index, name] of ['Bruno', 'Cira'].entries()) {
+      const impact = impacts.find((v) => v.characterId === pjIds[index]);
+      const outcome = result.outcomes.find((o) => o.name === name);
+      assert.equal(impact.save, outcome.saved ? 'half' : null);
+      assert.equal(impact.value, outcome.damage.damage);
+    }
     const rolls = messages.filter((message) => message.type === 'roll');
     const saves = rolls.filter((message) => /Salvación de DEX contra Bola de prueba/.test(message.body.label));
     const names = saves.map((message) => message.body.actorName);

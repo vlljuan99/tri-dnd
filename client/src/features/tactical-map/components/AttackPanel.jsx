@@ -1,5 +1,6 @@
+import AttackResult from './AttackResult.jsx';
 import { useEffect, useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import {
   abilityModifier,
   proficiencyBonus,
@@ -66,18 +67,20 @@ export function D20Chips({ roll }) {
 // Veredicto del paso 1, una sola vez: «Falla · por los pelos», «¡Impacta! ·
 // por 6». Antes salía dos veces (la línea del margen y el rótulo grande).
 export function AttackVerdict({ hit, crit, roll }) {
+  const reduced = useReducedMotion();
   const margin = textoDelMargen(roll);
   return (
     <motion.p
-      initial={{ scale: 0.6, opacity: 0 }}
+      initial={reduced ? false : { scale: 0.6, opacity: 0 }}
       animate={{ scale: 1, opacity: 1 }}
       transition={{ type: 'spring', stiffness: 400, damping: 15, delay: 0.1 }}
       className="mt-1.5 flex flex-wrap items-baseline gap-x-2"
     >
-      <span className={`font-display text-lg uppercase tracking-widest ${hit ? 'text-gold' : 'text-bone/40'}`}>
-        {hit ? `¡Impacta${crit ? ' — crítico!' : '!'}` : 'Falla'}
+      <span role="status" className={`font-display text-lg uppercase tracking-widest ${hit ? 'text-gold' : 'text-orange-200'}`}>
+        {hit ? `¡Impacta${crit ? ' — crítico!' : '!'}` : 'Fallo'}
       </span>
-      {margin && <span className="text-[0.7rem] text-bone/55">{margin}</span>}
+      {margin && <span className="text-xs text-bone/75">{margin}</span>}
+      {!hit && <span className="font-display text-sm text-orange-200">· Sin daño</span>}
     </motion.p>
   );
 }
@@ -99,7 +102,7 @@ export default function AttackPanel({
   weaponId = null,
   distance = Infinity,
   highGround = false,
-  lineOfSight = true,
+  lineOfSight = true, trace,
   // Ayudar (Fase 4c): nombre de quien ayuda si está a 5 pies del objetivo
   helpedBy = null,
   onClose,
@@ -117,6 +120,7 @@ export default function AttackPanel({
   // { type: 'attack', weaponId, hit, crit, ac, roll } |
   // { type: 'damage', weaponId, damage, remainingHp, maxHp, defeated }
   const [feedback, setFeedback] = useState(null);
+  const [expanded, setExpanded] = useState(false);
   // Mientras rueda una tirada propia el panel se aparta: los dados y su rótulo
   // cuentan lo que pasa, y el objetivo del tablero no queda tapado.
   const [rolling, setRolling] = useState(false);
@@ -137,7 +141,8 @@ export default function AttackPanel({
   // de la tirada: el golpe desarmado no pinta nada si has elegido el dardo.
   const attackLeft = hasAttackLeft({ combatActive, combatant: attackerCombatant });
   const rows = visibleAttackRows(allRows, { armedId: armed?.id ?? null, feedback, attackLeft });
-  const showAttackControls = canStartAttack({ feedback, attackLeft });
+  const spent = combatActive && attackerCombatant?.actionUsed && !attackLeft;
+  const showAttackControls = !spent && canStartAttack({ feedback, attackLeft });
 
   function effectsFor(row, manualAdvantage = 'none', thrown = false) {
     const geometry = row.unarmed
@@ -216,9 +221,11 @@ export default function AttackPanel({
       setError(resp.error);
       return;
     }
+    setExpanded(false);
     setFeedback({
       type: 'attack',
       weaponId: row.id,
+      attackId: resp.attackId,
       hit: resp.hit,
       crit: resp.crit,
       ac: resp.ac,
@@ -228,7 +235,7 @@ export default function AttackPanel({
   }
 
   async function damage(row) {
-    if (!char || busy || !awaitingDamage(feedback)) return;
+    if (!char || busy || !awaitingDamage(feedback) || row.id !== feedback.weaponId) return;
     setBusy(true);
     setError('');
     const label = (typeName) =>
@@ -262,6 +269,7 @@ export default function AttackPanel({
       roll,
       (tirada) =>
         dealDamage({
+          attackId: feedback.attackId,
           characterId: char.id,
           target: targetRef,
           weaponId: row.id,
@@ -296,6 +304,14 @@ export default function AttackPanel({
     });
   }
 
+  if (feedback?.type === 'attack' && !expanded && !busy && !rolling && !error) {
+    const row = rows.find((item) => item.id === feedback.weaponId);
+    if (row) return (
+      <AttackResult feedback={feedback} target={target} attackLeft={attackLeft}
+        onDetails={() => setExpanded(true)} onDamage={() => damage(row)} onClose={onClose} />
+    );
+  }
+
   return (
     <div
       className={`hud-context hud-panel absolute left-1/2 z-20 w-[24rem] max-w-[calc(100%-1.5rem)] -translate-x-1/2 rounded-sm border border-blood/40 bg-night-900/95 p-3 text-bone shadow-2xl backdrop-blur transition-all duration-300 motion-reduce:transition-none ${
@@ -306,6 +322,11 @@ export default function AttackPanel({
       <div className="mb-2 flex items-center justify-between gap-2">
         <p className="min-w-0 truncate font-display text-sm tracking-wide text-gold">
           {attacker.name} <span className="text-blood">⚔</span> {target.name}
+          <span className="block whitespace-normal font-sans text-xs text-bone/80">
+            {distance * 5} pies · {combatActive ? (spent ? 'Acción usada' : attackerCombatant?.actionUsed ? 'Ataque restante' : 'Acción') : 'Libre'}
+            {trace?.block && <span className="block text-orange-300">{trace.block.label}</span>}
+            {!trace?.block && trace?.cover.length > 0 && <span className="block text-amber-300">Posible cobertura por {trace.cover.join(', ')} · decide el DM</span>}
+          </span>
           {Number.isInteger(target.hp) && Number.isInteger(target.hpMax) && (
             <span className="ml-2 font-mono text-xs text-bone/60">
               {Math.max(0, target.hp)}/{target.hpMax} PG
@@ -318,6 +339,7 @@ export default function AttackPanel({
       </div>
 
       {!char && !loadError && <p className="text-sm text-bone/50">Cargando armas…</p>}
+      {spent && !feedback && !busy && <p className="mb-2 text-sm text-orange-200">Ya has usado la acción de este turno.</p>}
       {(error || loadError) && <p className="mb-2 text-xs text-blood">{error || loadError}</p>}
 
       <div className="space-y-2">
@@ -459,7 +481,7 @@ export default function AttackPanel({
                       <span className="text-bone/50">contra CA {fb.ac}</span>
                     </div>
                     <AttackVerdict hit={fb.hit} crit={fb.crit} roll={fb.roll} />
-                    {fb.hit && (
+                    {awaitingDamage(fb) && (
                       <button
                         onClick={() => damage(row)}
                         disabled={busy}

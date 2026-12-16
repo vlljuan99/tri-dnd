@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { SFX_GROUPS, eventsOfGroup } from '../lib/sfx/catalog.js';
 import { fetchSounds, resetSound, uploadSound } from '../lib/sfx/api.js';
-import { getSettings, preview, setOverrides, setSettings } from '../lib/sfx/index.js';
+import { adjustChannel, mixerLevels, getSettings, preview, setOverrides, setSettings } from '../lib/sfx/index.js';
 import { useReveal } from '../store/reveal.js';
 import { ETIQUETAS_RITMO, RITMOS } from '../features/dice-tray/lib/reveal.js';
 import { agitarActivado, guardarAgitar, pedirPermisoMovimiento } from '../features/dice-tray/lib/shake.js';
@@ -211,6 +211,13 @@ export default function SoundSettingsPage() {
             />
             Silenciar
           </label>
+          {Object.entries({ music: 'Música', ambience: 'Ambiente', effects: 'Efectos y dados' }).map(([id, name]) => (
+            <label key={id} className="flex items-center gap-3 text-sm text-ink">
+              <span className="w-32">{name}</span>
+              <input aria-label={name} type="range" min="0" max="100" defaultValue={Math.round(mixerLevels()[id] * 100)}
+                className="min-w-0 flex-1 accent-ember" onChange={(e) => adjustChannel(id, Number(e.target.value) / 100)} />
+            </label>
+          ))}
         </div>
       </section>
 

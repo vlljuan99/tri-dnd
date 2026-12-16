@@ -173,12 +173,42 @@ export function setSettings(next) {
  * silencio de "aún no ha habido gesto": lo usa la página de configuración, donde
  * el usuario acaba de pulsar el botón de escuchar.
  */
+const channels = { music: 0.32, ambience: 0.4, effects: 1 };
+try {
+  const saved = JSON.parse(storage()?.getItem('tridnd.mezcla') ?? '{}');
+  for (const key of Object.keys(channels)) {
+    if (Number.isFinite(saved[key])) channels[key] = Math.max(0, Math.min(1, saved[key]));
+  }
+} catch { /* Mezcla inicial. */ }
+
+export function mixerLevels() { return { ...channels }; }
+export function adjustChannel(channel, value) {
+  if (!Object.hasOwn(channels, channel) || !Number.isFinite(value)) return;
+  channels[channel] = Math.max(0, Math.min(1, value));
+  try { storage()?.setItem('tridnd.mezcla', JSON.stringify(channels)); } catch { /* Solo esta sesión. */ }
+}
+
+// Capas breves en el bus existente. Los sonidos personalizados del catálogo
+// conservan su propio volumen y su limitador de repeticiones.
+export function layer(recipe, gain, channel = 'effects', delay = 0) {
+  try {
+    const mix = currentSettings();
+    if (!unlocked || mix.muted || document.hidden || !channels[channel] || !mix.volume) return;
+    const context = ensureContext();
+    if (context?.state !== 'running') return;
+    const voice = context.createGain();
+    voice.gain.value = Math.min(0.35, gain) * channels[channel] * mix.volume ** 2;
+    voice.connect(masterGain);
+    playRecipe(context, voice, recipe, { when: context.currentTime + delay });
+  } catch { /* La partida sigue si falta Web Audio. */ }
+}
+
 export function play(key, { rate, gain, force = false } = {}) {
   try {
     if (!isSfxKey(key)) return false;
     if (!unlocked && !force) return false;
 
-    const volumen = gain ?? effectiveGain(key, currentSettings());
+    const volumen = gain ?? (effectiveGain(key, currentSettings()) * channels.effects);
     if (volumen <= 0) return false;
 
     const now = Date.now();

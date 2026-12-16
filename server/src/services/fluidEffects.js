@@ -4,6 +4,7 @@ import { abilityModifier, concentrationDC, proficiencyBonus } from './concentrat
 import {
   absorbTemporaryHitPoints,
   damageAdjustmentText,
+  damageVisual,
   resolveDamageComponents,
 } from './damageResolution.js';
 import {
@@ -15,6 +16,7 @@ import { notifyCampaignMap, notifyCombat, notifyCombatVisual, postRollMessage, p
 import { getActiveMapId, touchMap } from './mapLibrary.js';
 import { pendingRolls } from './pendingRolls.js';
 import { rollWithOutcome, saveOutcome } from './rollOutcome.js';
+import { recordDrop } from './combatLedger.js';
 import { dropLootMarker, rollLoot } from './loot.js';
 import { buildServerD20Roll, buildServerDamageRoll } from './serverDice.js';
 import { armorPenaltyAppliesTo } from '../rules/proficiency.js';
@@ -191,7 +193,7 @@ function concentrationSuffix(campaignId, combatant, damage, downed) {
   return ` Debe salvar concentración (Constitución CD ${concentrationDC(damage)}).`;
 }
 
-export function applyEnvironmentalDamage(campaignId, target, components) {
+export function applyEnvironmentalDamage(campaignId, target, components, save = null) {
   const resolved = resolveDamageComponents(components, damageProfile(target), { source: 'environment' });
   const damage = resolved.appliedTotal;
   const adjustments = damageAdjustmentText(resolved.components);
@@ -218,12 +220,13 @@ export function applyEnvironmentalDamage(campaignId, target, components) {
       else recordDamageAtZero(target.combatant.id, { massive });
     }
     suffix += concentrationSuffix(campaignId, target.combatant, damage, nextHp <= 0);
-    return { damage, changed: damage > 0, downed: nextHp <= 0, suffix };
+    const visual = damageVisual(target, resolved, { absorbed: absorbed.absorbed, save });
+    return { damage, changed: damage > 0, downed: nextHp <= 0, suffix, visual };
   }
 
   const combatant = target.combatant;
   if (!combatant || !Number.isInteger(combatant.hp_current)) {
-    return { damage, changed: false, downed: false, suffix };
+    return { damage, changed: false, downed: false, suffix, visual: damageVisual(target, resolved, { save }) };
   }
   const absorbed = absorbTemporaryHitPoints(damage, combatant.hp_temp);
   const nextHp = Math.max(0, combatant.hp_current - absorbed.hitPointDamage);
@@ -240,7 +243,10 @@ export function applyEnvironmentalDamage(campaignId, target, components) {
     );
     if (firstDefeat) {
       db.prepare("UPDATE map_tokens SET loot = '[]' WHERE id = ?").run(target.token.id);
-      dropLootMarker(target.token, rolledLoot);
+      const drop = dropLootMarker(target.token, rolledLoot);
+      if (drop && db.prepare('SELECT combat_active FROM game_tables WHERE campaign_id = ?').get(campaignId)?.combat_active) {
+        recordDrop(campaignId, drop);
+      }
     }
   })();
   combatant.hp_current = nextHp;
@@ -251,7 +257,8 @@ export function applyEnvironmentalDamage(campaignId, target, components) {
   if (damage > 0 && nextHp <= 0 && endCombatIfNoEnemiesLeft(campaignId)) {
     suffix += ' Ya no quedan enemigos conscientes: vuelve el movimiento libre.';
   }
-  return { damage, changed: damage > 0, downed: nextHp <= 0, suffix };
+  const visual = damageVisual(target, resolved, { absorbed: absorbed.absorbed, save });
+  return { damage, changed: damage > 0, downed: nextHp <= 0, suffix, visual };
 }
 
 function fluidTypesAtPositions(mapId, positions) {
@@ -370,16 +377,9 @@ function applyTypes(campaignId, target, effects, types, trigger, saves) {
       const components = saved
         ? rolled.components.map((component) => ({ ...component, amount: Math.floor(component.amount / 2) }))
         : rolled.components;
-      damageResult = applyEnvironmentalDamage(campaignId, target, components);
-      if (damageResult.damage > 0) {
-        notifyCombatVisual(campaignId, {
-          type: 'damage',
-          ...(target.kind === 'personaje'
-            ? { characterId: target.character.id }
-            : { mapTokenId: target.token.id }),
-          value: damageResult.damage,
-          strong: damageResult.damage >= 10,
-        });
+      damageResult = applyEnvironmentalDamage(campaignId, target, components, saved ? 'half' : null);
+      if (damageResult.visual) {
+        notifyCombatVisual(campaignId, { ...damageResult.visual, strong: damageResult.damage >= 10 });
       }
       changed ||= damageResult.changed;
       damageText = `${rolled.roll.total} de daño tirado; recibe ${damageResult.damage}${saved ? ' tras reducirlo a la mitad' : ''}${damageResult.suffix}.`;

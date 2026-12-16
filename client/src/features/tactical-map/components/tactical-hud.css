@@ -54,6 +54,25 @@
 }
 .tactical-portrait-frame > img { position:absolute; width:100%; height:100%; object-fit:cover; border-radius:50%; }
 .tactical-portrait-frame > svg { width:68%; height:68%; }
+.hud-effect-mark {
+  position:absolute; right:-5px; bottom:0; display:grid; place-items:center;
+  width:21px; height:21px; background:#161419; border:1px solid currentColor; border-radius:50%;
+}
+.hud-effect-mark svg { width:15px; height:15px; }
+.hud-effects {
+  position:fixed; inset:auto auto var(--hud-top, 120px) max(160px, calc(50% - 595px));
+  margin:0; width:min(340px, calc(100vw - 32px)); max-height:calc(100dvh - var(--hud-top, 120px) - 60px);
+  overflow:auto; padding:6px 15px 12px; font-size:14px; border:1px solid #ac8751; border-radius:4px;
+}
+@media (max-width:1399px) {
+  .hud-effects { left:50%; transform:translateX(-50%); }
+}
+:is(.hud-effects [data-tone],.hud-effect-mark)[data-tone=harm] { color:#ff998b; }
+:is(.hud-effects [data-tone],.hud-effect-mark)[data-tone=heal] { color:#9ae9af; }
+:is(.hud-effects [data-tone],.hud-effect-mark)[data-tone=ward] { color:#91e6ff; }
+:is(.hud-effects [data-tone],.hud-effect-mark)[data-tone=arcane] { color:#d3b1ff; }
+:is(.hud-effects [data-tone],.hud-effect-mark)[data-tone=poison] { color:#c4eb6b; }
+:is(.hud-effects [data-tone],.hud-effect-mark)[data-tone=gold] { color:#ffcf77; }
 .tactical-hud[data-turn="propio"] .tactical-portrait-frame::after {
   content: ""; position:absolute; bottom:-6px; width:10px; height:10px;
   transform:rotate(45deg); background:#ffd795; border:2px solid #77421c; box-shadow:0 0 6px #faae4e;
@@ -233,8 +252,11 @@
 .hud-panel .text-blood { color:#ffa697; }
 .hud-panel :is(button,select) { min-height:32px; }
 .hud-panel button:disabled { cursor:not-allowed; }
+.hud-walk { width:min(340px, max(218px, calc(100% - 130px))); }
+.hud-walk button { min-height:38px; }
 .hud-panel .text-bone\/40 { color:#c6bbac; }
 .hud-spell-aim { top:5.25rem; bottom:auto; max-height:calc(100% - var(--hud-top, 120px) - 5.25rem); }
+#root:has([aria-modal=true]) .tactical-dice-fab { visibility:hidden; }
 .hud-chat-shortcut { display:none; }
 .hud-order { max-width:calc(100% - 34rem); }
 .hud-pocket { display:grid; grid-template-columns:repeat(auto-fill,minmax(82px,1fr)); gap:5px; }
@@ -286,6 +308,10 @@
   .hud-dock:not(:has(.is-open)) .tactical-controls-panel { padding:3px; }
   .hud-dock:not(:has(.is-open)) .tactical-controls-panel:not([aria-label="Cámara"]) { display:none; }
   .hud-dock:has(.is-open) { pointer-events:auto; z-index:21; }
+}
+@media (max-width:767px) {
+  #root:has(.hud-roll-caption) :is(.hud-order,.hud-location) { visibility:hidden; }
+  .hud-roll-caption > div { background:#151418f5; border-color:#be975a; }
 }
 @media (max-width:520px) {
   #root:has(.hud-panel:not(.hud-spell-aim)) :is(.tactical-dice-fab,.hud-dock) { visibility:hidden; }

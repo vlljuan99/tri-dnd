@@ -24,6 +24,8 @@ import { toastError } from '../../../store/toast.js';
 import { rollPool } from '../../../lib/dice.js';
 import { api } from '../../../api.js';
 import TacticalMapCanvas from './TacticalMapCanvas.jsx';
+import { shielded } from '../domain/combatFeedback.js';
+import { useMoveThreats } from '../hooks/useMoveThreats.js';
 import AttackPanel from './AttackPanel.jsx';
 import MonsterAttackPanel from './MonsterAttackPanel.jsx';
 import FallPanel from './FallPanel.jsx';
@@ -41,6 +43,8 @@ import SpellPanel from './SpellPanel.jsx';
 import TableControls from './TableControls.jsx';
 import { tirarYEnviar, trasElDado, useReveal } from '../../../store/reveal.js';
 import RequestRollDialog from './RequestRollDialog.jsx';
+import { shotTrace } from '../domain/vision.js';
+import { useTableAudio } from '../hooks/useTableAudio.js';
 import DeathSaveOverlay from './DeathSaveOverlay.jsx';
 import TrapAlert from './TrapAlert.jsx';
 import Subtitles from './Subtitles.jsx';
@@ -155,12 +159,21 @@ export default function TacticalMap({
 }) {
   const [selectedTokenId, setSelectedTokenId] = useState(null);
   const [showGrid, setShowGrid] = useState(true);
+  const cameraKey = 'tridnd.camara.' + user?.id;
+  const [cinema, setCinema] = useState(() => {
+    try {
+      const mode = localStorage.getItem(cameraKey);
+      if (mode === '0' || mode === '1') return Number(mode);
+    } catch { /* Sin almacenamiento se usa la preferencia de esta sesión. */ }
+    return 0.55;
+  });
   const [cameraCommand, setCameraCommand] = useState(null);
   const [measureMode, setMeasureMode] = useState(false);
   const [measurePoints, setMeasurePoints] = useState([]);
   // Vista previa de movimiento (estilo Baldur's Gate): destino, camino y
   // coste calculados al pulsar una casilla; el token no se mueve hasta confirmar
-  const [movePreview, setMovePreview] = useState(null); // { cell, cost, path, remaining } | null
+  const [movePreview, setMovePreview] = useState(null); // { cell, cost, path } | null
+  const padStep = useRef(null);
   const [combatTarget, setCombatTarget] = useState(null); // token objetivo del ataque
   const [aimingWeaponId, setAimingWeaponId] = useState(null); // arma empuñada desde el hotbar
   // Fase 4c: el DM pide una tirada; el jugador elige a quién ayuda
@@ -217,6 +230,7 @@ export default function TacticalMap({
 
   // --- Economía de turno (Fase 8.5) ---------------------------------
   const combat = useRoom((s) => s.combat);
+  const presentedBossIds = useRoom((s) => s.presentedBossIds);
   const combatVisuals = useRoom((s) => s.combatVisuals);
   const spellAims = useRoom((s) => s.spellAims);
   const spellFx = useRoom((s) => s.spellFx);
@@ -344,13 +358,15 @@ export default function TacticalMap({
     });
   }, [activeToken?.id, combat.active, combat.round, combat.turnId]);
 
-  const latestCombatVisual = combatVisuals.at(-1);
+  // En un área pueden recibir el golpe varias fichas en el mismo fotograma.
+  const ownVisual = combatVisuals.findLast((event) => event.characterId === ownCharacterId && event.type !== 'status');
   // Cuando el golpe va contra TU personaje (Fase 3, añadido): quién te ataca,
   // tu retrato se sacude al recibir daño y el móvil vibra.
   useEffect(() => {
-    const visual = latestCombatVisual;
+    const visual = ownVisual;
     if (!visual || !ownCharacterId || visual.characterId !== ownCharacterId) return undefined;
     if (visual.type === 'damage') {
+      if (shielded(visual)) return;
       setHurtKey((key) => key + 1);
       vibrar(visual.critical ? 'critico' : 'dano');
       return undefined;
@@ -362,7 +378,7 @@ export default function TacticalMap({
     if (!attacker?.visible) return undefined;
     setIncomingAttack({ id: visual.id, name: attacker.name, hit: visual.type === 'hit' });
     if (visual.type === 'hit') vibrar(visual.critical ? 'critico' : 'impacto');
-  }, [latestCombatVisual?.id]);
+  }, [ownVisual?.id]);
 
   // El daño suele llegar justo después del impacto. Ese segundo evento
   // no debe cancelar el temporizador y dejar el cartel fijo en pantalla.
@@ -372,24 +388,6 @@ export default function TacticalMap({
     return () => clearTimeout(timer);
   }, [incomingAttack]);
 
-  useEffect(() => {
-    if (!latestCombatVisual?.strong) return;
-    // Un crítico sobre un objetivo que VES empuja la cámara hacia él; si no lo
-    // ves, basta la sacudida (moverla delataría dónde está).
-    const criticalHit = latestCombatVisual.type === 'hit' && latestCombatVisual.critical;
-    const targetVisible = map.tokens.some(
-      (token) =>
-        token.visible &&
-        (latestCombatVisual.characterId
-          ? token.characterId === latestCombatVisual.characterId
-          : token.serverId === latestCombatVisual.mapTokenId)
-    );
-    setCameraCommand({
-      type: criticalHit && targetVisible ? 'punch' : 'shake',
-      strong: true,
-      nonce: latestCombatVisual.id,
-    });
-  }, [latestCombatVisual?.id]);
 
   // --- Barra de estado (HUD) ------------------------------------------
   // El jugador siempre ve su propio personaje (útil saber tu HP aunque no
@@ -437,6 +435,9 @@ export default function TacticalMap({
   });
   // Tu propio personaje fuera de juego (0 PG): además del hotbar, apaga las
   // acciones sueltas del tablero (buscar trampas, abrir puertas).
+  const summary = useRoom((s) => s.combatSummary);
+  useEffect(() => { if (summary) setDrawerOpen(false); }, [summary]);
+  useTableAudio({ map, combat, visuals: combatVisuals, spells: spellFx, hero: myCombatant, bosses: presentedBossIds, summary });
   const ownIsDown = isOutOfCombat(myCombatant);
 
   // --- Armas al alcance ---------------------------------------------
@@ -526,13 +527,31 @@ export default function TacticalMap({
     }));
   }, [map, movePreview]);
   const spellOrigin = hudToken ? worldToGrid(hudToken.position, map.gridSize) : null;
+  function prepareSpell(next) {
+    setSpellError('');
+    if (!next) return setSpellCast(null);
+    const area = spellArea(next.data);
+    const centered = spellRangeSquares(next.data) === 0 && area && !['cone', 'line', 'cube'].includes(area.type);
+    setSpellCast({
+      ...next,
+      area,
+      aim: centered && spellOrigin ? { x: spellOrigin.col, y: spellOrigin.row } : null,
+      target: null,
+      targetTokenId: null,
+    });
+    setSpellOpen(true);
+    setSheetOpen(false);
+    setMovePreview(null);
+    setCombatTarget(null);
+    if (hudToken) setSelectedTokenId(hudToken.id);
+  }
   const spellPreview = useMemo(() => {
     if (!spellCast?.data || !spellCast.aim || !spellOrigin) {
       return { validation: null, cells: [], affectedNames: [] };
     }
     const { validation, cells } = previewSpell(map, spellOrigin, spellCast);
     const keys = new Set(cells.map((cell) => `${cell.col},${cell.row}`));
-    const affectedNames = spellCast.area
+    const affected = spellCast.area
       ? map.tokens
           .filter((token) => {
             if (!token.visible) return false;
@@ -540,14 +559,18 @@ export default function TacticalMap({
             const cell = worldToGrid(token.position, map.gridSize);
             return keys.has(`${cell.col},${cell.row}`);
           })
-          .map((token) => token.name)
       : spellCast.target
-        ? [map.tokens.find((token) => token.id === spellCast.targetTokenId)?.name].filter(Boolean)
+        ? map.tokens.filter((token) => token.visible && token.id === spellCast.targetTokenId)
         : [];
+    const affectedNames = affected.map((token) => token.name);
+    const allies = affected.filter((token) => token.characterId || token.kind === 'aliado');
+    const trace = shotTrace(map, spellOrigin, { col: spellCast.aim.x, row: spellCast.aim.y });
     return {
       validation,
       cells,
-      affectedNames,
+      affectedNames, trace,
+      allies: allies.map((token) => token.name),
+      risk: allies.map((token) => worldToGrid(token.position, map.gridSize)),
     };
   }, [hudToken, map, spellCast, spellOrigin?.col, spellOrigin?.row]);
 
@@ -566,7 +589,7 @@ export default function TacticalMap({
         id: 'propio',
         origin: { col: spellOrigin.col, row: spellOrigin.row },
         aim: { col: spellCast.aim.x, row: spellCast.aim.y },
-        cells: spellPreview.cells,
+        cells: spellPreview.cells, risk: spellPreview.risk, block: spellPreview.trace?.block,
         valid: spellAimValid,
         color: elementColor(spellElement(spellCast.data)),
       });
@@ -586,7 +609,7 @@ export default function TacticalMap({
       });
     }
     return entries;
-  }, [hudCharacterId, map, spellAims, spellAimValid, spellCast, spellOrigin?.col, spellOrigin?.row, spellPreview.cells]);
+  }, [hudCharacterId, map, spellAims, spellAimValid, spellCast, spellOrigin?.col, spellOrigin?.row, spellPreview]);
 
   // Destellos de conjuros ya resueltos (los emite el servidor al lanzar)
   const boardSpellFx = useMemo(
@@ -653,11 +676,13 @@ export default function TacticalMap({
   // apuntas —con enemigos amontonados el contorno de alcance no basta— y de
   // qué color, si ese disparo llega.
   const aimLine = useMemo(() => {
-    if (!aimOrigin || !aimingWeapon || !combatTarget) return null;
+    if (!selectedToken || !combatTarget) return null;
+    const from = worldToGrid(selectedToken.position, map.gridSize);
     const to = worldToGrid(combatTarget.position, map.gridSize);
-    const state = targetRangeState(attackDistance, aimingWeapon.geometry, { lineOfSight: attackLineOfSight }).state;
-    return { from: aimOrigin, to, state };
-  }, [aimOrigin?.col, aimOrigin?.row, aimingWeapon, attackDistance, attackLineOfSight, combatTarget, map.gridSize]);
+    const state = aimingWeapon ? targetRangeState(attackDistance, aimingWeapon.geometry, { lineOfSight: attackLineOfSight }).state
+      : attackLineOfSight ? 'alcance' : 'sin-vision';
+    return { from, to, state, ...shotTrace(map, from, to) };
+  }, [selectedToken, aimingWeapon, attackDistance, attackLineOfSight, combatTarget, map]);
 
   const canMakeSelectedFall = Boolean(
     isDm &&
@@ -720,14 +745,14 @@ export default function TacticalMap({
   // Movimiento que le queda al token seleccionado, si se puede saber desde
   // aquí (PJ con combatiente en el tracker y modo por turnos activo)
   const selectedRemaining =
-    combat.active && selectedToken?.characterId && selectedCombatant ? selectedGate.remaining : null;
+    combat.active && selectedCombatant && !(isDm && selectedToken?.characterId) ? selectedGate.remaining : null;
 
   // La vista previa muere con cualquier cambio de selección o del mapa (el
   // token pudo moverse por socket, el terreno cambiar, etc.)
   useEffect(() => {
     setMovePreview(null);
     setShowSelectedVision(false);
-  }, [selectedTokenId, map]);
+  }, [selectedTokenId, map, turnKey, combat.active]);
 
   async function handleSearchTraps() {
     if (!ownCharacterId || perceptionState.busy || ownIsDown) return;
@@ -752,8 +777,10 @@ export default function TacticalMap({
   // Escape: primero cancela la vista previa, después deselecciona
   useEffect(() => {
     function onKeyDown(e) {
-      if (e.key !== 'Escape') return;
+      if (useRoom.getState().combatSummary) return;
+      if (e.key !== 'Escape' || document.querySelector('.hud-effects[data-open]')) return;
       if (endTurnConfirm) return setEndTurnConfirm(null);
+      if (sheetOpen) return setSheetOpen(false);
       if (helpPickerOpen) return setHelpPickerOpen(false);
       if (inventoryOpen) return setInventoryOpen(false);
       if (notesOpen) return setNotesOpen(false);
@@ -775,7 +802,7 @@ export default function TacticalMap({
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [aimingWeaponId, spellOpen, endTurnConfirm, helpPickerOpen, inventoryOpen, notesOpen, combatTarget]);
+  }, [aimingWeaponId, spellOpen, endTurnConfirm, helpPickerOpen, inventoryOpen, notesOpen, combatTarget, sheetOpen]);
 
   // Clic en el suelo: con un token tuyo seleccionado, calcula camino y coste
   // hasta esa casilla y muestra la vista previa (el movimiento espera a la
@@ -821,9 +848,16 @@ export default function TacticalMap({
       return;
     }
     if (!selectedToken) return;
-    const cell = worldToGrid(point, map.gridSize);
+    previewMove(worldToGrid(point, map.gridSize));
+  }
+
+  function previewMove(cell, fromPad = false) {
     const walkableTarget = boardWalkable.has(cellKey(cell.col, cell.row));
     if (!walkableTarget) {
+      if (fromPad) {
+        setMovePreview(null);
+        return showHudNotice('Ahí no hay suelo que pisar.');
+      }
       // "Fuera": vacío, obstáculo o más allá del tablero → deseleccionar
       setMovePreview(null);
       setSelectedTokenId(null);
@@ -849,14 +883,27 @@ export default function TacticalMap({
     }
     const result = findBoardPath(boardWalkable, origin, cell, 150, boardWalls, boardElevation);
     if (!result) {
-      setMovePreview({ cell, cost: null, path: [], remaining: selectedRemaining });
+      setMovePreview({ cell, cost: null, path: [] });
       return;
     }
-    setMovePreview({ cell, cost: result.cost, path: result.path, remaining: selectedRemaining });
+    const preview = { cell, cost: result.cost, path: result.path };
+    padStep.current = fromPad ? preview : null;
+    setMovePreview(preview);
   }
 
+  const tooFar = selectedRemaining != null && movePreview?.cost > selectedRemaining;
+  const risk = useMoveThreats({ map, token: selectedToken, preview: movePreview, combat, isDm, tooFar });
+  // El pad conserva el paso directo si se pudo comprobar y no hay avisos.
+  useEffect(() => {
+    if (!movePreview || padStep.current !== movePreview || risk.pending) return;
+    // Tras un aviso, aunque cambie la amenaza, hay que confirmar a mano.
+    padStep.current = null;
+    if (!risk.unavailable && !risk.threats.length &&
+        !moveFluidWarnings.length && !tooFar && selectedGate.move.allowed) confirmMove();
+  }, [movePreview, risk, tooFar, moveFluidWarnings, selectedGate.move.allowed]);
+
   async function confirmMove() {
-    if (!movePreview || movePreview.cost === null) return;
+    if (!movePreview || movePreview.cost === null || tooFar || risk.pending || !selectedGate.move.allowed) return;
     const target = gridToWorld(movePreview.cell, map.gridSize);
     setMovePreview(null);
     await onMoveToken(selectedTokenId, target);
@@ -917,6 +964,17 @@ export default function TacticalMap({
       (Boolean(selectedToken?.characterId) || isMonsterAttacker) &&
       canControlSelected &&
       !selectedIsDown;
+    // El botín caído comparte casilla con la peana. El clic sobre
+    // cualquiera de los dos conduce al mismo saqueo validado en servidor.
+    if (!isDm && canAttackFrom && clicked?.kind === 'enemigo' && clicked.hp === 0) {
+      const chest = map.tokens.find((t) => t.visible && t.kind === 'objeto' && t.hasLoot &&
+        t.position.x === clicked.position.x && t.position.z === clicked.position.z);
+      if (chest) {
+        setInteractTarget({ type: 'token', target: chest });
+        setInventoryOpen(false);
+        return;
+      }
+    }
     const attackable =
       clicked &&
       clicked.id !== selectedToken?.id &&
@@ -1019,6 +1077,7 @@ export default function TacticalMap({
   // No se disparan mientras se escribe en el chat (matchShortcut lo comprueba).
   useEffect(() => {
     function onKeyDown(event) {
+      if (useRoom.getState().combatSummary) return;
       const action = matchShortcut(event, CAMERA_KEYS);
       if (!action) return;
       event.preventDefault();
@@ -1065,6 +1124,10 @@ export default function TacticalMap({
       showHudNotice(selectedGate.move.message);
       return;
     }
+    if (combat.active && (isDm ? selectedToken.kind === 'enemigo' : selectedToken.characterId)) {
+      previewMove({ col: selectedCell.col + dx, row: selectedCell.row + dz }, true);
+      return;
+    }
     onMoveToken(selectedToken.id, {
       x: selectedToken.position.x + dx * map.gridSize,
       y: 0,
@@ -1101,6 +1164,7 @@ export default function TacticalMap({
       <CanvasErrorBoundary>
         <TacticalMapCanvas
           map={map}
+          board={{ map, walkable: boardWalkable, walls: boardWalls, elevation: boardElevation, gridSize: map.gridSize }}
           campaignName={campaignName}
           user={user}
           role={role}
@@ -1108,6 +1172,7 @@ export default function TacticalMap({
           showGrid={showGrid}
           savingTokenId={savingTokenId}
           cameraCommand={cameraCommand}
+          cinema={cinema}
           onViewChange={({ tiltDeg }) => setFreeTilt(Math.round(tiltDeg))}
           onSelectToken={handleSelectToken}
           onGroundClick={handleGroundClick}
@@ -1123,10 +1188,13 @@ export default function TacticalMap({
           aimLine={aimLine}
           terrainCells={terrainCells}
           pathCells={movePreview?.path ?? []}
+          pathTooFar={tooFar}
+          threats={risk.threats}
           visionCells={visionCells}
           aims={aims}
           spellFx={boardSpellFx}
           activeTokenId={activeToken?.id ?? null}
+          presentedBossIds={presentedBossIds}
           combatVisuals={combatVisuals}
           combatants={combat.combatants}
         />
@@ -1146,7 +1214,7 @@ export default function TacticalMap({
               incomingAttack.hit ? 'border-red-400/60 text-red-200' : 'border-bone/25 text-bone/70'
             }`}
           >
-            {incomingAttack.name} te ataca
+            {incomingAttack.name} {incomingAttack.hit ? 'te golpea' : 'falla el ataque'}
             <style>{`@keyframes attackBannerPop{0%{transform:scale(0.8);opacity:0}60%{transform:scale(1.05)}100%{transform:scale(1);opacity:1}}`}</style>
           </p>
         </div>
@@ -1183,29 +1251,10 @@ export default function TacticalMap({
           campaignId={campaignId}
           selection={spellCast}
           validation={spellPreview.validation}
-          affectedNames={spellPreview.affectedNames}
+          affectedNames={spellPreview.affectedNames} allies={spellPreview.allies} trace={spellPreview.trace}
           busy={spellBusy}
           error={spellError}
-          onSelect={(next) => {
-            setSpellError('');
-            if (!next) {
-              setSpellCast(null);
-              return;
-            }
-            const area = spellArea(next.data);
-            const range = spellRangeSquares(next.data);
-            const centeredSelf =
-              range === 0 && area && !['cone', 'line', 'cube'].includes(area.type);
-            setSpellCast({
-              ...next,
-              area,
-              aim: centeredSelf && spellOrigin ? { x: spellOrigin.col, y: spellOrigin.row } : null,
-              target: null,
-              targetTokenId: null,
-            });
-            setMovePreview(null);
-            setCombatTarget(null);
-          }}
+          onSelect={prepareSpell}
           onSlotLevel={(slotLevel) => setSpellCast((current) => ({ ...current, slotLevel }))}
           onCast={async () => {
             if (!spellCast) return;
@@ -1409,63 +1458,46 @@ export default function TacticalMap({
       {/* Vista previa de movimiento (estilo Baldur's Gate): coste del camino
           y confirmación antes de mover; el servidor re-valida al confirmar */}
       {movePreview && selectedToken && (
-        <div className="hud-context hud-panel absolute left-1/2 z-20 w-[19rem] max-w-[calc(100%-1.5rem)] -translate-x-1/2 rounded-sm border border-gold/30 bg-night-900/95 p-3 text-bone shadow-2xl backdrop-blur">
-          <div className="mb-1.5 flex items-center justify-between gap-2">
-            <p className="min-w-0 truncate font-display text-sm tracking-wide text-gold">
-              Mover a {selectedToken.name}
-            </p>
-            <button
-              onClick={() => setMovePreview(null)}
-              aria-label="Cancelar movimiento"
-              className="px-1 text-bone/60 hover:text-bone"
-            >
-              ✕
-            </button>
-          </div>
-          {movePreview.cost === null ? (
-            <p className="text-sm text-blood">No hay camino hasta esa casilla.</p>
-          ) : (
-            <>
-              <p className="text-sm text-bone/80">
-                Coste: <span className="font-mono text-gold">{movePreview.cost}</span> de movimiento
-                {movePreview.remaining != null && (
-                  <span
-                    className={`ml-1 font-mono text-xs ${
-                      movePreview.cost > movePreview.remaining ? 'text-blood' : 'text-bone/50'
-                    }`}
-                  >
-                    (te quedan {movePreview.remaining})
-                  </span>
-                )}
-              </p>
-              {moveFluidWarnings.length > 0 && (
-                <div className="mt-2 rounded-sm border border-blood/30 bg-blood/10 px-2 py-1.5 text-xs text-bone/70">
-                  <p className="font-medium text-blood/90">El trayecto activa fluidos:</p>
-                  {moveFluidWarnings.map((warning) => (
-                    <p key={warning.type} className="mt-0.5">
-                      {warning.label}: {warning.summary}.
-                    </p>
-                  ))}
-                  <p className="mt-1 text-bone/45">El servidor resuelve tiradas, daño y estados al confirmar.</p>
-                </div>
-              )}
-              <div className="mt-2 flex gap-2">
-                <button
-                  onClick={() => confirmMove()}
-                  disabled={movePreview.remaining != null && movePreview.cost > movePreview.remaining}
-                  className="flex-1 rounded-sm bg-gold px-3 py-1.5 font-display text-sm tracking-wide text-night-950 hover:bg-gold/90 disabled:opacity-40"
-                >
-                  Mover
-                </button>
-                <button
-                  onClick={() => setMovePreview(null)}
-                  className="rounded-sm border border-bone/25 px-3 py-1.5 text-sm text-bone/70 hover:bg-bone/5"
-                >
-                  Cancelar
-                </button>
-              </div>
-            </>
+        <div className="hud-context hud-panel hud-walk absolute left-1/2 z-20 -translate-x-1/2 rounded-sm border border-gold/50 bg-night-900 p-2 text-bone shadow-2xl">
+          {risk.threats.length > 0 && (
+            <div role="alert" className="mb-1.5 border-l-2 border-orange-400 bg-orange-950/50 px-2 py-1 text-xs text-orange-100">
+              <strong className="text-orange-300">Riesgo de ataque de oportunidad</strong>
+              <p>{risk.threats.map(({ attacker, step }) => `${attacker.name} · paso ${step}`).join(' / ')}</p>
+              {selectedGate.act.allowed && <p>Destrabarse lo evita y gasta tu acción.</p>}
+            </div>
           )}
+          {risk.unavailable && <p role="status" className="mb-1 text-xs text-orange-200">No se pudo comprobar el riesgo de ataque.</p>}
+          {moveFluidWarnings.length > 0 && (
+            <div className="mb-2 rounded-sm border border-blood/30 bg-blood/10 px-2 py-1.5 text-xs">
+              {moveFluidWarnings.map((warning) => (
+                <p key={warning.type}>{warning.label} · {warning.summary}.</p>
+              ))}
+              <p className="mt-1 text-bone/70">Las tiradas, el daño y los estados se resuelven al confirmar.</p>
+            </div>
+          )}
+          <div className="flex items-center gap-2">
+            <div className="min-w-0 flex-1 text-xs" role="status">
+              <p className="truncate font-display text-gold">{selectedToken.name}</p>
+              {movePreview.cost == null ? (
+                <p className="text-blood">No hay camino</p>
+              ) : (
+                <p className={tooFar ? 'text-blood' : 'text-bone'}>
+                  {movePreview.cost * 5} pies
+                  {selectedRemaining != null && (tooFar
+                    ? ` · faltan ${(movePreview.cost - selectedRemaining) * 5}`
+                    : ` · quedan ${(selectedRemaining - movePreview.cost) * 5}`)}
+                </p>
+              )}
+            </div>
+            {movePreview.cost != null && (
+              <button onClick={confirmMove} disabled={tooFar || risk.pending || !selectedGate.move.allowed}
+                className={`rounded-sm px-2 font-display text-sm text-night-950 disabled:opacity-40 ${risk.threats.length ? 'bg-orange-300 hover:bg-orange-200' : 'bg-gold hover:bg-gold/90'}`}>
+                {risk.pending ? 'Calculando…' : risk.threats.length ? 'Arriesgar' : 'Mover'}
+              </button>
+            )}
+            <button onClick={() => setMovePreview(null)} aria-label="Cancelar movimiento" title="Cancelar movimiento (Esc)"
+              className="w-9 rounded-sm border border-bone/25 text-bone/80 hover:bg-bone/5">✕</button>
+          </div>
         </div>
       )}
 
@@ -1479,13 +1511,14 @@ export default function TacticalMap({
 
       {combatTarget && selectedToken?.characterId && (
         <AttackPanel
+          key={`${selectedToken.id}:${combatTarget.id}`}
           attacker={selectedToken}
           target={combatTarget}
           attackerCombatant={selectedCombatant}
           targetCombatant={targetCombatant}
           distance={attackDistance}
           highGround={selectedHasHighGround}
-          lineOfSight={attackLineOfSight}
+          lineOfSight={attackLineOfSight} trace={aimLine}
           weaponId={aimingWeaponId}
           helpedBy={attackHelperName}
           onClose={(result) => {
@@ -1498,13 +1531,14 @@ export default function TacticalMap({
 
       {combatTarget && !selectedToken?.characterId && selectedToken?.serverId && (
         <MonsterAttackPanel
+          key={`${selectedToken.id}:${combatTarget.id}`}
           attacker={selectedToken}
           target={combatTarget}
           attackerCombatant={selectedCombatant}
           targetCombatant={targetCombatant}
           distance={attackDistance}
           highGround={selectedHasHighGround}
-          lineOfSight={attackLineOfSight}
+          lineOfSight={attackLineOfSight} trace={aimLine}
           helpedBy={attackHelperName}
           onClose={() => setCombatTarget(null)}
         />
@@ -1538,7 +1572,13 @@ export default function TacticalMap({
       )}
 
       {sheetOpen && hudCharacterId && (
-        <CharacterQuickView characterId={hudCharacterId} onClose={() => setSheetOpen(false)} />
+        <CharacterQuickView
+          characterId={hudCharacterId} campaignId={campaignId}
+          combatActive={combat.active} combatant={hudCombatant} control={hudGate}
+          hasToken={Boolean(hudToken)} weapons={hudWeapons}
+          onAimWeapon={(id) => { setSheetOpen(false); aimWeapon(id); }}
+          onAimSpell={prepareSpell} onClose={() => setSheetOpen(false)}
+        />
       )}
 
       {/* Ayudar (Fase 4c): a qué aliado. Gasta la acción al elegirlo. */}
@@ -1638,6 +1678,12 @@ export default function TacticalMap({
           como en un videojuego. En móvil sube para dejar sitio al hotbar. */}
       <div className="hud-dock pointer-events-none absolute left-3 z-10 sm:left-4 lg:bottom-[5rem]">
         <MapControls
+          cinema={cinema}
+          onCinema={() => {
+            const next = cinema === 0 ? 0.55 : cinema === 1 ? 0 : 1;
+            setCinema(next);
+            try { localStorage.setItem(cameraKey, String(next)); } catch { /* Solo esta sesión. */ }
+          }}
           showGrid={showGrid}
           selectedToken={selectedToken}
           canNudgeSelected={canControlSelected && selectedGate.move.allowed}
@@ -1700,7 +1746,10 @@ export default function TacticalMap({
               characterError={hudError}
               round={combat.round}
               canHelp={helpTargets.length > 0}
-              onNotice={(message) => { closeHudPanels(); showHudNotice(message); }}
+              onNotice={(message) => {
+                if (!combatTarget) closeHudPanels();
+                showHudNotice(message);
+              }}
               hasToken={Boolean(hudToken)}
               shortcutsEnabled={!inventoryOpen && !spellOpen && !sheetOpen && !notesOpen && !helpPickerOpen && !endTurnConfirm && !requestRollOpen}
               panelOpen={spellOpen ? 'spells' : inventoryOpen ? 'inventory' : null}
@@ -1732,7 +1781,11 @@ export default function TacticalMap({
               // Acciones especiales del turno (gastan la acción): las lanza el
               // controlador del combatiente activo (su dueño, o el DM con enemigos)
               onSpecialAction={async (kind) => {
-                closeHudPanels();
+                if (kind === 'destrabarse' && movePreview && selectedCombatant?.id === hudCombatant.id) {
+                  padStep.current = null;
+                } else {
+                  closeHudPanels();
+                }
                 // Ayudar necesita a quién: el tablero lo pregunta antes
                 if (kind === 'ayudar') {
                   setHelpPickerOpen(true);

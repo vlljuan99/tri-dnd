@@ -1,4 +1,5 @@
 import { useId, useState } from 'react';
+import { useBoardReducedMotion } from '../hooks/useBoardReducedMotion.js';
 import { Link } from 'react-router-dom';
 import { CAMERA_KEYS, keyLabel } from '../domain/shortcuts.js';
 import './tactical-hud.css';
@@ -112,6 +113,7 @@ export default function MapControls({
   onToggleMeasureMode,
   editorHref,
   showArchive,
+  cinema, onCinema,
   onCenter,
   onZoomIn,
   onZoomOut,
@@ -130,6 +132,8 @@ export default function MapControls({
 }) {
   const [cameraOpen, setCameraOpen] = useState(false);
   const cameraId = useId();
+  const reduced = useBoardReducedMotion();
+  const mode = reduced ? 'Pausa' : cinema === 1 ? 'Épica' : cinema ? 'Suave' : 'No';
 
   return (
     <div className="tactical-controls pointer-events-auto flex w-[7.25rem] flex-col gap-1.5">
@@ -199,9 +203,12 @@ export default function MapControls({
             onClick={onTiltUp}
           />
           <IconButton label="Alejar" icon="zoom-out" shortcut={CAMERA_KEYS.alejar} onClick={onZoomOut} />
-          <span aria-hidden="true" className="grid h-9 w-9 place-items-center text-gold/30">
-            <span className="h-1.5 w-1.5 rounded-full bg-current shadow-[0_0_8px_currentColor]" />
-          </span>
+          <button type="button" onClick={onCinema} disabled={reduced}
+            className="grid h-9 w-9 place-content-center rounded-sm border border-gold/25 bg-night-950/60 text-[9px] leading-tight text-gold hover:bg-gold/15"
+            title={reduced ? 'Pausada por movimiento reducido' : 'Cambiar cámara cinematográfica · Suave / Épica / No'}
+            aria-label={'Cámara cinematográfica · ' + (reduced ? 'En pausa por movimiento reducido' : mode)}>
+            Cine<br />{mode}
+          </button>
           <IconButton label="Acercar" icon="zoom-in" shortcut={CAMERA_KEYS.acercar} onClick={onZoomIn} />
         </div>
       </div>

@@ -51,7 +51,7 @@ test('mover un personaje difunde el movimiento gastado al resto de la mesa', { t
     assert.equal(created.body.campaign.role, 'jugador');
     const campaignId = created.body.campaign.id;
 
-    const board = new Database(path.join(server.dataDir, 'tri-dnd.db'), { readonly: true });
+    const board = new Database(path.join(server.dataDir, 'tri-dnd.db'));
     let origin;
     let combatantId;
     try {
@@ -64,6 +64,43 @@ test('mover un personaje difunde el movimiento gastado al resto de la mesa', { t
       const table = board.prepare('SELECT combat_active, combat_turn_id FROM game_tables WHERE campaign_id = ?').get(campaignId);
       assert.equal(table.combat_active, 1);
       assert.equal(table.combat_turn_id, combatantId, 'el escenario en solitario da el primer turno al PJ');
+      const { floor_id: floorId } = board.prepare(
+        'SELECT floor_id FROM map_rooms WHERE id = (SELECT room_id FROM map_character_tokens WHERE character_id = ?)'
+      ).get(characterId);
+      const pathCells = [0, 1, 2].map((dx) => ({ x: origin.x + dx, y: origin.y }));
+      const preview = (params = {}) => apiFetch(server.baseUrl, cookie, 'POST',
+        `/api/campaigns/${campaignId}/mapa-activo/amenazas`, { characterId, floorId, path: pathCells, ...params });
+      board.prepare("INSERT INTO srd_entries (category,idx,name_en,data) VALUES ('monsters','guard-test','Guard',?)")
+        .run(JSON.stringify({ actions: [{ name: 'Guardia', attack_bonus: 4, desc: 'Melee Weapon Attack: reach 5 ft.' }] }));
+      const enemy = board.prepare("SELECT id,map_token_id AS token FROM combatants WHERE kind='enemigo' AND campaign_id=? LIMIT 1").get(campaignId);
+      board.prepare("UPDATE combatants SET monster_index='guard-test',hp_current=15 WHERE id=?").run(enemy.id);
+      board.prepare("UPDATE map_tokens SET x=?, y=?, hidden=0 WHERE id=?").run(origin.x, origin.y + 1, enemy.token);
+      const expected = { threats: [{ step: 2, mapTokenId: enemy.token }] };
+      assert.deepEqual((await preview()).body, expected);
+      assert.equal((await preview({ characterId: characterId + 100 })).status, 400);
+      assert.equal((await preview({ path: [origin, pathCells[2]] })).status, 400);
+      board.prepare("UPDATE map_tokens SET hidden=1 WHERE id=?").run(enemy.token);
+      assert.deepEqual((await preview()).body, { threats: [] }, 'no se filtra la presencia de un enemigo oculto');
+      board.prepare("UPDATE map_tokens SET hidden=0 WHERE id=?").run(enemy.token);
+      board.prepare("UPDATE combatants SET stance='destrabarse' WHERE id=?").run(combatantId);
+      assert.deepEqual((await preview()).body, { threats: [] });
+      board.prepare("UPDATE combatants SET stance=NULL WHERE id=?").run(combatantId);
+      board.prepare("UPDATE combatants SET reaction_used_round=(SELECT combat_round FROM game_tables WHERE campaign_id=?) WHERE id=?")
+        .run(campaignId, enemy.id);
+      assert.deepEqual((await preview()).body, { threats: [] });
+      board.prepare('UPDATE combatants SET reaction_used_round=NULL WHERE id=?').run(enemy.id);
+      assert.deepEqual((await preview()).body, expected);
+      const enemyMove = { characterId: null, mapTokenId: enemy.token,
+        path: pathCells.map(({ x, y }) => ({ x, y: y + 1 })) };
+      assert.equal((await preview(enemyMove)).status, 400, 'el jugador no puede consultar recorridos de enemigos');
+      const setRole = board.prepare('UPDATE campaign_members SET role=? WHERE campaign_id=?');
+      const setSolo = board.prepare('UPDATE campaigns SET solo_mode=? WHERE id=?');
+      setRole.run('dm', campaignId);
+      setSolo.run(0, campaignId);
+      assert.deepEqual((await preview(enemyMove)).body, { threats: [{ step: 2, characterId }] });
+      setSolo.run(1, campaignId);
+      setRole.run('jugador', campaignId);
+      assert.equal(board.prepare('SELECT count(*) AS n FROM opportunity_attacks').get().n, 0);
     } finally {
       board.close();
     }
@@ -91,6 +128,12 @@ test('mover un personaje difunde el movimiento gastado al resto de la mesa', { t
     const state = await pending;
     const combatant = state.combatants.find((c) => c.id === combatantId);
     assert.equal(combatant.movedSquares, 2, 'la mesa recibe las casillas ya gastadas');
+    const check = new Database(path.join(server.dataDir, 'tri-dnd.db'), { readonly: true });
+    try {
+      assert.equal(check.prepare('SELECT count(*) AS n FROM opportunity_attacks WHERE target_character_id=?').get(characterId).n, 1);
+    } finally {
+      check.close();
+    }
   } finally {
     await server.stop();
   }

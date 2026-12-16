@@ -1,11 +1,19 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { useReducedMotion } from 'framer-motion';
+import { useBoardReducedMotion } from '../hooks/useBoardReducedMotion.js';
 import * as THREE from 'three';
+import { damageWeight, reactionWeight, tokenWalk, walkPose } from '../domain/tokenMotion.js';
+import { Sparks } from './SpellFx.jsx';
 import SelectionIndicator from './SelectionIndicator.jsx';
 import TokenIcon from './TokenIcon.jsx';
+import TokenFeedback from './TokenFeedback.jsx';
+import { shielded } from '../domain/combatFeedback.js';
 import TokenLabel from './TokenLabel.jsx';
-import { isTokenDowned } from '../domain/tokens.js';
+import { fallPose, lifeChange, lifeState } from '../domain/defeat.js';
+import { stepSound } from '../hooks/useTableAudio.js';
+import StatusMagic from './StatusMagic.jsx';
+import FallenMark from './FallenMark.jsx';
+import { play } from '../../../lib/sfx/index.js';
 
 // Cuánto dura la embestida de un golpe (ida y vuelta)
 const LUNGE_MS = 320;
@@ -47,10 +55,11 @@ function makeTokenSurfaces() {
   return { grain, shadow };
 }
 
-function TurnIndicator({ size }) {
+function TurnIndicator({ size, reducedMotion }) {
   const materialRef = useRef(null);
   const meshRef = useRef(null);
   useFrame(({ clock }) => {
+    if (reducedMotion) return;
     const wave = (Math.sin(clock.elapsedTime * 2.4) + 1) / 2;
     if (materialRef.current) materialRef.current.opacity = 0.4 + wave * 0.2;
     if (meshRef.current) {
@@ -63,106 +72,6 @@ function TurnIndicator({ size }) {
       <ringGeometry args={[size * 0.54, size * 0.59, 64]} />
       <meshBasicMaterial ref={materialRef} color="#edcc8e" transparent opacity={0.6} depthWrite={false} toneMapped={false} />
     </mesh>
-  );
-}
-
-function textTexture(text, color) {
-  const canvas = document.createElement('canvas');
-  canvas.width = 384;
-  canvas.height = 128;
-  const context = canvas.getContext('2d');
-  context.clearRect(0, 0, canvas.width, canvas.height);
-  context.font = 'bold 72px Georgia, serif';
-  context.textAlign = 'center';
-  context.textBaseline = 'middle';
-  context.lineWidth = 12;
-  context.strokeStyle = 'rgba(12, 9, 8, .92)';
-  context.strokeText(text, 192, 64);
-  context.fillStyle = color;
-  context.fillText(text, 192, 64);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
-}
-
-function FloatingCombatText({ visual, size }) {
-  const spriteRef = useRef(null);
-  const materialRef = useRef(null);
-  const labelRef = useRef(null);
-  const labelMaterialRef = useRef(null);
-  const label = visual.type === 'damage'
-    ? `−${visual.value}`
-    : visual.type === 'heal'
-      ? `+${visual.value}`
-      : visual.type === 'hit'
-        ? '¡Crítico!'
-        : visual.text ?? (visual.type === 'miss' ? 'Fallo' : '');
-  const color = visual.type === 'heal'
-    ? '#8ee39b'
-    : visual.type === 'damage'
-      ? visual.critical ? '#ffd078' : '#ff7b68'
-      : visual.type === 'hit'
-        ? '#ffd078'
-        : '#e8d7ad';
-  const texture = useMemo(() => textTexture(label, color), [color, label]);
-  useEffect(() => () => texture.dispose(), [texture]);
-  // Fase 4d: tras el «−8», cómo ha quedado el enemigo (solo la palabra)
-  const healthText = visual.type === 'damage' ? visual.healthLabel ?? null : null;
-  const healthTexture = useMemo(() => (healthText ? textTexture(healthText, '#e8d7ad') : null), [healthText]);
-  useEffect(() => () => healthTexture?.dispose(), [healthTexture]);
-  useFrame(() => {
-    const age = Math.max(0, (Date.now() - visual.createdAt) / 1000);
-    if (spriteRef.current) spriteRef.current.position.y = size * (1.05 + age * 0.95);
-    if (materialRef.current) materialRef.current.opacity = Math.max(0, 1 - age / 1.55);
-    if (labelRef.current) labelRef.current.position.y = size * (0.62 + age * 0.95);
-    if (labelMaterialRef.current) labelMaterialRef.current.opacity = Math.max(0, Math.min(1, age * 3) - age / 1.8);
-  });
-  if (!label) return null;
-  return (
-    <>
-      <sprite ref={spriteRef} position={[0, size * 1.05, 0]} scale={[size * 1.8, size * 0.6, 1]} raycast={() => null}>
-        <spriteMaterial ref={materialRef} map={texture} transparent depthTest={false} depthWrite={false} toneMapped={false} />
-      </sprite>
-      {healthTexture && (
-        <sprite ref={labelRef} position={[0, size * 0.62, 0]} scale={[size * 1.5, size * 0.5, 1]} raycast={() => null}>
-          <spriteMaterial ref={labelMaterialRef} map={healthTexture} transparent opacity={0} depthTest={false} depthWrite={false} toneMapped={false} />
-        </sprite>
-      )}
-    </>
-  );
-}
-
-function GraveCross({ size, visible, reducedMotion }) {
-  const groupRef = useRef(null);
-
-  useFrame(() => {
-    if (!groupRef.current) return;
-    const targetScale = visible ? 1 : 0.01;
-    const scale = THREE.MathUtils.lerp(groupRef.current.scale.x, targetScale, reducedMotion ? 1 : 0.14);
-    groupRef.current.scale.setScalar(scale);
-    groupRef.current.position.y = THREE.MathUtils.lerp(
-      groupRef.current.position.y,
-      visible ? size * 0.08 : -size * 0.2,
-      reducedMotion ? 1 : 0.14
-    );
-  });
-
-  return (
-    <group
-      ref={groupRef}
-      position={[0, -size * 0.2, 0]}
-      rotation={[0.12, -0.24, -0.08]}
-      scale={0.01}
-    >
-      <mesh castShadow position={[0, size * 0.48, 0]} raycast={() => null}>
-        <boxGeometry args={[size * 0.15, size * 0.96, size * 0.13]} />
-        <meshStandardMaterial color="#77736b" roughness={1} />
-      </mesh>
-      <mesh castShadow position={[0, size * 0.64, 0]} raycast={() => null}>
-        <boxGeometry args={[size * 0.58, size * 0.14, size * 0.13]} />
-        <meshStandardMaterial color="#89847a" roughness={1} />
-      </mesh>
-    </group>
   );
 }
 
@@ -196,13 +105,16 @@ function RangeIndicator({ size, state, reducedMotion }) {
 
 export default function MapToken({
   token,
+  board,
   selected,
   active,
-  dead = false,
+  boss = false,
+  combatant,
   movable,
   saving,
   visuals = [],
-  // Golpes que da esta ficha (Fase 3, añadido): [{ id, to: { x, z } }]
+  // Golpes que da esta ficha (Fase 3, añadido): [{ start, to: { x, z } }]
+  activeWalk,
   strikes = [],
   onSelect,
   // Altura del suelo bajo el token: sobre una cornisa, la ficha se apoya en la
@@ -213,23 +125,29 @@ export default function MapToken({
   // estás apuntando: 'alcance' | 'larga' | 'fuera' | 'sin-vision'.
   rangeState = null,
 }) {
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useBoardReducedMotion();
   const groupRef = useRef(null);
   const discRef = useRef(null);
   const baseMaterialRef = useRef(null);
   const rimMaterialRef = useRef(null);
   const grayOverlayMaterialRef = useRef(null);
-  const flashRef = useRef(0);
-  const missRef = useRef(0);
-  // Embestida: la ficha se lanza un instante hacia su objetivo y vuelve
-  const lungeRef = useRef(null);
-  // Posición de reposo interpolada; los golpes y los fallos se suman encima
-  // cada fotograma sin acumularse
-  const basePositionRef = useRef(null);
+  const walkRef = useRef(null);
+  const previous = useRef(token.position);
   const targetPosition = useMemo(
     () => new THREE.Vector3(token.position.x, groundY + 0.12, token.position.z),
     [groundY, token.position.x, token.position.z]
   );
+  useLayoutEffect(() => {
+    const from = previous.current;
+    previous.current = token.position;
+    if (reducedMotion || token.type === 'npc') {
+      walkRef.current = null;
+    } else if (from.x !== token.position.x || from.z !== token.position.z) {
+      // Una actualización del socket con el mismo destino no reinicia el paso.
+      walkRef.current = tokenWalk(board, from, token.position, performance.now());
+      if (activeWalk) activeWalk.current = { id: token.id, walk: walkRef.current };
+    }
+  }, [board, token.position, token.type, reducedMotion, activeWalk, token.id]);
   const segments = tokenShapeSegments(token.type);
   // El retrato circular queda dentro de la cara de las peanas cuadradas.
   const portraitRadius = token.size * (token.type === 'npc' ? 0.305 : 0.385);
@@ -238,72 +156,112 @@ export default function MapToken({
     surfaces.grain.dispose();
     surfaces.shadow.dispose();
   }, [surfaces]);
-  // El disco se vuelca con 0 PG. La cruz, en cambio, depende del estado final
-  // del tracker que llega por separado desde el servidor.
-  const downed = isTokenDowned(token);
+  const life = lifeState(combatant, token);
+  const downed = life != null && life !== 'up';
+  const previousLife = useRef(life);
+  const [change, setChange] = useState(null);
+  // Al montar una planta solo se dibuja su estado actual. No se repiten
+  // caídas antiguas al reconectar ni al salir de la niebla.
+  useLayoutEffect(() => {
+    const before = previousLife.current;
+    previousLife.current = life;
+    const event = lifeChange(before, life, boss);
+    if (!event) {
+      setChange(null);
+      return;
+    }
+    const start = Date.now();
+    const falling = before === 'up';
+    setChange({ ...event, type: 'status', id: 'vida-' + start, falling, start,
+      createdAt: start + (falling && !reducedMotion ? (boss ? 630 : 370) : 0) });
+    if (event.sound) play(event.sound);
+    const timer = setTimeout(() => setChange(null), 2550);
+    return () => clearTimeout(timer);
+  }, [life]);
+  const fallStart = change?.falling ? change.start : null;
   const baseColor = useMemo(() => new THREE.Color(token.color || '#6e7c55').lerp(new THREE.Color('#363a35'), 0.48), [token.color]);
   const rimColor = useMemo(() => new THREE.Color(movable ? '#b69b66' : '#77786e'), [movable]);
   const deadBaseColor = useMemo(() => new THREE.Color('#626462'), []);
   const deadRimColor = useMemo(() => new THREE.Color('#8a8c88'), []);
   const impactColor = useMemo(() => new THREE.Color('#ff3f32'), []);
 
-  useEffect(() => {
-    const latest = visuals.at(-1);
-    if (!latest) return;
-    if (latest.type === 'hit' || latest.type === 'damage') flashRef.current = Date.now() + 220;
-    if (latest.type === 'miss') missRef.current = Date.now() + 300;
-  }, [visuals]);
+  // El daño y la caída pueden llegar en el mismo lote de eventos.
+  const finalBlow = life === 'defeated' && change && visuals.findLast((event) =>
+    event.type === 'damage' && event.healthLabel === 'caído' && Math.abs(event.createdAt - change.start) < 1200);
+  const feedback = finalBlow
+    ? visuals.map((event) => event === finalBlow ? { ...event, healthLabel: change.text } : event)
+    : change ? [...visuals, change] : visuals;
+  const strike = strikes.at(-1);
+  const incoming = visuals.findLast((event) => event.reaction)?.reaction;
+  const impact = visuals.findLast((event) => event.type === 'hit' || event.type === 'damage');
 
-  useEffect(() => {
-    const latest = strikes.at(-1);
-    if (!latest) return;
-    const dx = latest.to.x - token.position.x;
-    const dz = latest.to.z - token.position.z;
-    const length = Math.hypot(dx, dz);
-    if (length < 0.001) return;
-    lungeRef.current = { start: Date.now(), dx: dx / length, dz: dz / length };
-  }, [strikes.at(-1)?.id]);
-
-  useFrame(() => {
+  useFrame((_, delta) => {
     if (!groupRef.current) return;
-    if (!basePositionRef.current) basePositionRef.current = groupRef.current.position.clone();
-    basePositionRef.current.lerp(targetPosition, reducedMotion ? 1 : 0.25);
-    groupRef.current.position.copy(basePositionRef.current);
-    const lunge = lungeRef.current;
-    if (!reducedMotion && lunge) {
-      const t = (Date.now() - lunge.start) / LUNGE_MS;
-      if (t >= 1) {
-        lungeRef.current = null;
-      } else {
-        const reach = Math.sin(Math.PI * t) * token.size * 0.32;
-        groupRef.current.position.x += lunge.dx * reach;
-        groupRef.current.position.z += lunge.dz * reach;
+    const position = groupRef.current.position;
+    const now = Date.now();
+    const walk = walkRef.current;
+    const time = performance.now();
+    let lift = 0;
+    if (walk && time < walk.start + walk.duration) {
+      const step = Math.floor((time - walk.start) / walk.duration * (walk.points.length - 1)) + 1;
+      if (walk.lastStep !== step && board.map && step > 0) {
+        walk.lastStep = step;
+        stepSound(board.map, walk.points[step]);
+      }
+      lift = walkPose(walk, time, position) * token.size * 0.115;
+    } else {
+      walkRef.current = null;
+      position.copy(targetPosition);
+    }
+    if (!reducedMotion && strike) {
+      const age = now - strike.start;
+      const t = (age - (strike.critical ? Math.min(85, Math.max(0, age - 158)) : 0)) / LUNGE_MS;
+      if (t >= 0 && t < 1) {
+        const dx = strike.to.x - targetPosition.x;
+        const dz = strike.to.z - targetPosition.z;
+        const reach = Math.sin(Math.PI * t) * token.size * 0.36 / (Math.hypot(dx, dz) || 1);
+        position.x += dx * reach;
+        position.z += dz * reach;
       }
     }
-    if (!reducedMotion && missRef.current > Date.now()) {
-      const left = missRef.current - Date.now();
-      groupRef.current.position.x += Math.sin(left * 0.11) * Math.min(0.11, left / 1800);
+    const recoil = incoming && !reducedMotion ? reactionWeight(incoming, now) : 0;
+    if (recoil) {
+      position.x += recoil * token.size * incoming.dx;
+      position.z += recoil * token.size * incoming.dz;
     }
+    // El daño puede resolverse varios segundos después del ataque. Un
+    // balanceo corto da peso al resultado sin repetir el desplazamiento.
+    const age = now - impact?.createdAt;
+    const stagger = !reducedMotion && impact?.type === 'damage' && !shielded(impact) && age >= 0 && age < 360
+      ? Math.sin(age / 360 * Math.PI * 2) * (1 - age / 360) * (damageWeight(impact) - 0.88) : 0;
+    const flash = impact && !shielded(impact) && now >= impact.createdAt && now - impact.createdAt < 235;
+    const blend = reducedMotion ? 1 : 1 - Math.exp(-11 * delta);
     if (discRef.current) {
-      discRef.current.rotation.x = THREE.MathUtils.lerp(
-        discRef.current.rotation.x,
-        downed ? Math.PI / 2 : 0,
-        0.16
-      );
+      const disc = discRef.current;
+      const fall = fallStart && !reducedMotion ? fallPose(now - fallStart, boss) : null;
+      const angle = fall?.angle ?? 0;
+      const progress = downed ? (fall?.progress ?? 1) : 0;
+      const finalSize = life === 'defeated' || life === 'dead' ? 0.77 : 0.91;
+      const scale = downed || reducedMotion ? 1 - progress * (1 - finalSize)
+        : THREE.MathUtils.lerp(disc.scale.x, 1, blend);
+      disc.scale.setScalar(scale);
+      disc.position.y = lift + recoil * 0.09 + Math.sin(angle) * token.size * 0.48 * scale - (1 - scale) * 0.11;
+      disc.rotation.x = angle;
+      disc.rotation.z = stagger + (recoil ? -incoming.dx * recoil * 0.52 : 0);
     }
     baseMaterialRef.current?.color.lerp(
-      flashRef.current > Date.now() ? impactColor : downed ? deadBaseColor : baseColor,
-      flashRef.current > Date.now() ? 0.7 : 0.16
+      flash ? impactColor : downed ? deadBaseColor : baseColor,
+      flash ? 1 : blend
     );
-    rimMaterialRef.current?.color.lerp(downed ? deadRimColor : rimColor, 0.16);
+    rimMaterialRef.current?.color.lerp(flash ? impactColor : downed ? deadRimColor : rimColor, flash ? 1 : blend);
     if (grayOverlayMaterialRef.current) {
       // Apuntando con un arma (Fase 5, añadido): lo que no alcanzas se apaga
       // un poco para que resalte lo que sí puedes atacar
       const outOfReach = rangeState === 'fuera' || rangeState === 'sin-vision';
       grayOverlayMaterialRef.current.opacity = THREE.MathUtils.lerp(
         grayOverlayMaterialRef.current.opacity,
-        downed ? 0.68 : outOfReach ? 0.5 : 0,
-        0.16
+        downed ? 0.8 : outOfReach ? 0.5 : 0,
+        blend
       );
     }
   });
@@ -317,9 +275,23 @@ export default function MapToken({
         onSelect(token.id);
       }}
     >
+      {token.kind === 'objeto' && token.hasLoot && <group position={[0, 0.35, 0]} rotation={[0, -0.22, 0]}>
+        <mesh position={[0, 0.04, 0]}>
+          <boxGeometry args={[0.71, 0.39, 0.49]} />
+          <meshStandardMaterial color="#a04d20" />
+        </mesh>
+        {[-0.22, 0.22].map((x) => <mesh key={x} position={[x, 0.04, 0]}>
+          <boxGeometry args={[0.074, 0.416, 0.514]} />
+          <meshStandardMaterial color="#ffca55" emissive="#a56310" />
+        </mesh>)}
+        <mesh position={[0, 0.25, 0]} rotation={[0, Math.PI/4, 0]}>
+          <boxGeometry args={[0.16, 0.065, 0.16]} />
+          <meshBasicMaterial color="#ffea9c" />
+        </mesh>
+      </group>}
       {selected && <SelectionIndicator size={token.size} />}
       <RangeIndicator size={token.size} state={rangeState} reducedMotion={reducedMotion} />
-      {active && <TurnIndicator size={token.size} />}
+      {active && !downed && <TurnIndicator size={token.size} reducedMotion={reducedMotion} />}
       {/* Contacto suave incluso con sombras de resolución reducida;
           la peana conserva el mismo centro y huella lógica de la ficha. */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.113, 0]} raycast={() => null}>
@@ -349,7 +321,7 @@ export default function MapToken({
           <ringGeometry args={[portraitRadius, portraitRadius + token.size * 0.018, 64]} />
           <meshStandardMaterial color="#272b27" roughness={0.65} metalness={0.3} />
         </mesh>
-        <TokenIcon imageUrl={token.imageUrl} radius={portraitRadius} color={token.color} name={token.name} />
+        <TokenIcon translucent={!downed && combatant?.conditions?.includes('invisible')} imageUrl={token.imageUrl} radius={portraitRadius} color={token.color} kind={token.kind} />
         {/* Velo gris sobre el retrato: desatura también las texturas sin
             necesitar un shader adicional y desaparece al recuperar PG. */}
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.123, 0]} raycast={() => null}>
@@ -363,7 +335,14 @@ export default function MapToken({
           />
         </mesh>
       </group>
-      <GraveCross size={token.size} visible={dead && downed} reducedMotion={reducedMotion} />
+      {!reducedMotion && visuals.filter((v) => (v.type === 'hit' || v.deflected) && !v.spell).map((hit) => (
+        <Sparks key={hit.id} fx={{ createdAt: hit.createdAt, travel: 0, color: hit.deflected ? '#bceaff' : hit.critical ? '#ffce55' : '#ff9664' }}
+          size={token.size} radius={token.size * (hit.critical ? 1.65 : 1.12)}
+          duration={hit.critical ? 590 : 430} count={hit.critical ? 24 : 12} />
+      ))}
+      {!downed && <StatusMagic actor={combatant} size={token.size} reduced={reducedMotion} />}
+      {downed && <FallenMark state={life} size={token.size} boss={boss} saves={combatant?.deathSaves}
+        reduced={reducedMotion} start={fallStart} />}
       {saving && (
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.12, 0]} raycast={() => null}>
           <ringGeometry args={[token.size * 0.53, token.size * 0.61, 24]} />
@@ -371,13 +350,7 @@ export default function MapToken({
         </mesh>
       )}
       <TokenLabel token={token} selected={selected} active={active} />
-      {visuals
-        .filter(
-          (visual) =>
-            ['damage', 'heal', 'miss', 'legendary', 'lair'].includes(visual.type) ||
-            (visual.type === 'hit' && visual.critical)
-        )
-        .map((visual) => <FloatingCombatText key={visual.id} visual={visual} size={token.size} />)}
+      <TokenFeedback visuals={feedback} combatant={combatant} size={token.size} reduced={reducedMotion} />
     </group>
   );
 }

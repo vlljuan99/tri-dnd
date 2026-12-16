@@ -7,6 +7,7 @@ test('detecta el paso exacto que abandona el alcance', () => {
   assert.deepEqual(reachCrossing(path, { x: 0, y: 1 }, 2), {
     before: { x: 2, y: 1 },
     after: { x: 3, y: 1 },
+    step: 2,
     distance: 2,
   });
 });

@@ -534,6 +534,7 @@ export function serializeMapForPlayer(map, userId) {
         : [];
   const useFog = (map.vision_mode === 'compartida' || map.vision_mode === 'individual') && viewers.length > 0;
 
+  const normalByFloor = new Map();
   let visionByFloor = null;
   if (useFog) {
     visionByFloor = new Map();
@@ -552,24 +553,20 @@ export function serializeMapForPlayer(map, userId) {
       const floorDoors = doors.filter(
         (d) => floorRoomIds.has(d.from_room_id) || floorRoomIds.has(d.to_room_id)
       );
-      visionByFloor.set(
-        floor.id,
-        computeFloorVision({
-          rooms: floorRooms,
-          doors: floorDoors,
-          viewers: floorViewers.map((t) => {
-            const room = roomById.get(t.room_id);
-            const fluidType = room ? fluidTypeAtRoomPosition(room, t.x, t.y) : null;
-            const fluidRadius = fluidType ? fluidEffects[fluidType]?.visionRadius : null;
-            const normalRadius = Math.max(map.vision_radius, t.darkvision || 0);
-            return {
-              x: t.x,
-              y: t.y,
-              radius: fluidRadius ? Math.min(normalRadius, fluidRadius) : normalRadius,
-            };
-          }),
-        })
-      );
+      const eyes = floorViewers.map((t) => {
+        const room = roomById.get(t.room_id);
+        const fluidType = room ? fluidTypeAtRoomPosition(room, t.x, t.y) : null;
+        const limit = fluidType ? fluidEffects[fluidType]?.visionRadius : null;
+        const radius = Math.max(map.vision_radius, t.darkvision || 0);
+        return { x: t.x, y: t.y, radius: limit ? Math.min(radius, limit) : radius };
+      });
+      const project = (viewers) => computeFloorVision({ rooms: floorRooms, doors: floorDoors, viewers });
+      visionByFloor.set(floor.id, project(eyes));
+      // Diferencia de proyecciones. En visión compartida basta que un
+      // miembro vea en color. Nunca se envían radios ni casillas ocultas.
+      if (eyes.some((v) => v.radius > map.vision_radius)) {
+        normalByFloor.set(floor.id, project(eyes.map((v) => ({ ...v, radius: Math.min(v.radius, map.vision_radius) }))));
+      }
     }
   }
 
@@ -587,17 +584,24 @@ export function serializeMapForPlayer(map, userId) {
     if (!useFog) return base;
     const vision = visionByFloor.get(room.floor_id) ?? new Set();
     const disabled = new Set(base.disabledCells.map(([c, r]) => `${c},${r}`));
+    const normal = normalByFloor.get(room.floor_id);
+    const nightCells = [];
     let anyVisible = false;
     for (let r = 0; r < room.height; r += 1) {
       for (let c = 0; c < room.width; c += 1) {
         if (disabled.has(`${c},${r}`)) continue;
-        if (vision.has(`${room.x + c},${room.y + r}`)) anyVisible = true;
-        else disabled.add(`${c},${r}`);
+        const key = (room.x + c) + ',' + (room.y + r);
+        if (vision.has(key)) {
+          anyVisible = true;
+          if (normal && !normal.has(key)) nightCells.push([c, r]);
+        } else disabled.add(c + ',' + r);
       }
     }
     if (!anyVisible) return null;
     return {
       ...base,
+      ...(nightCells.length ? { nightCells } : {}),
+      lightCells: base.lightCells.filter(([c, r]) => !disabled.has(c + ',' + r)),
       disabledCells: [...disabled].map((entry) => entry.split(',').map(Number)),
     };
   };

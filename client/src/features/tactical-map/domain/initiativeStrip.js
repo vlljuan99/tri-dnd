@@ -9,14 +9,12 @@
 // ningún hueco: si el combatiente no trae PG y su token tampoco los trae, la
 // tarjeta se pinta sin barra de vida en vez de suponer nada.
 
-/** Estado vital de la tarjeta, con el mismo criterio que el tracker del DM. */
+import { lifeState } from './defeat.js';
+
 function vitalState(combatant, hp) {
-  if (combatant.dead) return 'dead';
-  if (combatant.dying) return 'dying';
-  if (combatant.stable) return 'stable';
-  // Un enemigo no tiene salvaciones de muerte: a 0 PG está muerto y punto.
-  if (combatant.kind !== 'pj' && hp && hp.current <= 0) return 'dead';
-  return 'normal';
+  const state = lifeState(combatant, { hp: hp?.current });
+  if (state === 'defeated') return 'dead';
+  return ['dead', 'dying', 'stable'].includes(state) ? state : 'normal';
 }
 
 /**
@@ -65,7 +63,7 @@ export function buildInitiativeStrip({ combatants = [], tokens = [], turnId = nu
       tokenId: token?.id ?? null,
       imageUrl: token?.imageUrl ?? null,
       hp,
-      conditions: combatant.conditions ?? [],
+      conditions: (combatant.conditions ?? []).filter((c) => c !== 'inconsciente' || vitalState(combatant, hp) === 'normal'),
       timedConditions: combatant.timedConditions ?? [],
       concentration: combatant.concentration ?? null,
       state: vitalState(combatant, hp),

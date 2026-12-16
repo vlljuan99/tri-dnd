@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { api } from '../../../api.js';
 import { SKILLS, skillBonus, formatModifier } from '../../../lib/dnd.js';
 import { rollAttack } from '../../../lib/dice.js';
+import { Chest } from './RewardChest.jsx';
+import { useBoardReducedMotion } from '../hooks/useBoardReducedMotion.js';
 import { isLootInteraction } from '../domain/interactions.js';
 import { tirarYEnviar } from '../../../store/reveal.js';
 
@@ -23,6 +25,7 @@ export default function InteractPanel({ type, target, campaignId, characterId, c
   const [lootConsequence, setLootConsequence] = useState(null);
 
   // Un marcador de botín se saquea (pasa al inventario), no se "interactúa"
+  const reduced = useBoardReducedMotion();
   const isLoot = isLootInteraction(type, target);
   const skill = !isLoot && target.skill ? SKILLS.find((s) => s.index === target.skill) : null;
 
@@ -151,6 +154,7 @@ export default function InteractPanel({ type, target, campaignId, characterId, c
 
       {error && <p className="mb-2 text-xs text-blood">{error}</p>}
 
+      {isLoot && <Chest open={Boolean(looted)} reduced={reduced} />}
       {isLoot ? (
         looted ? (
           <div className="rounded-sm border border-gold/20 bg-night-950/60 p-2 text-sm">

@@ -6,6 +6,7 @@ import { boardSpells, usableItems, vitality } from '../domain/hud.js';
 import { HudIcon, ConditionIcon } from '../icons/HudIcon.jsx';
 import HudSlot, { useSlotKeys } from './HudSlot.jsx';
 import TurnResources from './TurnResources.jsx';
+import EffectHistory from './EffectHistory.jsx';
 import './tactical-hud.css';
 
 function DeathSaveDots({ saves }) {
@@ -48,6 +49,7 @@ export default function PlayerHud({
   const state = vitality(combatant, ratio);
   const shield = character?.inventory?.find((item) => item.slot === 'escudo');
   const dead = state === 'muerto';
+  const stateLabel = dead && combatant.kind === 'enemigo' ? 'derrotado' : state;
   const gated = combatActive && combatant;
   const act = control.act;
   const down = act.reason === 'inconsciente';
@@ -110,14 +112,14 @@ export default function PlayerHud({
       )}
 
       <div className="tactical-hud-identity">
-        <div key={hurtKey} className="tactical-portrait-frame" data-hurt={hurtKey > 0}>
+        <EffectHistory combatant={combatant} hurtKey={hurtKey}>
           {token.imageUrl ? <img src={token.imageUrl} alt="" /> :
             <HudIcon name={combatant.kind === 'enemigo' ? 'rival' : 'aliado'} />}
           {dead && <span className="hud-skull"><HudIcon name="envenenado" /></span>}
-        </div>
+        </EffectHistory>
         <div className="min-w-0 flex-1">
           <div className="tactical-eyebrow">
-            {state !== 'normal' && <strong>{state} · </strong>}
+            {state !== 'normal' && <strong>{stateLabel} · </strong>}
             {gated ? `Ronda ${round} · ${isMyTurn ? 'Tu turno' : 'En espera'}` : 'Exploración'}
           </div>
           <div className="flex items-center justify-between gap-1">
@@ -142,7 +144,7 @@ export default function PlayerHud({
           <div className="hud-conditions">
             {combatant.concentration && <span title={`Concentración · ${combatant.concentration}`}><HudIcon name="concentracion" /></span>}
             {combatant.stable && <span title="Estabilizado"><HudIcon name="estable" /></span>}
-            {combatant.conditions?.map((name) => (
+            {combatant.conditions?.filter((name) => !dead || name !== 'inconsciente').map((name) => (
               <ConditionIcon key={name} name={name} timer={combatant.timedConditions?.find((t) => t.condition === name)} />
             ))}
             {combatant.dying && <DeathSaveDots saves={combatant.deathSaves} />}
@@ -171,7 +173,7 @@ export default function PlayerHud({
               <HudIcon name="turno" />
               <span>Terminar turno<kbd>Espacio</kbd></span>
             </button>
-          ) : <span className="hud-wait">{dead ? 'Muerto' : 'Esperando turno'}</span>}
+          ) : <span className="hud-wait">{dead ? stateLabel : 'Esperando turno'}</span>}
         </div>
       )}
     </div>

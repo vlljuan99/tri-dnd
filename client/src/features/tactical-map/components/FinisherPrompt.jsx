@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { motion, useReducedMotion } from 'framer-motion';
+import { motion } from 'framer-motion';
+import { useBoardReducedMotion } from '../hooks/useBoardReducedMotion.js';
 import { useRoom } from '../../../store/socket.js';
 
 // «¿Cómo quieres hacerlo?» (Fase 4d): quien derriba a un enemigo describe el
@@ -12,7 +13,15 @@ export default function FinisherPrompt() {
   const request = useRoom((s) => s.finisherRequest);
   const sendFinisher = useRoom((s) => s.sendFinisher);
   const [text, setText] = useState('');
-  const reducir = useReducedMotion();
+  const reducir = useBoardReducedMotion();
+  const [ready, setReady] = useState(null);
+
+  // Deja ver la caída antes de cubrir el tablero con la narración.
+  useEffect(() => {
+    if (!request || reducir) return;
+    const timer = setTimeout(() => setReady(request), 1450);
+    return () => clearTimeout(timer);
+  }, [request, reducir]);
 
   useEffect(() => {
     setText('');
@@ -21,7 +30,7 @@ export default function FinisherPrompt() {
     return () => clearTimeout(timer);
   }, [request?.at, sendFinisher]);
 
-  if (!request) return null;
+  if (!request || (!reducir && request !== ready)) return null;
 
   function enviar(event) {
     event.preventDefault();

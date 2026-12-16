@@ -22,9 +22,9 @@ import {
 } from '../services/mapLibrary.js';
 import { notifyCampaignMap, notifyIfActive, notifyCombat, notifyCombatStarted, notifyBestiary } from '../services/liveMap.js';
 import { trySpendEnemyMovement } from '../services/turnEconomy.js';
-import { buildWalkableGrid, findPath, buildElevationMap } from '../services/pathfinding.js';
+import { movementRoute } from '../services/movementRoute.js';
 import { queueOpportunityAttacks } from '../services/opportunityAttacks.js';
-import { buildWallSet, isValidWallEdges } from '../services/walls.js';
+import { isValidWallEdges } from '../services/walls.js';
 import { fireRevealEvents } from '../services/events.js';
 import { mergeFluidEffects } from '../services/fluidRules.js';
 import { resolveFluidMovement } from '../services/fluidEffects.js';
@@ -49,18 +49,6 @@ function touchAndNotify(map) {
   notifyIfActive(map.campaign_id, map.id);
 }
 
-// Puertas cuyos extremos tocan alguna de estas salas (filas de map_rooms):
-// las de arista modifican el muro (abren/cierran) en el pathfinding.
-function doorsForRooms(mapId, rooms) {
-  const ids = rooms.map((r) => r.id);
-  if (!ids.length) return [];
-  const marks = ids.map(() => '?').join(',');
-  return db
-    .prepare(
-      `SELECT * FROM map_doors WHERE map_id = ? AND (from_room_id IN (${marks}) OR to_room_id IN (${marks}))`
-    )
-    .all(mapId, ...ids, ...ids);
-}
 
 // Biblioteca de mapas del editor de campaña (Fase 7.5). Solo el DM pasa por
 // aquí, incluso en lectura: los jugadores reciben el mapa activo ya filtrado
@@ -1003,17 +991,7 @@ mapsRouter.patch('/:mapId/fichas/:tokenId', (req, res) => {
     // economía que un jugador, ahora con el coste del camino real (terreno
     // difícil incluido). Si no hay camino se cae a la distancia en línea:
     // el DM conserva la libertad de recolocar la escena.
-    const floorRooms = db
-      .prepare('SELECT * FROM map_rooms WHERE floor_id = ?')
-      .all(currentRoom.floor_id);
-    const pathResult = findPath(
-      buildWalkableGrid(floorRooms, map.fluid_effects),
-      { x: token.x, y: token.y },
-      { x: nextX, y: nextY },
-      150,
-      buildWallSet(floorRooms, doorsForRooms(map.id, floorRooms)),
-      buildElevationMap(floorRooms)
-    );
+    const pathResult = movementRoute(map, currentRoom, token, { x: nextX, y: nextY });
     const distance = pathResult?.cost ?? Math.max(Math.abs(nextX - token.x), Math.abs(nextY - token.y));
     movementPath = pathResult
       ? [{ x: token.x, y: token.y }, ...pathResult.path]

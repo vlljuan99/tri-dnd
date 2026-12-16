@@ -37,10 +37,14 @@ const newBuffers = () => ({ positions: [], normals: [], uvs: [], colors: [], ind
 // los indicadores del tablero, y se distinguen por una sombra más profunda.
 export function buildTerrainSurface(room, gridSize, stone = false) {
   const terrain = roomTerrain(room);
+  const night = new Set((room.nightCells ?? []).map(([x,y]) => cellKey(x,y)));
+  const mask = [];
   const buffers = newBuffers();
   for (let row = 0; row < room.height; row += 1) {
     for (let col = 0; col < room.width; col += 1) {
       if (!terrain.active(col, row)) continue;
+      const dark = night.has(cellKey(col, row)) ? 1 : 0;
+      mask.push(dark, dark, dark, dark);
       const x0 = (room.col + col) * gridSize;
       const x1 = x0 + gridSize;
       const z0 = (room.row + row) * gridSize;
@@ -67,7 +71,9 @@ export function buildTerrainSurface(room, gridSize, stone = false) {
       buffers.indices.push(vertex, vertex + 2, vertex + 1, vertex, vertex + 3, vertex + 2);
     }
   }
-  return geometryFromBuffers(buffers);
+  const surface = geometryFromBuffers(buffers);
+  surface.setAttribute('nightVision', new Float32BufferAttribute(mask, 1));
+  return surface;
 }
 
 const SIDES = [

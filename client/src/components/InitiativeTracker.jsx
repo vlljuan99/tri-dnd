@@ -44,6 +44,7 @@ export default function InitiativeTracker({ campaignId, isDm, userId }) {
   const room = useRoom();
   const { combat } = room;
   const [ownerByCharId, setOwnerByCharId] = useState({});
+  const [ending, setEnding] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
   const [showPicker, setShowPicker] = useState(false);
   const [form, setForm] = useState({ name: '', initiative: '', hp: '', ac: '', monsterIndex: null });
@@ -210,7 +211,7 @@ export default function InitiativeTracker({ campaignId, isDm, userId }) {
                   Libre
                 </button>
                 <button
-                  onClick={() => room.endCombat()}
+                  onClick={() => setEnding(!ending)}
                   title="Termina el combate del todo y vacía el tracker"
                   className="rounded-sm border border-blood/50 px-2 py-0.5 text-xs text-blood hover:bg-blood/10"
                 >
@@ -222,6 +223,18 @@ export default function InitiativeTracker({ campaignId, isDm, userId }) {
         )}
       </div>
 
+      {ending && isDm && combat.active && (
+        <div className="border-y border-gold/30 bg-night-950 p-3 text-xs text-bone">
+          <p>Terminar el combate y vaciar la iniciativa</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {['victoria', 'derrota', 'neutral'].map((result) => (
+              <button key={result} className="rounded border border-gold/50 p-2 capitalize text-gold"
+                onClick={() => { setEnding(false); room.endCombat(result); }}>{result}</button>
+            ))}
+            <button onClick={() => setEnding(false)}>Cancelar</button>
+          </div>
+        </div>
+      )}
       <div className="flex-1 space-y-1.5 overflow-y-auto p-2">
         {combat.combatants.length === 0 && (
           <p className="pt-4 text-center text-xs italic text-bone/40">Sin combatientes todavía.</p>

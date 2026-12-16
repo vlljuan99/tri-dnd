@@ -1,7 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
 import { boardSpells, spellAvailability } from '../domain/hud.js';
 import HudSlot, { useSlotKeys } from './HudSlot.jsx';
-import { api } from '../../../api.js';
+import { useBoardSpell } from '../hooks/useBoardSpell.js';
 
 const AREA_LABEL = {
   sphere: 'esfera', cone: 'cono', cube: 'cubo', cylinder: 'cilindro', line: 'línea',
@@ -12,7 +11,7 @@ export default function SpellPanel({
   campaignId,
   selection,
   validation,
-  affectedNames,
+  affectedNames, allies, trace,
   busy,
   error,
   onSelect,
@@ -20,32 +19,12 @@ export default function SpellPanel({
   onCast,
   onClose,
 }) {
-  const [loadError, setLoadError] = useState('');
-  const [loadingSpell, setLoadingSpell] = useState(null);
+  const { choose, loadingSpell, loadError, setLoadError } = useBoardSpell(campaignId, onSelect);
   const keys = useSlotKeys(!selection);
-  const mounted = useRef(false);
-  useEffect(() => {
-    mounted.current = true;
-    return () => { mounted.current = false; };
-  }, []);
   const available = boardSpells(character);
   const slots = Object.entries(character?.spells?.slots ?? {}).filter(([, count]) => count > 0);
   const context = { character, combatant, control, combatActive };
   const casting = selection && spellAvailability(selection.data.casting_time, context);
-
-  async function choose(spell) {
-    setLoadingSpell(spell.index);
-    setLoadError('');
-    try {
-      const suffix = campaignId ? `?campaignId=${campaignId}` : '';
-      const detail = await api(`/srd/spells/${encodeURIComponent(spell.index)}${suffix}`);
-      if (mounted.current) onSelect({ spell, data: detail.data, slotLevel: Number(spell.level) || 0 });
-    } catch (cause) {
-      setLoadError(cause.message || 'No se pudo cargar el conjuro.');
-    } finally {
-      setLoadingSpell(null);
-    }
-  }
 
   return (
     <div ref={keys} className={`hud-panel absolute z-30 ${selection ? "hud-context hud-spell-aim left-3" : "hud-context left-1/2 -translate-x-1/2"} w-[22rem] max-w-[calc(100%-1.5rem)] overflow-y-auto rounded-sm border border-violet-300/45 bg-night-900/95 p-3 text-bone shadow-2xl backdrop-blur`}>
@@ -117,6 +96,12 @@ export default function SpellPanel({
                 ? 'Pulsa una casilla para colocar el centro o elegir la dirección.'
                 : 'Elige una criatura en el tablero.'}
           </p>
+          {selection.aim && <div className="mt-1 text-xs text-violet-200" role="status">
+            <p>{casting.cost} · {Number(selection.spell.level) ? 'Espacio N' + selection.slotLevel + ' · descuento manual' : 'Truco'}</p>
+            {trace?.block ? <p className="text-orange-300">{trace.block.label}</p>
+              : trace?.cover.length > 0 && <p>Posible cobertura por {trace.cover.join(', ')} · decide el DM</p>}
+            {allies?.length > 0 && <p className="font-semibold text-orange-300">Riesgo de fuego amigo · {allies.join(', ')}</p>}
+          </div>}
           {!selection.aim && casting.reason && <p role="alert" className="text-sm text-red-200">{casting.reason}</p>}
           {selection.aim && (selection.area || selection.target) && <div className="mt-2 flex items-center gap-2">
             {Number(selection.spell.level) > 0 && (

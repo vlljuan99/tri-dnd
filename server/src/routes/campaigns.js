@@ -26,9 +26,8 @@ import { listCustomRows, serializeCustomEntry } from '../services/customLibrary.
 import { lootMarkerInto } from '../services/loot.js';
 import { grantCampaignLevel } from '../services/leveling.js';
 import { restCampaign, setCampaignClock } from '../services/rest.js';
-import { buildWalkableGrid, findPath, buildElevationMap } from '../services/pathfinding.js';
-import { queueOpportunityAttacks } from '../services/opportunityAttacks.js';
-import { buildWallSet } from '../services/walls.js';
+import { movementRoute, pathInView } from '../services/movementRoute.js';
+import { previewOpportunities, queueOpportunityAttacks } from '../services/opportunityAttacks.js';
 import { fireRevealEvents } from '../services/events.js';
 import { resolveFluidMovement } from '../services/fluidEffects.js';
 import { resolveHazardMovement } from '../services/hazardZones.js';
@@ -1110,6 +1109,52 @@ campaignsRouter.get('/:id/mapa-activo', (req, res) => {
   });
 });
 
+// Solo se devuelven el paso de salida y la referencia visible del rival.
+// Las opciones de ataque, fichas y alcances concretos se quedan en servidor.
+campaignsRouter.post('/:id/mapa-activo/amenazas', (req, res) => {
+  const campaignId = req.params.id;
+  const membership = getMembership(campaignId, req.user.id);
+  if (!membership) return res.status(403).json({ error: 'No perteneces a esta campaña' });
+  const isDm = membership.role === 'dm';
+  const { characterId, mapTokenId, floorId, path } = req.body ?? {};
+  const invalid = () => res.status(400).json({ error: 'No se ha podido comprobar ese recorrido' });
+  if (!Array.isArray(path) || path.length < 2 || path.length > 151 ||
+      path.some((p) => !Number.isInteger(p?.x) || !Number.isInteger(p?.y)) ||
+      !Number.isInteger(isDm ? mapTokenId : characterId)) return invalid();
+  const mapId = getActiveMapId(campaignId);
+  const map = mapId && getMap(campaignId, mapId);
+  if (!map) return invalid();
+  const token = isDm
+    ? db.prepare(`SELECT t.* FROM map_tokens t JOIN map_rooms r ON r.id = t.room_id
+        JOIN map_floors f ON f.id = r.floor_id WHERE f.map_id = ? AND t.id = ? AND t.kind = 'enemigo'`)
+        .get(mapId, mapTokenId)
+    : db.prepare(`SELECT t.* FROM map_character_tokens t JOIN characters c ON c.id = t.character_id
+        WHERE t.map_id = ? AND t.character_id = ? AND c.campaign_id = ? AND c.user_id = ?`)
+        .get(mapId, characterId, campaignId, req.user.id);
+  if (!token || token.x !== path[0].x || token.y !== path[0].y) return invalid();
+  const room = db.prepare('SELECT * FROM map_rooms WHERE id = ?').get(token.room_id);
+  if (!room || room.floor_id !== floorId) return invalid();
+  const view = isDm ? null : serializeMapForPlayer(map, req.user.id);
+  if (view && !pathInView(view, floorId, path)) return invalid();
+  const destination = path.at(-1);
+  const route = movementRoute(map, room, token, destination, { player: !isDm });
+  if (!route || route.path.length !== path.length - 1 ||
+      route.path.some((p, i) => p.x !== path[i + 1].x || p.y !== path[i + 1].y)) return invalid();
+  if (isDm && (token.hidden || (!room.revealed && !db.prepare(
+    'SELECT 1 FROM map_rooms WHERE floor_id = ? AND revealed = 1 AND ? BETWEEN x AND x + width - 1 AND ? BETWEEN y AND y + height - 1'
+  ).get(floorId, destination.x, destination.y)))) return res.json({ threats: [] });
+  const moverCombatant = isDm
+    ? db.prepare('SELECT * FROM combatants WHERE campaign_id = ? AND map_token_id = ?').get(campaignId, mapTokenId)
+    : db.prepare("SELECT * FROM combatants WHERE campaign_id = ? AND kind = 'pj' AND character_id = ?").get(campaignId, characterId);
+  const threats = previewOpportunities({
+    campaignId, floorId, path, moverCombatant,
+    moverKind: isDm ? 'marcador' : 'personaje',
+    moverCharacterId: isDm ? null : characterId,
+    visibleMarkers: view && new Set(view.tokens.map((candidate) => candidate.id)),
+  });
+  res.json({ threats });
+});
+
 // Mover el token de un personaje en el mapa activo: el dueño del personaje
 // o el DM. La casilla de destino debe ser una casilla activa de una sala de
 // la misma planta; el jugador además solo puede pisar salas reveladas.
@@ -1172,27 +1217,7 @@ campaignsRouter.post('/:id/mapa-activo/personajes/:characterId/mover', (req, res
   // turno; el DM mueve sin restricción (reposiciona la escena a placer).
   let movementPath = [{ x: token.x, y: token.y }, { x, y }];
   if (!isDm) {
-    const traversable = db
-      .prepare('SELECT * FROM map_rooms WHERE floor_id = ? AND (revealed = 1 OR id = ?)')
-      .all(currentRoom.floor_id, token.room_id);
-    const traversableIds = traversable.map((r) => r.id);
-    const traversableDoors = traversableIds.length
-      ? db
-          .prepare(
-            `SELECT * FROM map_doors WHERE map_id = ? AND (from_room_id IN (${traversableIds
-              .map(() => '?')
-              .join(',')}) OR to_room_id IN (${traversableIds.map(() => '?').join(',')}))`
-          )
-          .all(activeMapId, ...traversableIds, ...traversableIds)
-      : [];
-    const pathResult = findPath(
-      buildWalkableGrid(traversable, activeMap?.fluid_effects),
-      { x: token.x, y: token.y },
-      { x, y },
-      150,
-      buildWallSet(traversable, traversableDoors),
-      buildElevationMap(traversable)
-    );
+    const pathResult = movementRoute(activeMap, currentRoom, token, { x, y }, { player: true });
     if (!pathResult) {
       return res.status(400).json({ error: 'No hay camino hasta esa casilla' });
     }

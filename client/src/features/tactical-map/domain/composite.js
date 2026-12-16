@@ -112,6 +112,7 @@ export function composeBoardFromMap(map, preferredFloorId) {
       hp: Number.isInteger(t.hp) ? t.hp : null,
       hpMax: Number.isInteger(t.hpMax) ? t.hpMax : null,
       // Avatar del jefe (personaje kind='boss') enlazado, si lo hay
+      ...(t.bossIntroShown && t.bossIntro ? { presentedBoss: true } : {}),
       imageUrl: t.avatarUrl || undefined,
       visible: true,
     }));
@@ -195,6 +196,7 @@ export function composeBoardFromMap(map, preferredFloorId) {
       elevationCells: r.elevationCells ?? [],
       // Fuentes de luz manuales [col, fila] (braseros, velas...)
       lightCells: r.lightCells ?? [],
+      nightCells: r.nightCells ?? [],
       // Fluidos [col, fila, tipo]: capa animada y casillas con reglas.
       fluidCells: r.fluidCells ?? [],
       // Solo el DM recibe salas sin revelar: se pintan atenuadas

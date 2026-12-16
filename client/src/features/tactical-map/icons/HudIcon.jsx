@@ -1,6 +1,10 @@
 import { conditionLabel } from '../domain/conditions.js';
 
-const glyphs = {
+export const glyphs = {
+  esquivar: 'M12 3.5 5 6v5.5c0 4.2 2.9 7.6 7 9 4.1-1.4 7-4.8 7-9V6l-7-2.5Z',
+  destrabarse: 'M4 12h7m0 0-2.5-2.5M11 12l-2.5 2.5 M20 12h-4 M14 5.5v13',
+  correr: 'M13 4.5a1.4 1.4 0 1 0 0-.1Z M9 21l2.5-5-2-2.5.5-4L7 11l-1 3 m10 9.5 3.5-1.5 2.5 2 3 .5 m13.5 13.5 2 2.5 1.5 4',
+  ayudar: 'M7 11.5V7.8a1.3 1.3 0 0 1 2.6 0V11 M9.6 10.5V6.3a1.3 1.3 0 0 1 2.6 0v4.2 M12.2 10.6V7.2a1.3 1.3 0 0 1 2.6 0v4.6 M14.8 11.6V9.4a1.3 1.3 0 0 1 2.6 0v4.1c0 3.6-2.4 6.5-5.8 6.5-2.4 0-3.6-1.1-5-3.3L4.8 14a1.3 1.3 0 0 1 2.2-1.4L7 11.5',
   envenenado: 'M6 17A9 9 0 1 1 18 17v4H6zM9 18v3m6-3v3M7 9l2 2m0-2-2 2m8-2 2 2m0-2-2 2m-4 4 1-2 1 2',
   derribado: 'M4 20h16M12 3v10m-5-5 5 5 5-5M4 16h16',
   agarrado: 'M4 18V8h4v4-8h4v8-9h4v9-6h4v10l-4 6H9zM4 12h6l4 4-4 1',
@@ -36,14 +40,6 @@ export function HudIcon({ name }) {
     'aria-hidden': true,
   };
   switch (name) {
-    case 'correr':
-      return <svg {...common}><path d="M13 4.5a1.4 1.4 0 1 0 0-.1Z" /><path d="M9 21l2.5-5-2-2.5.5-4L7 11l-1 3" /><path d="m10 9.5 3.5-1.5 2.5 2 3 .5" /><path d="m13.5 13.5 2 2.5 1.5 4" /></svg>;
-    case 'esquivar':
-      return <svg {...common}><path d="M12 3.5 5 6v5.5c0 4.2 2.9 7.6 7 9 4.1-1.4 7-4.8 7-9V6l-7-2.5Z" /></svg>;
-    case 'destrabarse':
-      return <svg {...common}><path d="M4 12h7m0 0-2.5-2.5M11 12l-2.5 2.5" /><path d="M20 12h-4" /><path d="M14 5.5v13" /></svg>;
-    case 'ayudar':
-      return <svg {...common}><path d="M7 11.5V7.8a1.3 1.3 0 0 1 2.6 0V11" /><path d="M9.6 10.5V6.3a1.3 1.3 0 0 1 2.6 0v4.2" /><path d="M12.2 10.6V7.2a1.3 1.3 0 0 1 2.6 0v4.6" /><path d="M14.8 11.6V9.4a1.3 1.3 0 0 1 2.6 0v4.1c0 3.6-2.4 6.5-5.8 6.5-2.4 0-3.6-1.1-5-3.3L4.8 14a1.3 1.3 0 0 1 2.2-1.4L7 11.5" /></svg>;
     case 'buscar':
       return <svg {...common}><circle cx="10.5" cy="10.5" r="6" /><path d="m15 15 5 5" /><path d="M10.5 7.5v6m-3-3h6" /></svg>;
     case 'conjuros':

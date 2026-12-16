@@ -3,7 +3,7 @@ import { fluidTypeAtBoardCell, normalizeFluidEffects } from './fluids.js';
 
 const key = (x, y) => `${x},${y}`;
 
-function lineBlocked(x0, y0, x1, y1, blocksSight, walls) {
+function lineBlocked(x0, y0, x1, y1, blocksSight, walls, trace) {
   const dx = Math.abs(x1 - x0);
   const dy = Math.abs(y1 - y0);
   const sx = x0 < x1 ? 1 : -1;
@@ -24,8 +24,17 @@ function lineBlocked(x0, y0, x1, y1, blocksSight, walls) {
       err += dx;
       y += sy;
     }
-    if (wallBlocksStep(walls, px, py, x, y)) return true;
-    if (!(x === x1 && y === y1) && blocksSight(x, y)) return true;
+    if (wallBlocksStep(walls, px, py, x, y)) {
+      if (trace) trace.block = { col: (px + x) / 2, row: (py + y) / 2, label: 'Muro o puerta cerrada' };
+      return true;
+    }
+    if (!(x === x1 && y === y1)) {
+      if (blocksSight(x, y)) {
+        if (trace) trace.block = { col: x, row: y, label: 'Obstáculo o zona sin visión' };
+        return true;
+      }
+      trace?.cells.push({ col: x, row: y });
+    }
   }
   return false;
 }
@@ -56,6 +65,20 @@ export function sightFrom(map, from) {
   if (!context.existing.has(key(from.col, from.row))) return () => false;
   return (to) => context.existing.has(key(to.col, to.row))
     && !lineBlocked(from.col, from.row, to.col, to.row, context.blocksSight, context.walls);
+}
+
+// La interposición es una pista para el DM, nunca una bonificación automática.
+export function shotTrace(map, from, to) {
+  const { blocksSight, walls } = boardSightContext(map);
+  const trace = { block: null, cells: [], cover: [] };
+  lineBlocked(from.col, from.row, to.col, to.row, blocksSight, walls, trace);
+  for (const token of map.tokens ?? []) {
+    if (!token.visible || !(token.characterId || ['enemigo', 'aliado'].includes(token.kind))) continue;
+    const col = Math.floor(token.position.x / map.gridSize);
+    const row = Math.floor(token.position.z / map.gridSize);
+    if (trace.cells.some((c) => c.col === col && c.row === row)) trace.cover.push(token.name);
+  }
+  return trace;
 }
 
 export function hasBoardLineOfSight(map, from, to) {

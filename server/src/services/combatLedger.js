@@ -12,7 +12,7 @@ const ledgers = new Map();
 function ledgerFor(campaignId) {
   const key = Number(campaignId);
   if (!ledgers.has(key)) {
-    ledgers.set(key, { actors: new Map(), finalBlows: [], fallen: [] });
+    ledgers.set(key, { actors: new Map(), drops: [], finalBlows: [], fallen: [] });
   }
   return ledgers.get(key);
 }
@@ -40,6 +40,16 @@ export function recordRoll(campaignId, roll) {
   }
 }
 
+export function recordRecovery(campaignId, name, amount) {
+  if (!name || !(amount > 0)) return;
+  const entry = actor(ledgerFor(campaignId), name);
+  entry.recovered = (entry.recovered ?? 0) + amount;
+}
+
+export function recordDrop(campaignId, id) {
+  if (id) ledgerFor(campaignId).drops.push(id);
+}
+
 export function recordFinalBlow(campaignId, { by, target }) {
   if (!by || !target) return;
   ledgerFor(campaignId).finalBlows.push({ by, target });
@@ -65,9 +75,10 @@ export function takeSummary(campaignId, { pcNames = [], rounds = null } = {}) {
   const actors = [...ledger.actors.values()];
   const party = actors.filter((entry) => pcs.has(entry.name)).sort(byDamage);
   const enemies = actors.filter((entry) => !pcs.has(entry.name)).sort(byDamage);
-  if (!party.length && !enemies.length && !ledger.finalBlows.length && !ledger.fallen.length) return null;
+  if (!party.length && !enemies.length && !ledger.finalBlows.length && !ledger.fallen.length && !ledger.drops.length) return null;
   return {
     rounds,
+    drops: ledger.drops,
     party,
     enemies,
     finalBlows: ledger.finalBlows.filter((blow) => pcs.has(blow.by)),
@@ -79,7 +90,7 @@ export function takeSummary(campaignId, { pcNames = [], rounds = null } = {}) {
 export function summaryForPlayer(summary) {
   if (!summary) return null;
   // eslint-disable-next-line no-unused-vars
-  const { enemies, ...rest } = summary;
+  const { enemies, drops, recipients, ...rest } = summary;
   return rest;
 }
 

@@ -3,10 +3,29 @@ import assert from 'node:assert/strict';
 import {
   absorbTemporaryHitPoints,
   damageDetailForViewer,
+  damageVisual,
   damageAdjustmentText,
   resolveDamageComponents,
   sanitizeDamageComponents,
 } from '../damageResolution.js';
+
+test('el aviso de defensa distingue la inmunidad de una salvación sin exponer reservas enemigas', () => {
+  const enemy = { kind: 'marcador', token: { id: 8, hp_current: 91, hp_temp: 9 } };
+  const immune = resolveDamageComponents([{ type: 'fire', amount: 5 }], { immunities: ['fire'] });
+  assert.deepEqual(damageVisual(enemy, immune), {
+    type: 'defense', mapTokenId: 8, value: 0, defenses: ['immunity'], absorbed: false, save: null,
+  });
+  assert.equal(damageVisual(enemy, null, { save: 'avoid' }).type, 'defense');
+  assert.equal(damageVisual(enemy, null), null);
+  const mixed = resolveDamageComponents([
+    { type: 'cold', amount: 8 }, { type: 'fire', amount: 2 },
+  ], { resistances: ['cold'], immunities: ['fire'] });
+  assert.deepEqual(damageVisual(enemy, mixed, { absorbed: 3, save: 'half' }), {
+    type: 'damage', mapTokenId: 8, value: 4, defenses: ['resistance', 'immunity'], absorbed: true, save: 'half',
+  });
+  const player = { kind: 'personaje', character: { id: 1 } };
+  assert.equal(damageVisual(player, mixed, { absorbed: 3 }).absorbed, 3);
+});
 
 test('resistencia redondea hacia abajo, vulnerabilidad duplica e inmunidad anula', () => {
   const result = resolveDamageComponents(

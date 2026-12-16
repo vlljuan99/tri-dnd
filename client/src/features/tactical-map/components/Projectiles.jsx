@@ -1,6 +1,9 @@
 import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
+import { useBoardReducedMotion } from '../hooks/useBoardReducedMotion.js';
+import { tokenGroundY } from '../domain/elevation.js';
+import { flightPath } from '../domain/spellFx.js';
 import { flightDuration, resolveProjectile } from '../domain/projectiles.js';
 
 // El disparo que cruza el tablero. Hasta ahora un ataque a distancia quitaba
@@ -10,29 +13,25 @@ import { flightDuration, resolveProjectile } from '../domain/projectiles.js';
 // Sale de quien dispara y llega a quien recibe; si el ataque falla, pasa de
 // largo y se pierde un poco más allá, que es la forma más barata de leer un
 // fallo sin texto.
-function Flight({ flight, gridSize, createdAt }) {
+function Flight({ flight, gridSize, createdAt, elevation }) {
   const groupRef = useRef(null);
   const materialRef = useRef(null);
   const { look } = flight;
 
   const path = useMemo(() => {
-    const start = new THREE.Vector3(flight.from.position.x, 0.35, flight.from.position.z);
-    const target = new THREE.Vector3(flight.to.position.x, 0.35, flight.to.position.z);
-    const distance = start.distanceTo(target) / gridSize;
-    // Un fallo no se para en seco sobre el objetivo: lo pasa de largo.
-    const end = flight.hit
-      ? target
-      : target.clone().add(target.clone().sub(start).normalize().multiplyScalar(gridSize * 1.6));
-    return { start, end, distance, duration: flightDuration(distance, flight.kind) };
-  }, [flight, gridSize]);
+    const point = ({ position }) => new THREE.Vector3(position.x, tokenGroundY(elevation, position, gridSize), position.z);
+    const start = point(flight.from);
+    const target = point(flight.to);
+    const distance = Math.hypot(target.x - start.x, target.z - start.z) / gridSize;
+    return { start, end: target, at: flightPath(start, target, gridSize, !flight.hit && !flight.deflected), duration: flightDuration(distance, flight.kind) };
+  }, [flight, gridSize, elevation]);
 
   useFrame(() => {
     if (!groupRef.current) return;
     const age = Date.now() - createdAt;
     const t = Math.min(1, age / path.duration);
-    groupRef.current.position.copy(path.start).lerp(path.end, t);
-    // Arco de tiro: sube y baja: sin él, un disparo largo se ve rastrero.
-    groupRef.current.position.y = 0.35 + Math.sin(t * Math.PI) * Math.min(1.1, path.distance * 0.12);
+    groupRef.current.visible = t < 1;
+    path.at(t, groupRef.current.position);
     if (look.spin) groupRef.current.rotation.z = age * 0.02;
     if (materialRef.current) {
       // Se desvanece justo al final del vuelo, y más deprisa si ha fallado.
@@ -75,16 +74,18 @@ function Flight({ flight, gridSize, createdAt }) {
   );
 }
 
-export default function Projectiles({ visuals = [], tokens = [], gridSize = 1 }) {
+export default function Projectiles({ visuals = [], tokens = [], gridSize = 1, elevation }) {
+  const reduced = useBoardReducedMotion();
+  if (reduced) return null;
   const flights = visuals
     .filter((visual) => visual.type === 'proyectil')
     .map((visual) => {
       const resolved = resolveProjectile(visual, tokens);
-      return resolved ? { ...resolved, id: visual.id, kind: visual.kind, createdAt: visual.createdAt } : null;
+      return resolved ? { ...resolved, deflected: visual.deflected, id: visual.id, kind: visual.kind, createdAt: visual.createdAt } : null;
     })
     .filter(Boolean);
 
   return flights.map((flight) => (
-    <Flight key={flight.id} flight={flight} gridSize={gridSize} createdAt={flight.createdAt} />
+    <Flight key={flight.id} flight={flight} gridSize={gridSize} createdAt={flight.createdAt} elevation={elevation} />
   ));
 }
