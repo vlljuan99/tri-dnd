@@ -1,5 +1,9 @@
 # Hoja de ruta de TriDnD
 
+> **17-dic-2026.** El [índice de GitHub](https://github.com/vlljuan99/tri-dnd/issues/15) organiza las tareas abiertas, dependencias y propuestas pendientes de decisión. Para colaborar consulta [CONTRIBUTING.md](CONTRIBUTING.md). Las casillas históricas reflejan el estado al escribir cada fase.
+>
+> La versión `00339b6` ya está integrada en `master` y desplegada. Incluye la portada, el HUD visual, los menús interiores, el Salón de héroes y la primera entrega de figuras articuladas de PJ y enemigos. El plan de miniaturas sigue describiendo trabajo adicional. No reconstruir desde cero esas pantallas ni asumir que se aprobó todo el plan.
+
 Desarrollo por fases, confirmando con el usuario entre fases (ver contexto completo en [CLAUDE.md](CLAUDE.md)). El desarrollo cotidiano es local y existe una beta privada desplegada; publicar una revisión sigue siendo una fase explícita y manual.
 
 Este documento es el **estado e historial** del proyecto. La visión de producto, los cuatro dominios y el backlog arquitectónico (economía, servicios del mundo, interactivos, motor de tiradas, contenedores, objetos mágicos, misiones, disparadores…) viven en [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md), para que esta hoja de ruta no se vuelva inmanejable.

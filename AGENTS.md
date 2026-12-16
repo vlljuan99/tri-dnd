@@ -1,5 +1,7 @@
 # TriDnD — contexto para Codex
 
+Para colaborar desde un fork, lee [CONTRIBUTING.md](CONTRIBUTING.md) y el [índice de tareas](https://github.com/vlljuan99/tri-dnd/issues/15). Parte de `master`, revisa la épica, las dependencias y los PR activos. Contrasta los documentos históricos con las pruebas y el código. Las propuestas «por decidir» requieren decisión del mantenedor antes de implementarlas.
+
 Mesa de juego virtual de D&D 5e para un grupo de ~4-6 amigos: fichas de personaje siempre a mano (también en el móvil, en partidas presenciales), sesiones online con chat, tiradas compartidas, tracker de iniciativa y mapa táctico con niebla de guerra. La voz va aparte (Discord); esta app no la gestiona.
 
 **Desarrollo local y publicación explícita.** El trabajo cotidiano se verifica en local. Existe una beta privada en el VPS Hetzner detrás de Caddy, pero nunca se despliega por iniciativa propia: solo cuando el usuario lo pida expresamente. El flujo versionado, backup y rollback vive en `deploy/README.md` y `.github/workflows/deploy.yml`.

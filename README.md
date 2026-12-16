@@ -4,7 +4,15 @@ Mesa de juego virtual para D&D 5e pensada para un grupo de amigos: fichas de per
 
 **Estado**: beta privada avanzada. Ya están operativos el taller y archivo del DM, fichas semiautomáticas, compendio en español, mapas de mundo y tácticos, niebla de guerra filtrada en servidor, combate por turnos, conjuros, eventos, botín, plantillas y escaramuzas preparadas. El cierre real sigue siendo el pulido y la prueba completa con el grupo; consulta [ROADMAP.md](ROADMAP.md) para el detalle.
 
-**Documentación**: [ROADMAP.md](ROADMAP.md) (estado e historial), [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md) (visión de producto, dominios y backlog arquitectónico) y [docs/VERTICAL-SLICE.md](docs/VERTICAL-SLICE.md) (el objetivo de desarrollo en curso). El motor de reglas usa **D&D 5e edición 2014 (SRD 5.1)**.
+## Participar en el proyecto
+
+El repositorio es público y la partida de la beta es privada. Puedes colaborar desde un fork con cuentas ficticias en local. El código propio se distribuye bajo [MIT](LICENSE). Consulta [créditos y límites](NOTICE.md) para el SRD, traducciones y recursos.
+
+- [Mapa de épicas y dependencias](https://github.com/vlljuan99/tri-dnd/issues/15) · [Primeras tareas](https://github.com/vlljuan99/tri-dnd/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22) · [Hitos](https://github.com/vlljuan99/tri-dnd/milestones)
+- [Guía de contribución y ejemplo para asistentes](CONTRIBUTING.md) · [Instrucciones del repositorio](AGENTS.md) · [Comunicación privada de problemas de seguridad](SECURITY.md)
+- [Historial](ROADMAP.md) · [Arquitectura](docs/ARQUITECTURA.md) · [Primera entrega completa](docs/VERTICAL-SLICE.md) · [Propuestas](docs/MEJORAS.md)
+
+El motor de reglas usa **D&D 5e edición 2014 (SRD 5.1)**.
 
 ## Stack
 
