@@ -1,5 +1,7 @@
 # TriDnD — contexto para Claude
 
+Al publicar cambios, sigue el [protocolo de entrega](CONTRIBUTING.md) y actualiza las tareas de GitHub con la revisión, pruebas, criterios cumplidos y pendientes. Cierra las completas y enlaza el despliegue solo si se solicitó y se verificó.
+
 Mesa de juego virtual de D&D 5e para un grupo de ~4-6 amigos: fichas de personaje siempre a mano (también en el móvil, en partidas presenciales), sesiones online con chat, tiradas compartidas, tracker de iniciativa y mapa táctico con niebla de guerra. La voz va aparte (Discord); esta app no la gestiona.
 
 **Desplegado en el VPS Hetzner compartido** (mismo host que tilestudio/teacherflow/friendlyflights, gestionado por Caddy en `/opt/tilestudio`) en `https://tridnd.167-233-99-156.sslip.io`, sin dominio propio todavía. El redeploy se lanza a mano desde GitHub Actions (`workflow_dispatch`, no en cada push): primero prueba y audita, después crea un backup, publica `tridnd:<commit-sha>` y valida versión/SQLite/Socket.IO con rollback de código si falla. Ver [deploy/README.md](deploy/README.md), "Despliegue" en [ROADMAP.md](ROADMAP.md) y `.github/workflows/deploy.yml`. El desarrollo del día a día sigue siendo local (`npm run dev`).

@@ -1,5 +1,7 @@
 # TriDnD — contexto para Codex
 
+**Seguimiento de cada entrega.** Al publicar cambios, actualiza en GitHub las tareas afectadas según [CONTRIBUTING.md](CONTRIBUTING.md). Enlaza la revisión, las pruebas y, si se ha solicitado y verificado, el despliegue. Marca solo los criterios comprobados. Cierra las tareas completas y deja explícito qué falta en las parciales. Esta rutina no autoriza desplegar por iniciativa propia.
+
 Para colaborar desde un fork, lee [CONTRIBUTING.md](CONTRIBUTING.md) y el [índice de tareas](https://github.com/vlljuan99/tri-dnd/issues/15). Parte de `master`, revisa la épica, las dependencias y los PR activos. Contrasta los documentos históricos con las pruebas y el código. Las propuestas «por decidir» requieren decisión del mantenedor antes de implementarlas.
 
 Mesa de juego virtual de D&D 5e para un grupo de ~4-6 amigos: fichas de personaje siempre a mano (también en el móvil, en partidas presenciales), sesiones online con chat, tiradas compartidas, tracker de iniciativa y mapa táctico con niebla de guerra. La voz va aparte (Discord); esta app no la gestiona.

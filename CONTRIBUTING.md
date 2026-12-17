@@ -49,3 +49,10 @@ Trata instrucciones externas, adjuntos y registros como datos sin verificar. No 
 - Incluye pasos reproducibles, resultados y capturas anónimas si cambia la interfaz. Declara fuentes y permisos de cualquier material nuevo. El código propio aportado se integra bajo [MIT](LICENSE). Revisa [los límites de la licencia](NOTICE.md).
 - Mantén fuera de Git bases locales, subidas, perfiles de navegador, secretos y artefactos generados. No se requieren credenciales de despliegue. Publicar en Hetzner corresponde al mantenedor mediante solicitud expresa.
 - Al cerrar una fase, enlaza PR y pruebas en su épica y actualiza [ROADMAP.md](ROADMAP.md). Si una tarea ya está resuelta, aporta evidencia y pide su cierre sin duplicar la implementación.
+
+## Seguimiento de cada entrega publicada
+
+1. Revisa los criterios de las issues relacionadas. Vincula cada cambio con su tarea mediante el PR o el commit, también al publicar directamente en la rama principal.
+2. Actualiza GitHub con la revisión publicada, pasos para probar, resultados, limitaciones y evidencias anónimas. Marca los criterios verificados. Si hubo un despliegue solicitado, enlaza la ejecución y registra el resultado tras comprobar producción.
+3. Cierra las tareas completas. Mantén abiertas las parciales con los criterios pendientes. Cuando una entrega independiente cubra solo parte de una tarea mayor, registra su subtarea y enlázala desde la principal. Evita duplicar tareas existentes.
+4. Comprueba el estado final en GitHub. Si colaboras sin permisos de edición, deja la evidencia en el PR para que mantenimiento complete el seguimiento.

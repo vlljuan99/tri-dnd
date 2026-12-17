@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api.js';
-import HeroHall from '../features/hero-hall/HeroHall.jsx';
+import HeroHall, { FigureBoundary, supportsFigure } from '../features/hero-hall/HeroHall.jsx';
 import ConfirmationDialog from '../components/ConfirmationDialog.jsx';
 import { srdCampaignPath } from '../lib/srdCampaign.js';
 
+const PrimordialGallery = lazy(() => import('../features/hero-hall/PrimordialGallery.jsx'));
 const DM_CATEGORY_LABELS = {
   enemigo: 'Enemigo',
   jefe: 'Jefe',
@@ -61,6 +62,7 @@ export default function CharactersPage() {
   const [classifyingId, setClassifyingId] = useState(null);
   const [names, setNames] = useState({});
   const [dmView, setDmView] = useState(false);
+  const [dragonOpen, setDragonOpen] = useState(false);
   const [removing, setRemoving] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const navigate = useNavigate();
@@ -247,6 +249,15 @@ export default function CharactersPage() {
                 </button>
               </div>
             </div>
+            <button type="button" className="hero-upgrade mb-4" disabled={!supportsFigure()}
+              title={supportsFigure() ? 'Abrir exposición 3D' : 'La exposición necesita WebGL'} onClick={()=>setDragonOpen(true)}>
+              Ver dragón primordial
+            </button>
+            {dragonOpen && <Suspense fallback={<p>Preparando la miniatura…</p>}>
+              <FigureBoundary fallback={<p role="alert">No se pudo cargar la figura 3D.</p>}>
+                <PrimordialGallery onClose={()=>setDragonOpen(false)} />
+              </FigureBoundary>
+            </Suspense>}
             {dmCharacters.length === 0 ? (
               <p className="rounded-md border border-dashed border-ink/20 p-4 text-sm italic text-ink/55">
                 Aún no tienes PNJ, enemigos ni jefes con ficha propia.

@@ -1,11 +1,21 @@
 // Usar solo la identidad pública del marcador. Un índice privado, la ficha del DM
 // o el botín no deben anticipar la verdadera naturaleza de una criatura.
+function publicName(name) {
+  return String(name ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+}
+
+const primordial = /\b(dragon primordial|primordial dragon)\b/;
+export function isPrimordialToken(token) {
+  return token.visible && token.kind === 'enemigo' && primordial.test(publicName(token.name));
+}
+
 export function enemyVisual(name) {
-  const key = String(name ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+  const key = publicName(name);
   const foe = (creature, race, style, primary, paint, armor = null, secondary = null) =>
     ({ creature, race, style, primary, secondary, armor, paint: { cloth: 'wine', base: 'slate', ...paint } });
   if (/\b(lobo|loba|wolf|huargo|worg|pantera|mastin)\b/.test(key)) return foe('wolf','human','ranger');
   if (/\b(arana|spider)\b/.test(key)) return foe('spider','human','rogue');
+  if (primordial.test(key)) return foe('primordial','dragonborn','fighter');
   if (/\b(dragon|draco|wyvern|guiverno)\b/.test(key)) return foe('dragon','dragonborn','fighter');
   if (/esqueleto|skeleton|duodecimo silente|\bwight\b/.test(key)) return foe('skeleton','human','fighter','sword',{},null,'shield');
   if (/ghoul|gul\b|zombi|muerto viviente/.test(key)) return foe('ghoul','half-orc','monk',null,{ skin:'ash', hair:'bald', cloth:'coal', pose:'advance', physique:'slim' });

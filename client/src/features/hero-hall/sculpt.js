@@ -4,6 +4,7 @@ import {
 } from 'three';
 import { sculptBeast, sculptUndead, monsterCrest } from './creatures.js';
 import { paintModel, paints } from './palette.js';
+import { sculptPrimordial } from './primordial.js';
 
 const leather = '#533427', boot = '#332325', metal = '#8092a1', black = '#221d24', ivory = '#ecd6ac';
 const up = new Vector3(0,1,0);
@@ -286,6 +287,7 @@ function accessory({ rod, orb, block, ring, small }, kind, [x,y,z], m, s) {
 }
 
 export function sculpt(visual, small = false) {
+  if (visual.creature === 'primordial') return sculptPrimordial(!small);
   const m = paintModel(visual);
   const tools = workbench(small);
   const { rod, orb, band, ring } = tools;

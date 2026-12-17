@@ -114,6 +114,7 @@ export default function MapControls({
   editorHref,
   showArchive,
   figures, onFigures,
+  dragonSpan, onDragonSpan,
   cinema, onCinema,
   onCenter,
   onZoomIn,
@@ -215,6 +216,12 @@ export default function MapControls({
             className="col-span-3 min-h-8 rounded-sm border border-gold/30 bg-night-950/60 text-xs text-gold hover:bg-gold/15">
             {figures ? 'Miniaturas 3D' : 'Retratos 2D'}
           </button>
+          {figures && dragonSpan && <button type="button" onClick={onDragonSpan}
+            title="Envergadura visual en esta pantalla. La peana conserva su casilla."
+            aria-label={'Escala visual del dragón · '+dragonSpan+' casillas'}
+            className="col-span-3 min-h-8 rounded-sm border border-gold/30 bg-night-950/60 text-xs text-gold hover:bg-gold/15">
+            Dragón · {dragonSpan === 9 ? 'Titán' : dragonSpan === 5 ? 'Grande' : 'Mini'}
+          </button>}
         </div>
       </div>
 

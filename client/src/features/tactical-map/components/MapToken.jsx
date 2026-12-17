@@ -107,6 +107,7 @@ function RangeIndicator({ size, state, reducedMotion }) {
 
 export default function MapToken({
   figures,
+  dragonSpan = 5,
   token,
   board,
   selected,
@@ -347,8 +348,10 @@ export default function MapToken({
           <meshStandardMaterial color="#272b27" roughness={0.65} metalness={0.3} />
         </mesh>
         {standing ? (
-          <group ref={figure} position={[0,.126,0]} scale={token.size * .359}>
-            <Miniature visual={model} motion={motion} board invisible={combatant?.conditions?.includes('invisible')} />
+          <group ref={figure} position={[0,.126,0]} scale={token.size * (model.creature === 'primordial' ? dragonSpan / 9.12 : .359)}>
+            <Miniature visual={model} motion={motion} board reduced={reducedMotion}
+              titan={model.creature === 'primordial' && dragonSpan === 9}
+              invisible={combatant?.conditions?.includes('invisible')} />
           </group>
         ) : <TokenIcon translucent={!downed && combatant?.conditions?.includes('invisible')} imageUrl={token.imageUrl} radius={portraitRadius} color={token.color} kind={token.kind} />}
         {/* Velo gris sobre el retrato: desatura también las texturas sin

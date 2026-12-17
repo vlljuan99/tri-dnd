@@ -26,7 +26,7 @@ const beasts = ['wolf','spider','dragon'];
 
 // Fases normalizadas por la duración real del paso y de la acción.
 // El golpe se adelanta ligeramente al contacto y se recupera sin saltos.
-export function poseFigure(rig, visual, { stride = 0, walk = 0, attack = 0, kind = 'melee', recoil = 0 }) {
+export function poseFigure(rig, visual, { stride = 0, walk = 0, attack = 0, kind = 'melee', recoil = 0 }, time=0) {
   const rotate = (name,x,y=0,z=0) => rig.byName.get(name)?.bone.rotation.set(x,y,z);
   const animal = beasts.includes(visual.creature);
   const wave = Math.sin(stride);
@@ -36,6 +36,23 @@ export function poseFigure(rig, visual, { stride = 0, walk = 0, attack = 0, kind
   const follow = pulse((attack-.24)/.76);
   const spell = kind === 'cast', ranged = kind === 'ranged';
   const power = ranged || spell ? 0 : follow;
+  if (visual.creature === 'primordial') {
+    const breath = Math.sin(time*1.65);
+    rotate('torso',-.014*breath+.055*power-.12*recoil,step*.049);
+    for(let i=0;i<6;i++) rotate('neck'+i,.065*power-.04*lift-.014*breath,.019*Math.sin(time*.93-i*.16));
+    rotate('head',.14+.047*breath-.25*swing,.077*Math.sin(time*.93));
+    rotate('jaw',.09+.051*breath+.49*swing);
+    for(let i=0;i<12;i++) rotate('tail'+i,0,(.021+.019*walk)*Math.sin(time*1.47-i*.38));
+    for(const s of [-1,1]){
+      rotate('wing'+s,-.035*breath,0,s*(.031*breath+.14*swing-.054*walk));
+      const liftLeg=Math.cos(stride)*walk*s;
+      rotate('hip'+s,-.37*s*step);
+      rotate('knee'+s,.51*Math.max(0,liftLeg));
+      rotate('arm'+s,.37*s*step);
+      rotate('elbow'+s,-.51*Math.max(0,-liftLeg));
+    }
+    return;
+  }
   const arms = visual.primary === 'staff' ? .26 : .48;
   const turn = step*.105 + (ranged ? -.48 : -.24)*lift + .46*power;
   rotate('torso',.087*walk+.163*power-.25*recoil,turn,step*.038);

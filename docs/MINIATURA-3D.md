@@ -6,6 +6,32 @@ representación** en el creador, la ficha, el visor ampliado, el mapa táctico y
 
 Este documento define la arquitectura objetivo de la rebanada.
 
+## Dragón primordial · primera entrega visual
+
+![Figura articulada del Primordial en el Salón de héroes](capturas/primordial-figura.png)
+
+[Detalle de la cabeza](capturas/primordial-detalle.png) · [Entrega visual #174](https://github.com/vlljuan99/tri-dnd/issues/174)
+
+En **Salón de héroes → PNJ y enemigos → Ver dragón primordial** se puede girar, acercar y animar la figura sin crear una ficha. Para verla en la mesa, usar «Dragón primordial» en el nombre público de un marcador enemigo y activar las miniaturas. La cámara permite alternar Mini, Grande y Titán (unas 2, 5 y 9 casillas de envergadura visual). Es una preferencia local de la vista. Se sigue seleccionando la peana. Alas y cola dejan pasar los clics hacia las casillas vecinas.
+
+Esta entrega cubre el aspecto del [primer jefe](https://github.com/vlljuan99/tri-dnd/issues/167). Quedan pendientes la configuración persistente del DM, la huella articulada, el vuelo, las fases y el daño localizado. El nombre visible no otorga ninguna capacidad.
+
+En `client/src/features/hero-hall/`, `primordial.js` construye una malla indexada con 36 huesos. La exposición usa 37 112 triángulos y el tablero 12 768. Los dos niveles conservan los mismos pivotes. El primer plano y la vista Titán añaden vetas emisivas ancladas a la geometría. La luz de la garganta y las partículas se reservan para la exposición. El material evita luces por escama. Con movimiento reducido se omiten el ciclo de respiración, las partículas y la demostración.
+
+### Medición local reproducible
+
+Con los puertos de desarrollo libres y Chromium instalado, ejecutar en PowerShell:
+
+```powershell
+$env:TRIDND_BENCH = '1'
+npm run test:e2e -- e2e/primordial.spec.js
+Remove-Item Env:TRIDND_BENCH
+```
+
+La prueba carga el tablero y el HUD con una respuesta de mapa sintética en Playwright. Repite el mismo plano con cuatro PJ y diez enemigos sustituyendo un dragón ordinario por el Primordial en escala Titán. Tras dos segundos de calentamiento mide cinco segundos de fotogramas del navegador y cuenta envíos WebGL indexados, incluidos los pases de sombra.
+
+En Chromium a 1440 × 900 con una RTX 5060 Laptop se observaron 60 FPS y 16,7 ms en el percentil 95 en ambas escenas. Las llamadas indexadas por fotograma se mantuvieron en 176 y los triángulos enviados pasaron de unos 91 700 a 113 900. Es una muestra con cámara fija y animación de reposo. No mide memoria sostenida, una batalla completa ni el rendimiento de teléfonos físicos.
+
 ## Primera entrega local · figuras de sobremesa
 
 En `client/src/features/hero-hall/`, el Salón y el tablero comparten una escultura procedural de Three.js. Cada figura combina las piezas en una única geometría con pigmentos por vértice. El tablero reduce los segmentos, omite ornamentos menores y reutiliza la peana de juego y sus indicadores. La peana sigue el desplazamiento del token. Los huesos de la figura articulan el paso, el gesto de ataque, el lanzamiento y la reacción al impacto. Al caer se recupera el marcador con su estado.

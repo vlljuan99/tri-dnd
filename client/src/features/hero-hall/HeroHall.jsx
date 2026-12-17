@@ -13,7 +13,7 @@ import './hall.css';
 
 const HeroFigure = lazy(() => import('./HeroFigure.jsx'));
 let webGLAvailable;
-function supportsFigure() {
+export function supportsFigure() {
   if (webGLAvailable === undefined) {
     const gl = document.createElement('canvas').getContext('webgl2');
     webGLAvailable = Boolean(gl);
@@ -31,7 +31,7 @@ function Portrait({ hero }) {
 }
 
 // Un navegador sin WebGL sigue teniendo acceso a la ficha y al equipo.
-class FigureBoundary extends Component {
+export class FigureBoundary extends Component {
   state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
   render() {

@@ -1,4 +1,5 @@
 import { Component, useEffect, useMemo, useRef, useState } from 'react';
+import { isPrimordialToken } from '../../hero-hall/enemies.js';
 import { absoluteToBoard, boardToAbsolute, worldToGrid, gridToWorld } from '../domain/grid.js';
 import { elementColor, spellElement } from '../domain/elements.js';
 import { canMoveToken } from '../domain/permissions.js';
@@ -162,6 +163,8 @@ export default function TacticalMap({
     try { return localStorage.getItem('tridnd.figuras') !== 'off'; } catch { return true; }
   });
   const [showGrid, setShowGrid] = useState(true);
+  const [dragonSpan, setDragonSpan] = useState(5);
+  const hasDragon = useMemo(() => map.tokens.some(isPrimordialToken), [map.tokens]);
   const cameraKey = 'tridnd.camara.' + user?.id;
   const [cinema, setCinema] = useState(() => {
     try {
@@ -1173,6 +1176,7 @@ export default function TacticalMap({
           role={role}
           selectedTokenId={selectedTokenId}
           figures={figures}
+          dragonSpan={dragonSpan}
           showGrid={showGrid}
           savingTokenId={savingTokenId}
           cameraCommand={cameraCommand}
@@ -1683,6 +1687,8 @@ export default function TacticalMap({
       <div className="hud-dock pointer-events-none absolute left-3 z-10 sm:left-4 lg:bottom-[5rem]">
         <MapControls
           figures={figures}
+          dragonSpan={hasDragon ? dragonSpan : null}
+          onDragonSpan={() => setDragonSpan(n => n === 5 ? 9 : n === 9 ? 2 : 5)}
           onFigures={() => {
             setFigures(!figures);
             try { localStorage.setItem('tridnd.figuras', figures ? 'off' : 'on'); } catch { /* Preferencia temporal */ }
