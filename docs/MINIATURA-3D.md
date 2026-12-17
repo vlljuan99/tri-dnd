@@ -14,11 +14,35 @@ Este documento define la arquitectura objetivo de la rebanada.
 
 En **Salón de héroes → PNJ y enemigos → Ver dragón primordial** se puede girar, acercar y animar la figura sin crear una ficha. Para verla en la mesa, usar «Dragón primordial» en el nombre público de un marcador enemigo y activar las miniaturas. La cámara permite alternar Mini, Grande y Titán (unas 2, 5 y 9 casillas de envergadura visual). Es una preferencia local de la vista. Se sigue seleccionando la peana. Alas y cola dejan pasar los clics hacia las casillas vecinas.
 
-Esta entrega cubre el aspecto del [primer jefe](https://github.com/vlljuan99/tri-dnd/issues/167). Quedan pendientes la configuración persistente del DM, la huella articulada, el vuelo, las fases y el daño localizado. El nombre visible no otorga ninguna capacidad.
+Esta entrega cubre el aspecto del [primer jefe](https://github.com/vlljuan99/tri-dnd/issues/167). El daño localizado se activa en la escaramuza descrita abajo. Quedan pendientes la configuración persistente del DM, la huella articulada, el vuelo y las fases. El nombre visible no otorga ninguna capacidad.
 
 En `client/src/features/hero-hall/`, `primordial.js` construye una malla indexada con 36 huesos. La exposición usa 37 112 triángulos y el tablero 12 768. Los dos niveles conservan los mismos pivotes. El primer plano y la vista Titán añaden vetas emisivas ancladas a la geometría. La luz de la garganta y las partículas se reservan para la exposición. El material evita luces por escama. Con movimiento reducido se omiten el ciclo de respiración, las partículas y la demostración.
 
-### Medición local reproducible
+## La caldera del Primordial
+
+En **Escaramuzas → La caldera del Primordial**, entra con un personaje listo para jugar. Durante tu turno pulsa **Apuntar al Primordial** o selecciona su peana. Elige la zona y tira el ataque con un arma a tu alcance. Con un conjuro de ataque individual, selecciona al dragón y elige zona antes de lanzar. El panel muestra los ataques disponibles. La cabeza baja, las alas se pliegan, las patas se encogen y la cola deja de oscilar cuando se inutilizan.
+
+### Primer perfil de prueba · La caldera del Primordial
+
+Acuerdo para #165 y #167. Duelo homebrew para un PJ de nivel 8–10. Los multiplicadores y las consecuencias están acordados. CA, PG y velocidades son valores de prueba.
+
+| Zona | CA | PG | Daño al cuerpo | A 0 PG |
+| --- | ---: | ---: | ---: | --- |
+| Torso | 15 | 95 generales | ×1 | Derrota del dragón |
+| Cabeza | 18 | 30 | ×1,5 | Pierde mordisco y aliento |
+| Cada ala | 13 | 14 | ×0,4 | Pierde aleteo con la primera |
+| Cada una de las cuatro patas | 14 | 12 | ×0,6 | Pierde 5 pies de sus 30 por pata |
+| Cola | 14 | 18 | ×0,5 | Pierde barrido |
+
+Apuntar es gratis antes de tirar un ataque. Un fallo impide tirar daño. Un impacto solo sirve una vez y queda vinculado a la zona. Se descuenta el daño local completo tras las defensas. El daño general se calcula sobre esa misma cantidad, incluido el exceso, con redondeo hacia abajo. Los críticos siguen el mismo cálculo. Un golpe de 19 en un ala intacta la inutiliza y resta 7 PG generales. Las áreas afectan al cuerpo una sola vez.
+
+Al perder dos patas, la cabeza queda expuesta con CA 15. Las zonas inutilizadas permanecen así hasta el final del encuentro. El dragón conserva la embestida. El jugador ve estado, multiplicadores y consecuencias. Los PG exactos se reservan al DM.
+
+La escaramuza usa un único marcador y una sola posición para alcance y visión. La escala visual es independiente. El aliento es por ahora un ataque a distancia individual. Se reutiliza el fondo del Puente Ígneo. La IA elige entre acciones inmediatas. El cuello, las transformaciones y el vuelo se reservan para entregas posteriores.
+
+El servidor crea el perfil solo al instanciar el escenario oficial. La migración 81 añade `combatants.primordial_parts`, nulo para combatientes ordinarios. Las reglas están en `server/src/services/primordial.js`. Para comprobar el duelo ejecuta `node --test server/src/services/__tests__/primordial.integration.test.js` y `npm run test:e2e -- primordial-combat` desde la raíz con los puertos de desarrollo libres.
+
+### Medición local reproducible de la miniatura
 
 Con los puertos de desarrollo libres y Chromium instalado, ejecutar en PowerShell:
 

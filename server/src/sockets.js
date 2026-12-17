@@ -1,5 +1,6 @@
 // Tiempo real de la mesa de juego: chat, tiradas compartidas (incluidas las
 // ocultas del DM), presencia y estado "en vivo" de la sesión.
+import { primordial, strikePart, anatomyView } from './services/primordial.js';
 import jwt from 'jsonwebtoken';
 import { parseCookie } from 'cookie';
 import { db } from './db.js';
@@ -247,6 +248,7 @@ function recentMessages(campaignId, { includeHidden, userId }) {
 // recursos del turno (movimiento/acción/acción adicional/reacción) sí
 // viajan a todos: son necesarios para saber qué puede hacer cada cual.
 function combatantView(row, { isDm, round }) {
+  const dragon = primordial(row);
   let conditions = [];
   try {
     conditions = JSON.parse(row.conditions || '[]');
@@ -292,6 +294,11 @@ function combatantView(row, { isDm, round }) {
       row.character_id && pendingRolls.buscar(row.campaign_id, { characterId: row.character_id, tipo: 'iniciativa' })
     ),
   };
+  if (dragon && (isDm || db.prepare(`SELECT 1 FROM map_tokens t JOIN map_rooms r ON r.id=t.room_id
+      JOIN map_floors f ON f.id=r.floor_id JOIN game_tables g ON g.active_map_id=f.map_id
+      WHERE t.id=? AND g.campaign_id=? AND t.hidden=0 AND r.revealed=1`).get(row.map_token_id, row.campaign_id))) {
+    base.anatomy = anatomyView(dragon, isDm);
+  }
   if (row.kind === 'pj' && row.character_id) {
     const c = db.prepare('SELECT hp_current, hp_max, hp_temp, ac, speed FROM characters WHERE id = ?').get(row.character_id);
     if (c) {
@@ -338,7 +345,7 @@ function combatantView(row, { isDm, round }) {
       trueName: row.map_token_id
         ? db.prepare('SELECT true_name FROM map_tokens WHERE id = ?').get(row.map_token_id)?.true_name ?? null
         : null,
-      speed: Number.isInteger(overrides.speed) ? overrides.speed : monsterSpeedFeet(row.monster_index),
+      speed: dragon?.speed ?? (Number.isInteger(overrides.speed) ? overrides.speed : monsterSpeedFeet(row.monster_index)),
       // Variante por instancia (miniboss): el bloque de estadísticas del DM
       // aplica estos deltas a los ataques y muestra los rasgos añadidos.
       overrides,
@@ -481,6 +488,16 @@ function resolveCombatTarget(campaignId, attackerCharacter, target, { geometry =
     return { error: 'Objetivo no válido' };
   }
 
+  if (target.part != null) {
+    const dragon = primordial(resolved.combatant);
+    const part = dragon?.parts.find(zone => zone.id === target.part);
+    if (!part || part.state === 'inutilizada' || resolved.combatant.hp_current <= 0) {
+      return { error: 'Zona inexistente o inutilizada' };
+    }
+    resolved.part = part;
+    resolved.ac = part.ac;
+    resolved.name += ' · ' + part.name;
+  }
   if (resolved.token.floor_id !== attacker.floor_id) {
     return { error: 'El objetivo está en otra planta' };
   }
@@ -1054,8 +1071,16 @@ function emitAttackVisual(campaignId, resolved, { hit, roll, crit = false, attac
 
 function applyCombatDamage(campaignId, resolved, incoming, { source = 'attack', critical = false, save = null } = {}) {
   const resolution = resolveDamageComponents(incoming.components, targetDamageProfile(resolved), { source });
-  const damage = resolution.appliedTotal;
+  let damage = resolution.appliedTotal;
   const adjustments = damageAdjustmentText(resolution.components);
+  let injuries = null;
+  if (resolved.part) {
+    const result = strikePart(primordial(resolved.combatant), resolved.part, damage);
+    injuries = JSON.stringify(result.wounds);
+    adjustments.push('homebrew ×' + String(resolved.part.multiplier).replace('.', ','));
+    if (result.disabled) adjustments.push('Zona inutilizada. ' + resolved.part.effect);
+    damage = result.damage;
+  }
   let body;
   const detail = {
     damage,
@@ -1089,7 +1114,8 @@ function applyCombatDamage(campaignId, resolved, incoming, { source = 'attack', 
           ? conditions
           : [...conditions, 'inconsciente'];
         db.transaction(() => {
-          db.prepare('UPDATE combatants SET hp_current = 0, hp_temp = ?, conditions = ? WHERE id = ?').run(
+          db.prepare('UPDATE combatants SET primordial_parts = COALESCE(?, primordial_parts), hp_current = 0, hp_temp = ?, conditions = ? WHERE id = ?').run(
+            injuries,
             absorption.remainingTemporaryHitPoints,
             JSON.stringify(defeatedConditions),
             combatant.id
@@ -1121,7 +1147,8 @@ function applyCombatDamage(campaignId, resolved, incoming, { source = 'attack', 
           ensureTurnStarted(campaignId);
         }
       } else {
-        db.prepare('UPDATE combatants SET hp_current = ?, hp_temp = ? WHERE id = ?').run(
+        db.prepare('UPDATE combatants SET primordial_parts = COALESCE(?, primordial_parts), hp_current = ?, hp_temp = ? WHERE id = ?').run(
+          injuries,
           newHp,
           absorption.remainingTemporaryHitPoints,
           combatant.id
@@ -1195,7 +1222,7 @@ function applyCombatDamage(campaignId, resolved, incoming, { source = 'attack', 
     if (absorption.absorbed) body += ` Sus PG temporales absorben ${absorption.absorbed}.`;
   }
 
-  const visual = damageVisual(resolved, resolution, { absorbed: detail.tempAbsorbed, save });
+  const visual = damageVisual(resolved, { ...resolution, appliedTotal: damage }, { absorbed: detail.tempAbsorbed, save });
   if (visual) {
     notifyCombatVisual(campaignId, {
       ...visual,
@@ -1256,7 +1283,7 @@ export function setupSockets(io) {
       return null;
     }
     pendingDamage.set(key, {
-      userId, attackId, action, crit, kind: target.kind, targetId: Number(target.id),
+      userId, attackId, action, crit, part: target.part ?? null, kind: target.kind, targetId: Number(target.id),
       turn: damageTurn(campaignId),
     });
     return attackId;
@@ -1265,7 +1292,7 @@ export function setupSockets(io) {
     const key = damageKey(campaignId, actor);
     const hit = pendingDamage.get(key);
     if (!hit || hit.userId !== userId || hit.attackId !== attackId || hit.action !== action ||
-        hit.kind !== target.kind || hit.targetId !== Number(target.id) || hit.turn !== damageTurn(campaignId)) return null;
+        hit.part !== (target.part ?? null) || hit.kind !== target.kind || hit.targetId !== Number(target.id) || hit.turn !== damageTurn(campaignId)) return null;
     pendingDamage.delete(key);
     return hit;
   }
@@ -2563,7 +2590,7 @@ export function setupSockets(io) {
           .get(combatant.id, campaignId);
         if (!currentCombatant || (Number.isInteger(currentCombatant.hp_current) && currentCombatant.hp_current <= 0)) break;
         const normalized = attacks.find((attack) => attack.name.toLowerCase() === attackName.toLowerCase());
-        const actionData = monsterAction(data, attackName);
+        const actionData = monsterAction(primordial(currentCombatant) ?? data, attackName);
         if (!normalized || !actionData) break;
         const liveTarget = db.prepare('SELECT hp_current FROM characters WHERE id = ?').get(target.id);
         if (!liveTarget || liveTarget.hp_current <= 0) break;
@@ -2665,15 +2692,16 @@ export function setupSockets(io) {
         postSystemMessage(campaignId, `${combatant.name} no encuentra ningún PJ consciente al que atacar.`);
         return { acted: false, reason: 'sin objetivos' };
       }
-      const data = monsterData(combatant.monster_index ?? context.attacker.monster_index);
+      const dragon = primordial(combatant);
+      const data = dragon ?? monsterData(combatant.monster_index ?? context.attacker.monster_index);
       if (!data) {
         postSystemMessage(campaignId, `${combatant.name} no tiene estadísticas de combate disponibles; la IA pasa su turno.`);
         return { acted: false, reason: 'sin estadísticas' };
       }
       const overrides = jsonValue(combatant.overrides, {});
-      const speedFeet = Number.isInteger(overrides.speed)
+      const speedFeet = dragon?.speed ?? (Number.isInteger(overrides.speed)
         ? overrides.speed
-        : monsterSpeedFeet(combatant.monster_index) ?? 30;
+        : monsterSpeedFeet(combatant.monster_index) ?? 30);
       const maxMove = Math.max(0, Math.floor(speedFeet / 5) - (combatant.moved_squares ?? 0));
       const decision = decideEnemyTurn({
         attacker: context.attacker,
@@ -3549,6 +3577,7 @@ export function setupSockets(io) {
           isDm: membership.role === 'dm',
         });
       } else {
+        if (target?.part != null && !data.attack_type) return cb?.({ error: 'Solo puedes apuntar con una tirada de ataque' });
         targetForAttack = resolveCombatTarget(campaignId, character, target);
         if (targetForAttack.error) return cb?.({ error: targetForAttack.error });
         aimCell = { x: targetForAttack.token.x, y: targetForAttack.token.y };
@@ -3957,7 +3986,7 @@ export function setupSockets(io) {
         .prepare('SELECT * FROM combatants WHERE campaign_id = ? AND map_token_id = ?')
         .get(campaignId, tokenId);
       const attackerToken = db.prepare('SELECT * FROM map_tokens WHERE id = ?').get(tokenId);
-      const data = monsterData(attackerCombatant?.monster_index ?? attackerToken?.monster_index);
+      const data = primordial(attackerCombatant) ?? monsterData(attackerCombatant?.monster_index ?? attackerToken?.monster_index);
       const attackRows = (data?.actions ?? []).filter(
         (action) => Number.isInteger(action.attack_bonus)
       );
@@ -4079,7 +4108,7 @@ export function setupSockets(io) {
         .prepare('SELECT * FROM combatants WHERE campaign_id = ? AND map_token_id = ?')
         .get(campaignId, tokenId);
       const attackerToken = db.prepare('SELECT monster_index FROM map_tokens WHERE id = ?').get(tokenId);
-      const data = monsterData(attackerCombatant?.monster_index ?? attackerToken?.monster_index);
+      const data = primordial(attackerCombatant) ?? monsterData(attackerCombatant?.monster_index ?? attackerToken?.monster_index);
       const actionData = monsterAction(data, actionName);
       const forcedTypes = actionData?.damageTypes?.length ? actionData.damageTypes : null;
       const incoming = sanitizeDamageComponents(components, roll.total, { forcedTypes });

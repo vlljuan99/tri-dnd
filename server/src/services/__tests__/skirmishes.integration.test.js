@@ -73,7 +73,7 @@ test('crear un escenario sin DM asigna el PJ y arranca la iniciativa', { timeout
     assert.equal(health.version, 'prueba');
     assert.equal(health.database.ok, true);
     // Sube con cada migración nueva (la v79 guarda la figura de cada marcador).
-    assert.equal(health.database.migration, 80);
+    assert.equal(health.database.migration, 81);
 
     const register = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
@@ -88,7 +88,7 @@ test('crear un escenario sin DM asigna el PJ y arranca la iniciativa', { timeout
     const characterIds = [];
     try {
       const userId = setupDatabase.prepare("SELECT id FROM users WHERE username = 'dm-integracion'").get().id;
-      for (const [index, name] of ['Alda', 'Borin', 'Cira'].entries()) {
+      for (const [index, name] of ['Alda', 'Borin', 'Cira', 'Dara'].entries()) {
         const character = setupDatabase
           .prepare(
             `INSERT INTO characters (user_id, name, level, hp_max, hp_current, hp_temp, ac, status, kind)
@@ -108,7 +108,7 @@ test('crear un escenario sin DM asigna el PJ y arranca la iniciativa', { timeout
     });
     assert.equal(presetsResponse.status, 200);
     const { presets } = await presetsResponse.json();
-    assert.equal(presets.length, 3);
+    assert.equal(presets.length, 4);
     assert.ok(presets.every((preset) => preset.soloMode === true));
 
     const missingCharacter = await fetch(`${baseUrl}/api/campaigns`, {

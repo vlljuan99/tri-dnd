@@ -38,11 +38,12 @@ function tokenNamed(map, name) {
 
 test('el administrador pone imagen a las figuras de un escenario de fábrica', { timeout: 30000 }, async () => {
   // Sin TRIDND_ADMIN_USERS manda el fundador: la primera cuenta registrada
-  delete process.env.TRIDND_ADMIN_USERS;
+  // Vacía explícitamente para que el .env local no cambie quién administra la prueba.
+  process.env.TRIDND_ADMIN_USERS = '';
   const server = await startTestServer();
   try {
     const { baseUrl } = server;
-    assert.equal(server.health.database.migration, 80);
+    assert.equal(server.health.database.migration, 81);
     const admin = await registerUser(baseUrl, { username: 'fundadora', displayName: 'Fundadora' });
     const amigo = await registerUser(baseUrl, { username: 'amigo', displayName: 'Amigo' });
 

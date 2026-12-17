@@ -1,3 +1,5 @@
+import { primordialStats } from './primordial.js';
+
 // Escaramuzas predefinidas: escenarios de fábrica listos para jugar sin DM,
 // pensados para probar un PJ. Cada uno es un snapshot de mapa con el
 // mismo formato que las plantillas del DM (services/templates.js), así que se
@@ -592,7 +594,31 @@ export function listSkirmishFigures(presetId) {
   return [...figures.values()];
 }
 
-const PRESETS = [ravinePreset(), cryptPreset(), forgePreset()].map(withFigureKeys);
+function primordialPreset() {
+  const name = 'La caldera del Primordial';
+  const previewUrl = '/skirmishes/puente-igneo.webp';
+  return {
+    id: 'primordial', name, previewUrl, players: 1, suggestedLevel: '8-10', soloMode: true, enemyAi: true,
+    tags: ['jefe', 'daño por partes', 'homebrew'],
+    summary: 'Duelo contra el Dragón primordial. Apunta a sus extremidades para anular ataques y frenar su avance. Reglas homebrew.',
+    briefing: 'El dragón despierta entre las brasas. Daño localizado (homebrew). Elige una zona antes de atacar. Si ceden dos patas, bajará la cabeza. Acaba con él antes de que te alcance su aliento.',
+    objectives: ['Derrota al Dragón primordial', 'Opcional · Inutiliza un ala para impedir el aleteo', 'Opcional · Derriba dos patas para exponer la cabeza'],
+    map: {
+      name, gridSize: 1, visionMode: 'sala', visionRadius: 12, wallColor: '#542e26',
+      terrainStyle: 'construido', wallLightEvery: 0, weather: 'despejado', timeOfDay: 'noche', weatherIntensity: 0,
+      floors: [{ name: 'El cráter', position: 0, rooms: [{
+        name, backgroundUrl: previewUrl, x: 0, y: 0, width: 16, height: 12, revealed: true,
+        notes: 'Dos columnas de basalto protegen la entrada.',
+        disabledCells: [0, 14].flatMap(x => [0, 10].flatMap(y => rectCells(x, y, 2, 2))),
+        obstacleCells: [[6, 3], [6, 8]], spawnCells: [[3, 5]], terrainCells: [], wallEdges: [],
+        elevationCells: [], lightCells: [[3, 2], [3, 9], [12, 2], [12, 9]], fluidCells: [],
+        tokens: [{ kind: 'enemigo', name: 'Dragón primordial', x: 10, y: 5, overrides: primordialStats }],
+      }] }], doors: [],
+    },
+  };
+}
+
+const PRESETS = [ravinePreset(), cryptPreset(), forgePreset(), primordialPreset()].map(withFigureKeys);
 
 /** Resumen de cada escenario para el listado del Hub (sin el snapshot). */
 export function listSkirmishPresets() {

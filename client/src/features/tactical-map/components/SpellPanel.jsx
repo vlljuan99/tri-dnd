@@ -1,4 +1,5 @@
 import { boardSpells, spellAvailability } from '../domain/hud.js';
+import DragonAim from './DragonAim.jsx';
 import HudSlot, { useSlotKeys } from './HudSlot.jsx';
 import { useBoardSpell } from '../hooks/useBoardSpell.js';
 
@@ -16,6 +17,8 @@ export default function SpellPanel({
   error,
   onSelect,
   onSlotLevel,
+  anatomy,
+  onPart,
   onCast,
   onClose,
 }) {
@@ -103,6 +106,9 @@ export default function SpellPanel({
             {allies?.length > 0 && <p className="font-semibold text-orange-300">Riesgo de fuego amigo · {allies.join(', ')}</p>}
           </div>}
           {!selection.aim && casting.reason && <p role="alert" className="text-sm text-red-200">{casting.reason}</p>}
+          {selection.data.attack_type && !selection.area && (
+            <DragonAim anatomy={anatomy} value={selection.target?.part ?? 'torso'} onChange={onPart} locked={busy} />
+          )}
           {selection.aim && (selection.area || selection.target) && <div className="mt-2 flex items-center gap-2">
             {Number(selection.spell.level) > 0 && (
               <label className="flex shrink-0 items-center gap-2 text-sm text-bone/80">

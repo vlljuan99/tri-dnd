@@ -18,6 +18,7 @@ import { resolveAttackEffects } from '../domain/combatRules.js';
 import { rangeValidation, weaponGeometry } from '../domain/combatGeometry.js';
 import { useCharacterWeapons } from '../hooks/useCharacterWeapons.js';
 import { isWielded } from '../domain/weaponSlots.js';
+import DragonAim from './DragonAim.jsx';
 import { awaitingDamage, canStartAttack, hasAttackLeft, visibleAttackRows } from '../domain/attackFlow.js';
 
 // Golpe desarmado de 5e: ataque FUE + competencia, daño fijo 1 + FUE
@@ -126,10 +127,16 @@ export default function AttackPanel({
   const [rolling, setRolling] = useState(false);
 
   // Al cambiar de objetivo se descarta el resultado pendiente
-  useEffect(() => setFeedback(null), [target.id]);
+  const [aim, setAim] = useState('torso');
+  useEffect(() => {
+    setFeedback(null);
+    setAim('torso');
+  }, [target.id]);
+  const anatomy = targetCombatant?.anatomy;
+  const part = anatomy?.parts.find(p => p.id === aim && p.state !== 'inutilizada') ?? anatomy?.parts[0];
 
   const targetRef = target.serverId
-    ? { kind: 'marcador', id: target.serverId }
+    ? { kind: 'marcador', id: target.serverId, part: awaitingDamage(feedback) ? feedback.part : part?.id }
     : { kind: 'personaje', id: target.characterId };
 
   const weapons = char
@@ -226,6 +233,8 @@ export default function AttackPanel({
       type: 'attack',
       weaponId: row.id,
       attackId: resp.attackId,
+      part: targetRef.part,
+      zone: part?.name,
       hit: resp.hit,
       crit: resp.crit,
       ac: resp.ac,
@@ -307,14 +316,14 @@ export default function AttackPanel({
   if (feedback?.type === 'attack' && !expanded && !busy && !rolling && !error) {
     const row = rows.find((item) => item.id === feedback.weaponId);
     if (row) return (
-      <AttackResult feedback={feedback} target={target} attackLeft={attackLeft}
+      <AttackResult feedback={feedback} target={feedback.zone ? { ...target, name: target.name + ' · ' + feedback.zone } : target} attackLeft={attackLeft}
         onDetails={() => setExpanded(true)} onDamage={() => damage(row)} onClose={onClose} />
     );
   }
 
   return (
     <div
-      className={`hud-context hud-panel absolute left-1/2 z-20 w-[24rem] max-w-[calc(100%-1.5rem)] -translate-x-1/2 rounded-sm border border-blood/40 bg-night-900/95 p-3 text-bone shadow-2xl backdrop-blur transition-all duration-300 motion-reduce:transition-none ${
+      className={`hud-context hud-panel absolute left-1/2 z-20 w-[24rem] max-w-[calc(100%-1.5rem)] -translate-x-1/2 overflow-y-auto rounded-sm border border-blood/40 bg-night-900/95 p-3 text-bone shadow-2xl backdrop-blur transition-all duration-300 motion-reduce:transition-none ${
         rolling ? 'pointer-events-none translate-y-6 opacity-0' : 'opacity-100'
       }`}
       aria-hidden={rolling || undefined}
@@ -338,6 +347,7 @@ export default function AttackPanel({
         </button>
       </div>
 
+      <DragonAim anatomy={anatomy} value={part?.id} onChange={setAim} locked={busy || rolling || awaitingDamage(feedback)} />
       {!char && !loadError && <p className="text-sm text-bone/50">Cargando armas…</p>}
       {spent && !feedback && !busy && <p className="mb-2 text-sm text-orange-200">Ya has usado la acción de este turno.</p>}
       {(error || loadError) && <p className="mb-2 text-xs text-blood">{error || loadError}</p>}

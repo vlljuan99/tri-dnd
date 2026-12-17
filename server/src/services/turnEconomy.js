@@ -1,3 +1,4 @@
+import { primordial } from './primordial.js';
 import { db } from '../db.js';
 import { fireRoundEvents } from './events.js';
 import {
@@ -422,9 +423,9 @@ export function trySpendEnemyMovement(campaignId, mapTokenId, squares) {
   // La velocidad de la variante por instancia (miniboss, Fase 17) manda
   // sobre la del monstruo del compendio para el presupuesto de movimiento.
   const overrides = JSON.parse(combatant.overrides || '{}');
-  const speedFeet = Number.isInteger(overrides.speed)
+  const speedFeet = primordial(combatant)?.speed ?? (Number.isInteger(overrides.speed)
     ? overrides.speed
-    : monsterSpeedFeet(combatant.monster_index) ?? 30;
+    : monsterSpeedFeet(combatant.monster_index) ?? 30);
   // Correr (Dash) dobla el presupuesto también para un enemigo del DM
   const budget = Math.floor(speedFeet / 5) * (combatant.dashed ? 2 : 1);
   const nextTotal = combatant.moved_squares + squares;

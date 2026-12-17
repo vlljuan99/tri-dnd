@@ -349,7 +349,7 @@ export default function MapToken({
         </mesh>
         {standing ? (
           <group ref={figure} position={[0,.126,0]} scale={token.size * (model.creature === 'primordial' ? dragonSpan / 9.12 : .359)}>
-            <Miniature visual={model} motion={motion} board reduced={reducedMotion}
+            <Miniature visual={model} anatomy={combatant?.anatomy} motion={motion} board reduced={reducedMotion}
               titan={model.creature === 'primordial' && dragonSpan === 9}
               invisible={combatant?.conditions?.includes('invisible')} />
           </group>

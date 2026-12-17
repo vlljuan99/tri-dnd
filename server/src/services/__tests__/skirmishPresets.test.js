@@ -27,9 +27,9 @@ function roomCells(room) {
   };
 }
 
-test('el catálogo expone tres escaramuzas sin DM para un aventurero', () => {
+test('el catálogo expone cuatro escaramuzas sin DM para un aventurero', () => {
   const list = listSkirmishPresets();
-  assert.equal(list.length, 3);
+  assert.equal(list.length, 4);
   for (const entry of list) {
     assert.equal(entry.players, 1);
     assert.ok(entry.name && entry.summary && entry.suggestedLevel);

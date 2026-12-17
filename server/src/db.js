@@ -1550,6 +1550,8 @@ export const migrations = [
 
   // v80 — Pintura y rasgos cosméticos, independientes de las reglas y el equipo.
   `ALTER TABLE characters ADD COLUMN miniature TEXT NOT NULL DEFAULT '{}';`,
+  // v81 — Solo el encuentro del Primordial activa el daño localizado.
+  `ALTER TABLE combatants ADD COLUMN primordial_parts TEXT;`,
 ];
 
 export function runMigrations() {

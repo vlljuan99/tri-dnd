@@ -342,6 +342,17 @@ export default function TacticalMap({
 
   useEffect(() => () => clearTimeout(hudNoticeTimerRef.current), []);
 
+  const dragon = combat.active && combat.combatants.find(c => c.anatomy);
+  const lastDragon = useRef(null);
+  useEffect(() => {
+    const previous = lastDragon.current;
+    lastDragon.current = dragon;
+    if (!dragon || previous?.id !== dragon.id) return;
+    const lost = dragon.anatomy.parts.find(p => p.id !== 'torso' && p.state === 'inutilizada' &&
+      previous.anatomy.parts.some(old => old.id === p.id && old.state !== 'inutilizada'));
+    if (lost) showHudNotice(lost.name + ' inutilizada · ' + lost.effect);
+  }, [dragon]);
+
   // En el tablero los dados caen en la franja baja, encima del HUD, para no
   // tapar el objetivo (Fase 4b). Al salir de la mesa vuelven al centro.
   const setRevealStage = useReveal((s) => s.setEscenario);
@@ -1163,6 +1174,7 @@ export default function TacticalMap({
   ].filter(Boolean);
   // La caja de contexto queda para lo que depende del token seleccionado; las
   // acciones del personaje viven ahora en los slots del hotbar.
+  const dragonToken = dragon && map.tokens.find(t => t.visible && t.serverId === dragon.mapTokenId);
   const hasContextActions = canMakeSelectedFall || canShowSelectedVision;
 
   return (
@@ -1258,6 +1270,9 @@ export default function TacticalMap({
           combatActive={combat.active}
           campaignId={campaignId}
           selection={spellCast}
+          anatomy={spellCast?.target?.kind === 'marcador'
+            ? combat.combatants.find(c => c.mapTokenId === spellCast.target.id)?.anatomy : null}
+          onPart={part => setSpellCast(current => ({ ...current, target: { ...current.target, part } }))}
           validation={spellPreview.validation}
           affectedNames={spellPreview.affectedNames} allies={spellPreview.allies} trace={spellPreview.trace}
           busy={spellBusy}
@@ -1418,7 +1433,19 @@ export default function TacticalMap({
           mantienen cajas separadas para no volver a crear un cajón de sastre. */}
       {!movePreview && (
         <div className="hud-context pointer-events-none absolute left-1/2 z-10 flex w-[36rem] max-w-[calc(100%-1.5rem)] -translate-x-1/2 flex-col items-center gap-1.5">
-          {selectionSummary && !aimingWeaponId && !spellOpen && !hudNotice && (
+          {dragonToken && hudToken && !combatTarget && !spellOpen && !inventoryOpen && !measureMode && !sheetOpen && (
+            <button type="button" className="pointer-events-auto rounded-sm border border-orange-400/50 bg-night-950/95 px-3 py-1.5 text-xs text-gold shadow-xl hover:border-gold"
+              disabled={!hudGate.act.allowed}
+              onClick={() => {
+                setSelectedTokenId(hudToken.id);
+                setCombatTarget(dragonToken);
+                sendCameraCommand('focus', { x: dragonToken.position.x, z: dragonToken.position.z });
+              }}>
+              <span className="font-display">Apuntar al Primordial</span> · {dragon.healthLabel}
+              {dragon.anatomy.exposed && ' · Cabeza expuesta'}
+            </button>
+          )}
+          {selectionSummary && !dragonToken && !aimingWeaponId && !spellOpen && !hudNotice && (
             <p className="max-w-full truncate rounded-full border border-bone/10 bg-night-950/80 px-3 py-1 text-center text-[0.68rem] text-bone/55 shadow-lg backdrop-blur">
               {selectionSummary}
             </p>

@@ -31,6 +31,7 @@ function pigment(shader) {
 // Los paquetes de sala recrean objetos aunque la apariencia no haya cambiado.
 export default function Miniature({
   visual,
+  anatomy,
   board = false,
   invisible = false,
   motion,
@@ -40,6 +41,7 @@ export default function Miniature({
   titan = false,
 }) {
   const dragon = visual.creature === 'primordial';
+  const disabled = useMemo(() => new Set(anatomy?.parts.filter(p => p.state === 'inutilizada').map(p => p.id)), [anatomy]);
   const glow = useRef({ value: 1 });
   const detailed = titan || (!board && !compact);
   const magma = useMemo(() => magmaShader(glow.current, detailed), [detailed]);
@@ -65,7 +67,7 @@ export default function Miniature({
     const active = Boolean((dragon && !reduced) || demo || action?.walk || action?.attack || action?.recoil);
     if (dragon || active || moving.current) {
       const time = reduced ? 0 : performance.now() / 1000;
-      poseFigure(rig, visual, action ?? {}, time);
+      poseFigure(rig, visual, action ?? {}, time, disabled);
       if (dragon)
         glow.current.value =
           1.65 + 0.46 * Math.sin(time * 1.65) + 3 * Math.max(0, Math.sin((action?.attack || 0) * Math.PI));

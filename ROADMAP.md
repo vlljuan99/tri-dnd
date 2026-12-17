@@ -3,7 +3,8 @@
 ## Dragón primordial · 17-dic-2026
 
 - [x] [Primera entrega visual #174](https://github.com/vlljuan99/tri-dnd/issues/174). Figura articulada de obsidiana y magma, exposición en el Salón y tres escalas locales de tablero. [Capturas, instrucciones y mediciones](docs/MINIATURA-3D.md).
-- [ ] [Encuentro jugable #167](https://github.com/vlljuan99/tri-dnd/issues/167). Quedan pendientes la configuración del DM, la huella articulada, el vuelo, las partes inutilizables, los ataques, las fases y la IA.
+- [x] [Primer duelo contra el Primordial](docs/MINIATURA-3D.md#la-caldera-del-primordial). Escaramuza en solitario con nueve zonas, heridas persistentes en el encuentro y ataques y movimiento condicionados por las partes disponibles.
+- [ ] [Encuentro completo #167](https://github.com/vlljuan99/tri-dnd/issues/167). Pendientes configuración del DM, huella articulada, vuelo, ataques preparados e interrupciones, fases y personalidad de la IA.
 
 > **17-dic-2026.** El [índice de GitHub](https://github.com/vlljuan99/tri-dnd/issues/15) organiza las tareas abiertas, dependencias y propuestas pendientes de decisión. Para colaborar consulta [CONTRIBUTING.md](CONTRIBUTING.md). Las casillas históricas reflejan el estado al escribir cada fase.
 >

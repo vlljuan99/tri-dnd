@@ -79,6 +79,13 @@ export function seedSkirmishMap(
   // activo: la escaramuza nace sin PJ y no debe avanzar entre enemigos solos.
   // «Añadir grupo» o activar el modo por turnos iniciará el orden después.
   const enemies = spawnRoomEnemies(campaignId, revealedRoomIds, { startCombat: false });
+  if (presetId === 'primordial') {
+    db.prepare(`UPDATE combatants SET primordial_parts = '{}'
+                WHERE campaign_id = ? AND map_token_id IN
+                (SELECT t.id FROM map_tokens t JOIN map_rooms r ON r.id=t.room_id
+                 JOIN map_floors f ON f.id=r.floor_id WHERE f.map_id = ? AND t.figure_key = 'enemigo-dragon-primordial')`)
+      .run(campaignId, mapId);
+  }
   return { mapId, revealedRoomIds, enemies };
 }
 
