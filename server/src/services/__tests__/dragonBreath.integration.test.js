@@ -108,14 +108,21 @@ test('preparar, descargar, interrumpir y recargar con DM, dos jugadores y recone
       const hit = await emitAck(one, 'combate:atacar', { ...base, roll: { kind: 'attack', total: 19, advantage: 'none' } });
       return emitAck(one, 'combate:danio', { ...base, attackId: hit.attackId, roll: { kind: 'damage', total } });
     };
+    const notices = collect(two, 'combat:visual');
+    const interruptions = () => notices.filter(({ type }) => type === 'interrumpido');
     await strike(1);
     assert.ok((await view(two)).cells);
+    assert.equal(interruptions().length, 0);
     await strike(1);
+    await until(() => interruptions().length === 1);
+    assert.deepEqual([interruptions()[0].text, interruptions()[0].reason], ['Ataque interrumpido', 'La cabeza ha quedado inutilizada']);
     assert.equal(count('Gran aliento interrumpido'), 1);
     for (const socket of [two, await connectSocket(server, cookies[1])]) assert.equal((await view(socket)).cells, null);
     await next(); await next(); await next();
     await new Promise((r) => { setTimeout(r, 400); });
     assert.equal(hp(0), after);
+    assert.equal(effects.length, 1, 'interrumpirlo no lanza la llamarada');
+    assert.equal(interruptions().length, 1);
     assert.equal(count('Daño de Gran aliento'), 1);
 
     // La IA lo prepara con un PJ en la zona. El DM recupera el control y se descarga igual, una vez.
@@ -131,6 +138,21 @@ test('preparar, descargar, interrumpir y recargar con DM, dos jugadores y recone
     await emitAck(boss, 'combat:set-enemy-ai', { campaignId, enabled: false });
     await next(); await next();
     await until(() => count('Daño de Gran aliento') === 2);
+
+    // Una caída también lo interrumpe, pero la mesa no recibe el aviso si no ve al dragón.
+    const crash = async (hidden) => {
+      const chat = count('La caída interrumpe');
+      db.prepare('UPDATE map_tokens SET altitude=6, hidden=? WHERE id=?').run(hidden, token.id);
+      db.prepare("UPDATE combatants SET primordial_parts='{\"facing\":0,\"leftWing\":0,\"breath\":{\"cells\":[[24,29]]}}' WHERE id=?").run(dragon().id);
+      await emitAck(boss, 'combat:update', { campaignId, combatantId: dragon().id, name: dragon().name });
+      await until(() => count('La caída interrumpe') === chat + 1);
+      await new Promise((r) => { setTimeout(r, 200); });
+    };
+    await crash(1);
+    assert.equal(interruptions().length, 1);
+    await crash(0);
+    assert.equal(interruptions().length, 2);
+    assert.equal(interruptions()[1].reason, 'El dragón se ha estrellado');
 
     // Salir del modo por turnos olvida lo preparado.
     db.prepare("UPDATE combatants SET action_used=0, primordial_parts='{\"facing\":0}' WHERE id=?").run(dragon().id);

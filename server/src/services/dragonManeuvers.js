@@ -7,16 +7,16 @@ import { wallBlocksStep } from './walls.js';
 // cifras de prueba. `points` es su coste como acción legendaria.
 const frontLegs = ['frontLeft', 'frontRight'];
 export const maneuvers = {
-  empujar: { name: 'Empellón', parts: ['head', ...frontLegs], needs: frontLegs, reach: 2, ability: 'str',
+  empujar: { name: 'Empellón', lost: 'Necesita una pata delantera', parts: ['head', ...frontLegs], needs: frontLegs, reach: 2, ability: 'str',
     dice: '2d6', type: 'bludgeoning', push: 2, action: true,
     desc: 'Empuja 10 pies a todo lo que tenga delante' },
-  aplastar: { name: 'Pisotón', parts: [...frontLegs, 'hindLeft', 'hindRight'], reach: 1, ability: 'dex',
+  aplastar: { name: 'Pisotón', lost: 'Patas inutilizadas', parts: [...frontLegs, 'hindLeft', 'hindRight'], reach: 1, ability: 'dex',
     dice: '4d6', type: 'bludgeoning', prone: true, grounded: true, action: true, points: 2,
     desc: 'Aplasta y derriba a quien esté junto a una pata' },
-  coletazo: { name: 'Coletazo', parts: ['tail'], reach: 2, ability: 'dex',
+  coletazo: { name: 'Coletazo', lost: 'Cola inutilizada', parts: ['tail'], reach: 2, ability: 'dex',
     dice: '2d6', type: 'bludgeoning', prone: true, points: 1,
     desc: 'Barre y derriba alrededor de la cola' },
-  vendaval: { name: 'Vendaval', parts: ['leftWing', 'rightWing'], all: true, reach: 2, ability: 'str',
+  vendaval: { name: 'Vendaval', lost: 'Necesita las dos alas', parts: ['leftWing', 'rightWing'], all: true, reach: 2, ability: 'str',
     dice: '2d6', type: 'thunder', push: 2, points: 2,
     desc: 'Bate las alas y aleja lo que haya debajo' },
 };
@@ -31,9 +31,18 @@ function workingParts(body, spec) {
 
 /** Maniobras que permite el cuerpo ahora mismo, según sus partes y su altura. */
 export function availableManeuvers(body, altitude = 0) {
-  return Object.entries(maneuvers)
-    .filter(([, spec]) => workingParts(body, spec).length && !(spec.grounded && altitude > 0))
-    .map(([id, spec]) => ({ id, ...spec }));
+  return maneuverOptions(body, altitude).filter((option) => !option.blocked);
+}
+
+/** Todas las maniobras, con el motivo que impide usar cada una. */
+export function maneuverOptions(body, altitude = 0) {
+  return Object.entries(maneuvers).map(([id, spec]) => {
+    let blocked = null;
+    if (body.stunned) blocked = 'Caído hasta acabar su próximo turno';
+    else if (!workingParts(body, spec).length) blocked = spec.lost;
+    else if (spec.grounded && altitude > 0) blocked = 'Solo desde el suelo';
+    return { id, ...spec, blocked };
+  });
 }
 
 /** Criaturas alcanzadas y la casilla del cuerpo desde la que sale cada golpe. */

@@ -52,8 +52,13 @@ export function primordial(row) {
       state: hp <= 0 ? 'inutilizada' : hp < hpMax ? 'herida' : 'intacta' };
   });
   const actions = [];
+  const lostActions = [];
   function add(name, required, geometry, dice, type) {
-    if (required.some(id => wounds[id] === 0)) return;
+    const missing = parts.filter(({ id, state }) => required.includes(id) && state === 'inutilizada').map((part) => part.name);
+    if (missing.length) {
+      lostActions.push({ name, reason: missing.join(' y ') + (missing.length > 1 ? ' inutilizadas' : ' inutilizada') });
+      return;
+    }
     actions.push({ name, origins: required.length ? required : ['torso'], desc: geometry, attack_bonus: 7,
       damage: [{ damage_dice: phase === 3 ? dice.replace(/\d+$/, (n) => Number(n) + 2) : dice, damage_type: { index: type } }] });
   }
@@ -68,7 +73,7 @@ export function primordial(row) {
     name: greatBreath.name, ready: breathReady(wounds), cells: wounds.breath?.cells ?? null,
   };
   return {
-    breath, facing: wounds.facing, size, phase, wounds, parts, actions, stunned,
+    breath, facing: wounds.facing, size, phase, wounds, parts, actions, lostActions, stunned,
     group: wounds.group ?? null, personality: wounds.personality ?? 'equilibrado', threat: wounds.threat ?? {},
     speed: primordialStats.speed - lost * 5 + (phase === 3 ? 10 : 0),
     // Con las dos alas útiles vuela al doble de su paso normal.
@@ -85,7 +90,7 @@ export function anatomyView(body, isDm) {
     phase: { id: body.phase, ...phases.find(({ id }) => id === body.phase) },
     stunned: body.stunned, exposed: body.exposed, speed: body.speed,
     parts: body.parts.map(({ hp, hpMax, ac, ...part }) => isDm ? { ...part, hp, hpMax, ac } : part),
-    attacks: body.actions.map(action => action.name),
+    attacks: body.actions.map(action => action.name), lostAttacks: body.lostActions,
     ...(isDm && { actions: body.actions, group: body.group, personality: body.personality }),
   };
 }

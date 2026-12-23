@@ -638,6 +638,15 @@ export default function TacticalMap({
   // Zona anunciada del gran aliento. La calcula el servidor al prepararlo.
   const breath = combat.active && dragonToken ? dragon.anatomy?.breath : null;
   const breathZone = useMemo(() => (breath?.cells ?? []).map((cell) => absoluteToBoard(cell, map)), [breath?.cells, map]);
+  // El efecto dura menos que el cartel: se guarda aparte para poder leerlo.
+  const [interrupted, setInterrupted] = useState(null);
+  const interruption = combatVisuals.findLast((visual) => visual.type === 'interrumpido');
+  useEffect(() => { if (interruption) setInterrupted(interruption); }, [interruption?.id]);
+  useEffect(() => {
+    if (!interrupted) return undefined;
+    const timer = setTimeout(() => setInterrupted(null), 6000);
+    return () => clearTimeout(timer);
+  }, [interrupted]);
   const hudCell = hudToken?.characterId ? worldToGrid(hudToken.position, map.gridSize) : null;
   const inBreath = Boolean(hudCell && breathZone.some((cell) => cell.col === hudCell.col && cell.row === hudCell.row));
   const aims = useMemo(() => {
@@ -1322,6 +1331,14 @@ export default function TacticalMap({
           </p>
         </div>
       )}
+      {interrupted && !breath?.cells && (
+        <div className="pointer-events-none absolute inset-x-0 top-[10.75rem] z-10 flex justify-center px-4 md:top-3">
+          <p role="status" className="max-w-sm rounded-sm border border-emerald-300/60 bg-night-950/90 px-3 py-1.5 text-center text-xs text-emerald-100 shadow-xl">
+            <strong className="block font-display text-sm tracking-wide">{interrupted.text}</strong>
+            {interrupted.reason}
+          </p>
+        </div>
+      )}
       {/* Fase 4d: el DM como narrador */}
       <Subtitles />
       <FinisherPrompt />
@@ -1539,7 +1556,8 @@ export default function TacticalMap({
                     const result = await prepareBreath(dragon.id);
                     if (result?.error) showHudNotice(result.error);
                   }}>
-                  {breath.cells ? 'Aliento en preparación' : breath.ready ? 'Preparar gran aliento' : 'Gran aliento gastado'}
+                  {breath.cells ? 'Aliento en preparación' : breath.ready ? 'Preparar gran aliento'
+                    : dragon.anatomy.parts.some((part) => part.id === 'head' && part.state === 'inutilizada') ? 'Gran aliento · cabeza inutilizada' : 'Gran aliento gastado'}
                 </button>
               )}
               <DragonControls combatant={dragon} canAct={selectedGate.act.allowed} onPreview={setSizePreview} onError={showHudNotice} />

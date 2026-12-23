@@ -88,6 +88,7 @@ Homebrew, cifras de prueba. Todas piden una salvación CD 15, con la mitad de da
 - **Puntos legendarios:** uno menos que el número de jugadores, con un máximo de 3. No hay en el duelo en solitario. Se gastan fuera del turno del dragón y se recuperan al empezar el suyo. El DM los usa desde la iniciativa.
 - **Empujón bloqueado:** se detiene ante una pared, una casilla ocupada o una sala sin revelar. Cada casilla que falte hace 1d6 más, hasta 2d6. Activa los peligros del terreno y no provoca ataques de oportunidad.
 - **Partes perdidas:** una parte inutilizada no participa. El Empellón exige una pata delantera y el Vendaval, las dos alas.
+- **Maniobra bloqueada:** el botón sigue a la vista, desactivado y con el motivo: parte inutilizada, dragón caído o solo desde el suelo. Los ataques perdidos se enumeran con la parte que falta. Ningún motivo incluye PG.
 
 ### Fases
 
@@ -132,7 +133,7 @@ Las reacciones de los enemigos en solitario y la espera del director valen para 
 Ataque preparado que se puede interrumpir. Reglas homebrew acordadas para #163. Las cifras son de prueba.
 
 1. **Preparación:** gasta la acción. El servidor marca la zona, la mesa la ve en el tablero y se descarga al empezar el siguiente turno del dragón, sin gastar la acción de ese turno.
-2. **Interrupción:** si la cabeza llega a 0 PG antes, se cancela. La acción se pierde y la recarga queda gastada. Herir la cabeza sin inutilizarla o inutilizar otra parte no lo cancela.
+2. **Interrupción:** si la cabeza llega a 0 PG antes, se cancela. La acción se pierde y la recarga queda gastada. Herir la cabeza sin inutilizarla o inutilizar otra parte no lo cancela. El tablero retira la zona y muestra «Ataque interrumpido» con la causa durante seis segundos, también en 2D y con movimiento reducido. No se avisa si la mesa no ve al dragón, y recargar la página no lo repite.
 3. **Recarga:** 1d6 al inicio de cada turno del dragón. Vuelve con 5 o 6, y también con 4 desde la fase de Devastación. También se tira en el turno en que se descarga.
 4. **Varias partes:** un ataque preparado que use varias se cancela si cae cualquiera de ellas. Por ahora el gran aliento es el único y solo usa la cabeza.
 5. **Efecto:** cono de 60 pies, salvación de Destreza CD 16 y 8d6 de fuego, la mitad si se supera. Alcanza a todos los que sigan en la zona, también a los aliados del dragón.
@@ -165,6 +166,19 @@ Remove-Item Env:TRIDND_BENCH
 La prueba carga el tablero y el HUD con una respuesta de mapa sintética en Playwright. Repite el mismo plano con cuatro PJ y diez enemigos sustituyendo un dragón ordinario por el Primordial en escala Titán. Tras dos segundos de calentamiento mide cinco segundos de fotogramas del navegador y cuenta envíos WebGL indexados, incluidos los pases de sombra.
 
 En Chromium a 1440 × 900 con una RTX 5060 Laptop se observaron 60 FPS y 16,7 ms en el percentil 95 en ambas escenas. Las llamadas indexadas por fotograma se mantuvieron en 176 y los triángulos enviados pasaron de unos 91 700 a 113 900. Es una muestra con cámara fija y animación de reposo. No mide memoria sostenida, una batalla completa ni el rendimiento de teléfonos físicos.
+
+La segunda medición usa el encuentro real de La caldera del Primordial, solo con el dragón Titánico, y compara altura, cámara y representación. Con la misma variable, ejecutar `npm run test:e2e -- primordial-flight -g medir`. Mismo equipo, resolución y duración de muestra, el 23 de diciembre de 2026:
+
+| Vista | FPS | Percentil 95 | Llamadas | Triángulos |
+| --- | ---: | ---: | ---: | ---: |
+| En el suelo | 60 | 16,7 ms | 24 | 30 708 |
+| En vuelo, a 30 pies | 60 | 16,8 ms | 27 | 30 798 |
+| En vuelo, cenital | 60 | 16,7 ms | 27 | 30 798 |
+| En vuelo, cercana | 60 | 16,8 ms | 19 | 30 188 |
+| En vuelo, retratos 2D | 60 | 16,7 ms | 26 | 5 241 |
+| En vuelo, movimiento reducido | 60 | 16,7 ms | 27 | 30 798 |
+
+El navegador limita a 60 FPS, así que la tabla no dice cuánto margen queda. Los totales no se comparan con los de la escena sintética, que tiene catorce figuras. Falta medir la memoria tras desmontar la escena y un teléfono físico.
 
 ## Primera entrega local · figuras de sobremesa
 

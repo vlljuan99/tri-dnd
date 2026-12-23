@@ -1,3 +1,4 @@
+import { LostAttacks } from './DragonAim.jsx';
 import AttackResult from './AttackResult.jsx';
 import { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -420,6 +421,7 @@ export default function MonsterAttackPanel({
         </button>
       </div>
 
+      <div className="text-xs"><LostAttacks attacks={attackerCombatant?.anatomy?.lostAttacks} /></div>
       {loadError && <p className="mb-2 text-xs text-gold/70">{loadError}</p>}
       {spent && !feedback && !busy && <p className="mb-2 text-sm text-orange-200">Ya has usado la acción de este turno.</p>}
       {error && <p className="mb-2 text-xs text-blood">{error}</p>}

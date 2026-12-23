@@ -1,3 +1,9 @@
+/** Qué ataques ha perdido el dragón y por qué. Las partes inutilizadas ya son públicas. */
+export function LostAttacks({ attacks }) {
+  if (!attacks?.length) return null;
+  return <p className="text-red-200">Perdidos · {attacks.map(({ name, reason }) => `${name} (${reason.toLowerCase()})`).join(', ')}</p>;
+}
+
 // El servidor decide qué zonas quedan y cuánto daño transmiten al cuerpo.
 export default function DragonAim({ anatomy, value, onChange, locked, targets }) {
   if (!anatomy) return null;
@@ -30,6 +36,7 @@ export default function DragonAim({ anatomy, value, onChange, locked, targets })
       {anatomy.stunned && <p className="text-emerald-200">Ha caído: es más fácil acertarle hasta que se levante.</p>}
       {anatomy.breath?.cells && <p className="text-orange-300">Prepara su gran aliento. Inutiliza la cabeza para interrumpirlo.</p>}
       <p className="text-bone/70">Ataques disponibles · {anatomy.attacks.join(', ')}</p>
+      <LostAttacks attacks={anatomy.lostAttacks} />
     </fieldset>
   );
 }

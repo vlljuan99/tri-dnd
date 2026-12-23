@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { joinCampaign, registerInContext, uniqueUser } from './helpers.js';
+import { joinCampaign, openDmSocket, registerInContext, sessionCookie, uniqueUser } from './helpers.js';
 
 const Database = createRequire(path.resolve('server/package.json'))('better-sqlite3');
 
@@ -119,3 +119,142 @@ test('el DM ajusta al Primordial, lo hace volar y el jugador pasa por debajo', a
     await playerContext.close();
   }
 });
+
+test('la mesa lee por qué se interrumpe un ataque y qué ha perdido el dragón', async ({ browser }) => {
+  test.setTimeout(120000);
+  const dmContext = await browser.newContext({ viewport: { width: 1280, height: 720 }, reducedMotion: 'reduce' });
+  const playerContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const db = new Database(path.join(os.tmpdir(), 'tridnd-e2e-data', 'tri-dnd.db'), { fileMustExist: true });
+  let socket;
+  try {
+    const username = uniqueUser('corta');
+    await registerInContext(dmContext, { username: uniqueUser('dm') });
+    await registerInContext(playerContext, { username });
+    const page = await dmContext.newPage();
+    await page.goto('/campanas/escenarios');
+    await page.getByRole('button', { name: /Dirigir como DM/ }).click();
+    await page.waitForURL(/\/campanas\/\d+$/);
+    const campaignId = Number(page.url().split('/').at(-1));
+    await joinCampaign(playerContext, db.prepare('SELECT invite_code FROM campaigns WHERE id=?').get(campaignId).invite_code);
+    const heroId = Number(db.prepare(`INSERT INTO characters (user_id,campaign_id,name,level,hp_max,hp_current,ac,speed,status,kind,abilities)
+      SELECT id,?,'Bruna',9,72,72,16,30,'complete','pj','{}' FROM users WHERE username=?`).run(campaignId, username).lastInsertRowid);
+    await playerContext.request.get(`/api/campaigns/${campaignId}/mapa-activo`);
+    const { id, map_token_id: tokenId } = db.prepare("SELECT * FROM combatants WHERE campaign_id=? AND kind='enemigo'").get(campaignId);
+    db.prepare('UPDATE map_character_tokens SET x=24,y=29 WHERE character_id=?').run(heroId);
+    // En el aire, con el aliento preparado y a falta de perder un ala.
+    db.prepare("UPDATE combatants SET primordial_parts='{\"facing\":0,\"breath\":{\"cells\":[[24,29],[24,30],[25,30]]}}' WHERE id=?").run(id);
+    db.prepare('UPDATE map_tokens SET altitude=6 WHERE id=?').run(tokenId);
+    db.prepare('UPDATE game_tables SET combat_active=1, combat_turn_id=? WHERE campaign_id=?').run(id, campaignId);
+    await page.reload();
+    const phone = await playerContext.newPage();
+    await phone.goto(`/campanas/${campaignId}`);
+    // En el teléfono, además, con retratos en vez de miniaturas.
+    await phone.evaluate(() => localStorage.setItem('tridnd.figuras', 'off'));
+    await phone.reload();
+    await expect(phone.getByText('Estás en la zona del gran aliento')).toBeVisible();
+    await page.locator('.hud-order').getByRole('button', { name: /Dragón primordial/ }).first().click();
+    const controls = page.getByRole('group', { name: 'Girar al dragón' });
+    await expect(controls.getByRole('button', { name: /Pisotón/ })).toContainText('Solo desde el suelo');
+    await expect(controls.getByRole('button', { name: /Pisotón/ })).toBeDisabled();
+
+    socket = await openDmSocket(await sessionCookie(dmContext), campaignId);
+    db.prepare("UPDATE combatants SET primordial_parts=json_set(primordial_parts,'$.leftWing',0) WHERE id=?").run(id);
+    await socket.timeout(5000).emitWithAck('combat:update', { campaignId, combatantId: id, name: 'Dragón primordial' });
+    for (const view of [page, phone]) {
+      const notice = view.getByRole('status').filter({ hasText: 'Ataque interrumpido' });
+      await expect(notice).toContainText('El dragón se ha estrellado');
+      await expect(view.getByText(/prepara su gran aliento|zona del gran aliento/)).toHaveCount(0);
+    }
+    const box = await phone.getByRole('status').filter({ hasText: 'Ataque interrumpido' }).boundingBox();
+    const order = await phone.locator('.hud-order').boundingBox();
+    expect(box.y).toBeGreaterThanOrEqual(order.y + order.height);
+    await phone.screenshot({ path: 'artifacts/titan-interrupted-390.png' });
+    await expect(controls.getByRole('button', { name: /Empellón/ })).toContainText('Caído hasta acabar su próximo turno');
+    await page.screenshot({ path: 'artifacts/titan-interrupted.png' });
+    await expect(page.getByRole('status').filter({ hasText: 'Ataque interrumpido' })).toHaveCount(0, { timeout: 9000 });
+    // Recargar no lo repite.
+    await phone.reload();
+    await expect(phone.getByRole('button', { name: /Apuntar al Primordial/ })).toBeVisible();
+    await expect(phone.getByText('Ataque interrumpido')).toHaveCount(0);
+  } finally {
+    socket?.disconnect();
+    db.close();
+    await dmContext.close();
+    await playerContext.close();
+  }
+});
+
+// Medición voluntaria con GPU local, como la de primordial.spec.js. Compara las
+// vistas del encuentro real. No impone un umbral de FPS en CI virtualizada.
+if (process.env.TRIDND_BENCH) {
+  test('medir el dragón en suelo, vuelo y por cámara', async ({ playwright }) => {
+    test.setTimeout(150000);
+    const browser = await playwright.chromium.launch({ args: ['--enable-gpu'] });
+    const context = await browser.newContext({ baseURL: 'http://localhost:5173', viewport: { width: 1440, height: 900 } });
+    const db = new Database(path.join(os.tmpdir(), 'tridnd-e2e-data', 'tri-dnd.db'), { fileMustExist: true });
+    try {
+      await registerInContext(context, { username: uniqueUser('mide') });
+      const page = await context.newPage();
+      page.setDefaultTimeout(12000);
+      await page.addInitScript(() => {
+        window.counts = {};
+        const draw = WebGL2RenderingContext.prototype.drawElements;
+        WebGL2RenderingContext.prototype.drawElements = function (...args) {
+          window.counts[args[1]] = (window.counts[args[1]] || 0) + 1;
+          return draw.apply(this, args);
+        };
+      });
+      await page.goto('/campanas/escenarios');
+      await page.getByRole('button', { name: /Dirigir como DM/ }).click();
+      await page.waitForURL(/\/campanas\/\d+$/);
+      const campaignId = Number(page.url().split('/').at(-1));
+      const { id, map_token_id: tokenId } = db.prepare("SELECT * FROM combatants WHERE campaign_id=? AND kind='enemigo'").get(campaignId);
+      db.prepare('UPDATE game_tables SET combat_active=1, combat_turn_id=? WHERE campaign_id=?').run(id, campaignId);
+      const table = {};
+      async function measure(label, { altitude = 0, reduced = false, act = async () => {} } = {}) {
+        db.prepare('UPDATE map_tokens SET altitude=? WHERE id=?').run(altitude, tokenId);
+        await page.emulateMedia({ reducedMotion: reduced ? 'reduce' : 'no-preference' });
+        await page.evaluate(() => localStorage.setItem('tridnd.figuras', 'on'));
+        await page.reload();
+        await page.locator('.hud-order').waitFor();
+        await page.waitForFunction(() => Object.keys(window.counts).length > 2);
+        await act();
+        await page.waitForTimeout(2000);
+        table[label] = await page.evaluate(async () => {
+          window.counts = {};
+          const tick = () => new Promise((resolve) => { requestAnimationFrame(resolve); });
+          const start = await tick();
+          const frames = [];
+          for (let last = start; last - start < 5000;) {
+            const now = await tick();
+            frames.push(now - last);
+            last = now;
+          }
+          frames.sort((a, b) => a - b);
+          const counts = Object.entries(window.counts);
+          const perFrame = (add) => Math.round(counts.reduce((sum, [size, n]) => sum + add(Number(size), n), 0) / frames.length);
+          return { fps: Math.round(1000 * frames.length / frames.reduce((a, b) => a + b)), p95: Number(frames[Math.floor(frames.length * 0.95)].toFixed(1)),
+            llamadas: perFrame((_, n) => n), triangulos: perFrame((size, n) => size * n / 3) };
+        });
+        await page.screenshot({ path: test.info().outputPath(label + '.png') });
+      }
+      const press = (name, times) => async () => {
+        for (let i = 0; i < times; i++) await page.getByRole('button', { name }).first().click();
+      };
+      await measure('suelo');
+      await measure('vuelo', { altitude: 6 });
+      await measure('cenital', { altitude: 6, act: press(/hacia cenital/, 2) });
+      await measure('cercana', { altitude: 6, act: press(/^Acercar/, 4) });
+      await measure('retratos', { altitude: 6, act: press(/^Miniaturas 3D/, 1) });
+      await measure('movimiento-reducido', { altitude: 6, reduced: true });
+      console.log(await page.evaluate(() => {
+        const gl = [...document.querySelectorAll('canvas')].map((node) => node.getContext('webgl2')).find(Boolean);
+        return gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL);
+      }));
+      console.table(table);
+    } finally {
+      db.close();
+      await browser.close();
+    }
+  });
+}

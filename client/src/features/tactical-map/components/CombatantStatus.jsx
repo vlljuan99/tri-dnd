@@ -181,12 +181,13 @@ export function BossActionControls({ combatant, active, onUse }) {
               <button
                 key={action.id}
                 type="button"
-                disabled={active || boss.legendaryPoints < action.cost}
+                disabled={active || boss.legendaryPoints < action.cost || Boolean(action.blocked)}
                 title={action.desc || action.name}
                 onClick={() => onUse('legendary', action.id)}
                 className="rounded-sm border border-blood/40 px-1.5 py-0.5 text-[0.62rem] text-blood/90 hover:bg-blood/10 disabled:opacity-30"
               >
                 {action.name}{action.cost > 1 ? ` · ${action.cost}` : ''}
+                {action.blocked && <span className="block text-bone/80">{action.blocked}</span>}
               </button>
             ))}
           </div>

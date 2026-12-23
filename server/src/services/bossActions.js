@@ -1,6 +1,6 @@
 import { db } from '../db.js';
 import { primordial } from './primordial.js';
-import { availableManeuvers } from './dragonManeuvers.js';
+import { maneuverOptions } from './dragonManeuvers.js';
 
 function jsonObject(value, fallback = {}) {
   if (value && typeof value === 'object' && !Array.isArray(value)) return value;
@@ -44,8 +44,8 @@ function monsterData(index) {
 // cada PJ a partir del primero, hasta tres. El duelo en solitario no cambia.
 function dragonActions(body, altitude) {
   const maxPoints = Math.min(3, (body.group ?? 1) - 1);
-  const legendary = maxPoints < 1 ? [] : availableManeuvers(body, altitude).filter((spec) => spec.points)
-    .map(({ id, name, desc, points }) => ({ id, name, desc: desc + '.', cost: points }));
+  const legendary = maxPoints < 1 ? [] : maneuverOptions(body, altitude).filter((spec) => spec.points)
+    .map(({ id, name, desc, points, blocked }) => ({ id, name, desc: desc + '.', cost: points, blocked }));
   return { legendary, lair: [], maxPoints: Math.max(0, maxPoints) };
 }
 

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { footprint, snoutReach } from '../dragonFootprint.js';
-import { availableManeuvers, chooseManeuver, maneuverTargets, nearestFree, pushPath } from '../dragonManeuvers.js';
+import { availableManeuvers, maneuverOptions, chooseManeuver, maneuverTargets, nearestFree, pushPath } from '../dragonManeuvers.js';
 import { groupFactor, primordial, reachedPhase } from '../primordial.js';
 import { gridDistance, verticalGap } from '../combatGeometry.js';
 import { decideDragonTurn, interest } from '../dragonTurn.js';
@@ -47,6 +47,13 @@ test('las maniobras dependen de las partes, la altura y el aturdimiento', () => 
   assert.deepEqual(ids(availableManeuvers(body({ tail: 0, leftWing: 0 }))), ['empujar', 'aplastar']);
   assert.ok(!ids(availableManeuvers(body(), 2)).includes('aplastar'));
   assert.deepEqual(availableManeuvers(body({ fallen: 1 })), []);
+  const why = (wounds, altitude) => Object.fromEntries(maneuverOptions(body(wounds), altitude).map(({ id, blocked }) => [id, blocked]));
+  assert.deepEqual(why({ tail: 0, leftWing: 0, frontLeft: 0, frontRight: 0 }), {
+    empujar: 'Necesita una pata delantera', aplastar: null, coletazo: 'Cola inutilizada', vendaval: 'Necesita las dos alas' });
+  assert.equal(why({}, 2).aplastar, 'Solo desde el suelo');
+  assert.match(why({ fallen: 1 }).vendaval, /Caído/);
+  assert.deepEqual(body({ leftWing: 0, head: 0 }).lostActions.map(({ name, reason }) => [name, reason]), [
+    ['Mordisco', 'Cabeza inutilizada'], ['Aliento ígneo', 'Cabeza inutilizada'], ['Aleteo', 'Ala izquierda inutilizada']]);
   assert.equal(body({ leftWing: 0 }).flySpeed, 0);
   assert.equal(body().flySpeed, 60);
 });

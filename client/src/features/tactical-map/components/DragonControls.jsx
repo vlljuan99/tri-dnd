@@ -44,8 +44,11 @@ export default function DragonControls({ combatant, canAct, onPreview, onError }
         Fase {anatomy.phase.id} · {anatomy.phase.name}{anatomy.stunned ? ' · Caído' : ''}
       </p>
       {anatomy.maneuvers?.map((option) => (
-        <button key={option.id} type="button" className={button} title={option.desc} disabled={busy || !canAct}
-          onClick={() => run(() => dragonManeuver(combatant.id, option.id))}>{option.name}</button>
+        <button key={option.id} type="button" className={button} title={option.desc} disabled={busy || !canAct || Boolean(option.blocked)}
+          onClick={() => run(() => dragonManeuver(combatant.id, option.id))}>
+          {option.name}
+          {option.blocked && <span className="block text-[0.65rem] text-orange-200">{option.blocked}</span>}
+        </button>
       ))}
       <button type="button" className={button} aria-expanded={open}
         onClick={() => { discard(); setOpen(!open); }}>Ajustes</button>

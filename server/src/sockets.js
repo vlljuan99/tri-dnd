@@ -6,7 +6,7 @@ import { breathCells, greatBreath, revealedCells, snoutOf } from './services/dra
 import { dropBreath, startBreathTurn, storePreparedBreath } from './services/dragonBreathState.js';
 import { dragonFitsAt, dragonQuarterTurn } from './services/dragonMovement.js';
 import {
-  availableManeuvers, chooseManeuver, maneuverDc, maneuverTargets, maneuvers, nearestFree, pushPath,
+  chooseManeuver, maneuverDc, maneuverOptions, maneuverTargets, maneuvers, nearestFree, pushPath,
 } from './services/dragonManeuvers.js';
 import {
   advancePhase, configureDragon, endDragonTurn, markFallen, rememberThreat, scaleDragonsForParty,
@@ -338,8 +338,8 @@ function baseCombatantView(row, { isDm, round }) {
         [part, revealedCells(rooms, offsets.map(([dx, dy]) => ({ x: at.x + dx, y: at.y + dy }))).map(({ x, y }) => [x - at.x, y - at.y])]));
     }
     if (isDm) {
-      base.anatomy.maneuvers = availableManeuvers(dragon, altitudeOf(row)).filter((spec) => spec.action)
-        .map(({ id, name, desc }) => ({ id, name, desc }));
+      base.anatomy.maneuvers = maneuverOptions(dragon, altitudeOf(row)).filter((spec) => spec.action)
+        .map(({ id, name, desc, blocked }) => ({ id, name, desc, blocked }));
     }
     if (dragon.breath?.cells) {
       const cells = dragon.breath.cells.map(([x, y]) => ({ x, y }));
@@ -1143,6 +1143,13 @@ function emitAttackVisual(campaignId, resolved, { hit, roll, crit = false, attac
   });
 }
 
+// El motivo solo viaja si la mesa ve al dragón.
+function announceInterruption(campaignId, tokenId, reason) {
+  const visible = db.prepare(`SELECT 1 FROM map_tokens t JOIN map_rooms r ON r.id = t.room_id
+    WHERE t.id = ? AND t.hidden = 0 AND r.revealed = 1`).get(tokenId);
+  if (visible) notifyCombatVisual(campaignId, { type: 'interrumpido', mapTokenId: tokenId, text: 'Ataque interrumpido', reason });
+}
+
 function applyCombatDamage(campaignId, resolved, incoming, { source = 'attack', critical = false, save = null, by = resolved.attackerToken?.character_id } = {}) {
   const resolution = resolveDamageComponents(incoming.components, targetDamageProfile(resolved), { source });
   let damage = resolution.appliedTotal;
@@ -1153,7 +1160,10 @@ function applyCombatDamage(campaignId, resolved, incoming, { source = 'attack', 
     injuries = JSON.stringify(result.wounds);
     adjustments.push('homebrew ×' + String(resolved.part.multiplier).replace('.', ','));
     if (result.disabled) adjustments.push('Zona inutilizada. ' + resolved.part.effect);
-    if (result.interrupted) adjustments.push('Gran aliento interrumpido');
+    if (result.interrupted) {
+      adjustments.push('Gran aliento interrumpido');
+      announceInterruption(campaignId, resolved.combatant.map_token_id, 'La cabeza ha quedado inutilizada');
+    }
     damage = result.damage;
   }
   let body;
@@ -1727,9 +1737,8 @@ export function setupSockets(io) {
     if (!combatIsActive(campaignId)) return { error: 'Las maniobras requieren combate por turnos' };
     const { token, body, row, mapId } = scene;
     const spec = maneuvers[id];
-    if (!availableManeuvers(body, token.altitude).some((option) => option.id === id)) {
-      return { error: 'Su cuerpo no permite esa maniobra ahora mismo' };
-    }
+    const { blocked } = maneuverOptions(body, token.altitude).find((option) => option.id === id);
+    if (blocked) return { error: `${spec.name}: ${blocked.toLowerCase()}` };
     const hits = maneuverTargets(token, body, id, scene.creatures);
     if (!hits.length) return { error: `${spec.name} no alcanza a nadie` };
     const paid = pay();
@@ -1896,7 +1905,10 @@ export function setupSockets(io) {
     }
     const prepared = primordial(combatant).breath?.cells;
     dropBreath(combatant.id);
-    if (prepared && hp > 0) postSystemMessage(campaignId, 'La caída interrumpe su gran aliento.', { hidden });
+    if (prepared && hp > 0) {
+      postSystemMessage(campaignId, 'La caída interrumpe su gran aliento.', { hidden });
+      announceInterruption(campaignId, id, 'El dragón se ha estrellado');
+    }
     fallDamage(campaignId, entry, hidden);
     const after = db.prepare('SELECT hp_current FROM combatants WHERE id = ?').get(combatant.id);
     if (after?.hp_current > 0) {
