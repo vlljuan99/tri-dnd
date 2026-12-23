@@ -49,6 +49,7 @@ function buildRowsFromMonster(data, overrides) {
         damageOptions,
         melee: !isRangedAction(action),
         geometry: monsterAttackGeometry(action),
+        origins: action.origins ?? null,
       };
     })
     .filter((row) => row.attackBonus != null);
@@ -92,6 +93,8 @@ export default function MonsterAttackPanel({
   attackerCombatant,
   targetCombatant,
   distance = Infinity,
+  // El dragón golpea desde la parte que ataca, no desde su centro
+  distanceFrom = null,
   highGround = false,
   lineOfSight = true, trace,
   // Ayudar (Fase 4c): nombre de quien ayuda si está a 5 pies del objetivo
@@ -101,7 +104,9 @@ export default function MonsterAttackPanel({
   const attackMarker = useRoom((s) => s.attackMarker);
   const dealDamageMarker = useRoom((s) => s.dealDamageMarker);
   const combatActive = useRoom((s) => Boolean(s.combat?.active));
-  const [data, setData] = useState(null);
+  const [entry, setData] = useState(null);
+  const anatomy = attackerCombatant?.anatomy;
+  const data = anatomy?.actions ? anatomy : entry;
   const [loadError, setLoadError] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -198,8 +203,14 @@ export default function MonsterAttackPanel({
     return { ...base, ranged: !melee, reach: melee ? base.reach || 1 : 0 };
   }
 
+  // null: ninguna casilla de esa parte ve al objetivo.
+  function distanceOf(row) {
+    return distanceFrom && row.origins ? distanceFrom(row.origins) : lineOfSight ? distance : null;
+  }
+
   function effectsFor(row, manualAdvantage = 'none') {
     const geometry = geometryFor(row);
+    const distance = distanceOf(row) ?? Infinity;
     const range = rangeValidation(distance, geometry);
     const attackerConditions = [
       ...(attackerCombatant?.conditions ?? []),
@@ -228,12 +239,13 @@ export default function MonsterAttackPanel({
       setError('Ese golpe no está disponible en el multiataque elegido.');
       return;
     }
-    const range = rangeValidation(distance, geometryFor(row));
+    const reach = distanceOf(row);
+    const range = rangeValidation(reach ?? 0, geometryFor(row));
     if (!range.ok) {
       setError(range.error);
       return;
     }
-    if (!lineOfSight) {
+    if (reach == null) {
       setError('No hay línea de visión hasta el objetivo.');
       return;
     }
@@ -393,7 +405,7 @@ export default function MonsterAttackPanel({
         <p className="min-w-0 truncate font-display text-sm tracking-wide text-gold">
           {attacker.name} <span className="text-blood">⚔</span> {target.name}
           <span className="block whitespace-normal font-sans text-xs text-bone/80">
-            {distance * 5} pies · {combatActive ? (spent ? 'Acción usada' : attackerCombatant?.actionUsed ? 'Ataque restante' : 'Acción') : 'Libre'}
+            {distanceFrom ? '' : `${distance * 5} pies · `}{combatActive ? (spent ? 'Acción usada' : attackerCombatant?.actionUsed ? 'Ataque restante' : 'Acción') : 'Libre'}
             {trace?.block && <span className="block text-orange-300">{trace.block.label}</span>}
             {!trace?.block && trace?.cover.length > 0 && <span className="block text-amber-300">Posible cobertura por {trace.cover.join(', ')} · decide el DM</span>}
           </span>
@@ -471,8 +483,9 @@ export default function MonsterAttackPanel({
           const remaining = remainingFor(row);
           const unavailable = effectivePlan && remaining <= 0;
           const automaticEffects = effectsFor(row, 'none');
-          const range = rangeValidation(distance, geometryFor(row));
-          const geometryBlocked = !range.ok || !lineOfSight;
+          const reach = distanceOf(row);
+          const range = rangeValidation(reach ?? 0, geometryFor(row));
+          const geometryBlocked = !range.ok || reach == null;
           const automaticReasons =
             automaticEffects.advantage === 'adv'
               ? automaticEffects.advantageReasons
@@ -501,7 +514,7 @@ export default function MonsterAttackPanel({
               </div>
               {geometryBlocked && showAttackControls && (
                 <p className="mt-1 text-[0.65rem] text-blood">
-                  {!lineOfSight ? 'Sin línea de visión' : range.error}
+                  {reach == null ? 'Sin línea de visión' : range.error}
                 </p>
               )}
 

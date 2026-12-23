@@ -58,10 +58,16 @@ function sightContext(rooms, doors) {
 }
 
 export function hasLineOfSight({ rooms, doors = [], from, to }) {
-  if (!from || !to) return false;
+  return lineOfSightFor(rooms, doors)(from, to);
+}
+
+// Reutilizar la misma planta al comprobar muchas casillas de una criatura.
+export function lineOfSightFor(rooms, doors = []) {
   const context = sightContext(rooms, doors);
-  if (!context.existing.has(key(from.x, from.y)) || !context.existing.has(key(to.x, to.y))) return false;
-  return !sightBlocked(from.x, from.y, to.x, to.y, context.blocksSight, context.walls);
+  return (from, to) => {
+    if (!from || !to || !context.existing.has(key(from.x, from.y)) || !context.existing.has(key(to.x, to.y))) return false;
+    return !sightBlocked(from.x, from.y, to.x, to.y, context.blocksSight, context.walls);
+  };
 }
 
 /**

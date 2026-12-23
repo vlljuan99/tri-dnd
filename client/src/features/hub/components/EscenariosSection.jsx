@@ -3,9 +3,10 @@ import { Link, useOutletContext } from 'react-router-dom';
 import { api } from '../../../api.js';
 import PresetFiguresDialog from './PresetFiguresDialog.jsx';
 
-// Los tres escenarios de fábrica son partidas sin DM y exigen elegir un PJ.
+// Los escenarios de fábrica son partidas sin DM y exigen elegir un PJ. Los que
+// declaran `dmPlayers` también se pueden dirigir para un grupo.
 // Las plantillas propias conservan el flujo de escaramuza dirigida de siempre.
-function PresetCard({ preset, onCreate, onEditImages, busy, disabled, characterLevel }) {
+function PresetCard({ preset, onCreate, onDirect, onEditImages, busy, disabled, characterLevel }) {
   return (
     <li className="flex flex-col overflow-hidden rounded-md border border-ochre/30 bg-parchment-100/70 shadow-sm">
       {preset.previewUrl && (
@@ -55,6 +56,16 @@ function PresetCard({ preset, onCreate, onEditImages, busy, disabled, characterL
         >
           {busy ? 'Montando la mesa…' : 'Jugar sin DM'}
         </button>
+        {preset.dmPlayers && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => onDirect(preset)}
+            className="mt-2 rounded-sm border border-ochre/60 px-4 py-1.5 font-display text-sm text-ochre hover:bg-ochre/10 disabled:opacity-40"
+          >
+            Dirigir como DM · hasta {preset.dmPlayers} jugadores
+          </button>
+        )}
         {onEditImages && (
           <button
             type="button"
@@ -171,6 +182,7 @@ export default function EscenariosSection() {
                 disabled={!characterId}
                 characterLevel={selectedCharacter?.level}
                 onEditImages={canEditImages ? setEditingPreset : null}
+                onDirect={(chosen) => createCampaign('escaramuza', { presetId: chosen.id, withDm: true })}
                 onCreate={(chosen) =>
                   createCampaign('escaramuza', {
                     presetId: chosen.id,

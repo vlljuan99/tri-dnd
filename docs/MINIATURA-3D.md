@@ -20,7 +20,7 @@ En `client/src/features/hero-hall/`, `primordial.js` construye una malla indexad
 
 ## La caldera del Primordial
 
-En **Escaramuzas → La caldera del Primordial**, entra con un personaje listo para jugar. Durante tu turno pulsa **Apuntar al Primordial** o selecciona su peana. Elige la zona y tira el ataque con un arma a tu alcance. Con un conjuro de ataque individual, selecciona al dragón y elige zona antes de lanzar. El panel muestra los ataques disponibles. La cabeza baja, las alas se pliegan, las patas se encogen y la cola deja de oscilar cuando se inutilizan.
+En **Escaramuzas → La caldera del Primordial**, entra con un personaje listo para jugar. Durante tu turno pulsa **Apuntar al Primordial** o pulsa directamente la parte de la figura que quieras golpear. En el teléfono el panel cubre el tablero, así que la zona se cambia en la lista. Elige la zona y tira el ataque con un arma a tu alcance. Con un conjuro de ataque individual, selecciona al dragón y elige zona antes de lanzar. El panel muestra los ataques disponibles. La cabeza baja, las alas se pliegan, las patas se encogen y la cola deja de oscilar cuando se inutilizan.
 
 ### Primer perfil de prueba · La caldera del Primordial
 
@@ -38,7 +38,48 @@ Apuntar es gratis antes de tirar un ataque. Un fallo impide tirar daño. Un impa
 
 Al perder dos patas, la cabeza queda expuesta con CA 15. Las zonas inutilizadas permanecen así hasta el final del encuentro. El dragón conserva la embestida. El jugador ve estado, multiplicadores y consecuencias. Los PG exactos se reservan al DM.
 
-La escaramuza usa un único marcador y una sola posición para alcance y visión. La escala visual es independiente. El aliento es por ahora un ataque a distancia individual. Se reutiliza el fondo del Puente Ígneo. La IA elige entre acciones inmediatas. El cuello, las transformaciones y el vuelo se reservan para entregas posteriores.
+### Huella articulada
+
+El dragón ocupa casillas reales en una sala de 48 × 40. La cabeza, el torso, las patas y la cola bloquean el paso. Las alas están elevadas y se puede caminar por debajo. **Vista de huella** muestra la planta con las alas en azul.
+
+- **Alcance y visión:** se miden desde el atacante hasta la casilla visible más próxima de la zona elegida. El panel indica la distancia de cada zona. Las áreas cuentan al dragón una sola vez.
+- **Movimiento:** cada paso valida la silueta completa contra paredes y ocupantes. Un cuarto de vuelta cuesta una casilla. El director automático solo gira antes de avanzar. Moverse y girar no causan daño.
+- **Ataques del dragón:** cada uno sale de su parte. El mordisco y el aliento parten de la cabeza, el barrido de la cola, el aleteo de las alas y la embestida del torso.
+- **Reacción:** al salir del alcance cuerpo a cuerpo de una parte, el dragón hace un ataque de oportunidad con la opción disponible de más daño, una vez por ronda. En solitario la resuelve el director y con DM decide él. Destrabarse lo evita y el tablero avisa del riesgo antes de mover. El aliento y las partes inutilizadas no reaccionan.
+- **Reacción de los PJ:** si el dragón se aleja, quien lo tuviera a su alcance puede golpearlo. El golpe va al torso. Cuando lo mueve el director automático, el turno espera hasta 15 segundos a que el jugador decida.
+
+La huella la define `server/src/services/dragonFootprint.js` y es independiente de la malla, la cámara y la animación. Los turnos se deciden en `dragonTurn.js`. Una partida creada antes de la huella conserva la posición única con la que empezó.
+
+### Partida con DM
+
+En **Escenarios → La caldera del Primordial → Dirigir como DM** se monta la misma sala para un máximo de cinco jugadores, que entran con el código de la mesa. El director nace apagado. En el turno del dragón, el DM lo selecciona en la iniciativa y ve su huella en planta. Desde ahí lo mueve, lo gira con **Girar** o pulsa a un PJ para atacarlo. Puede activar la IA enemiga y recuperar el control cuando quiera.
+
+Los PG y la CA siguen siendo los del duelo para un PJ. Para un grupo hay que subirlos a mano en la iniciativa hasta acordar un perfil propio. Editar los PG generales no cambia los de las zonas. La sala, la huella y las reglas son las mismas en ambos modos.
+
+Las reacciones de los enemigos en solitario y la espera del director valen para todos los escenarios, no solo para este.
+
+### Gran aliento
+
+Ataque preparado que se puede interrumpir. Reglas homebrew acordadas para #163. Las cifras son de prueba.
+
+1. **Preparación:** gasta la acción. El servidor marca la zona, la mesa la ve en el tablero y se descarga al empezar el siguiente turno del dragón, sin gastar la acción de ese turno.
+2. **Interrupción:** si la cabeza llega a 0 PG antes, se cancela. La acción se pierde y la recarga queda gastada. Herir la cabeza sin inutilizarla o inutilizar otra parte no lo cancela.
+3. **Recarga:** 1d6 al inicio de cada turno del dragón. Vuelve con 5 o 6. También se tira en el turno en que se descarga.
+4. **Varias partes:** un ataque preparado que use varias se cancela si cae cualquiera de ellas. Por ahora el gran aliento es el único y solo usa la cabeza.
+5. **Efecto:** cono de 60 pies, salvación de Destreza CD 16 y 8d6 de fuego, la mitad si se supera. Alcanza a todos los que sigan en la zona, también a los aliados del dragón.
+
+Decisiones de esta implementación:
+
+- El cono sale siempre del hocico hacia donde mira el cuerpo. Para apuntar a otro lado hay que girar antes.
+- El dragón no se mueve ni gira mientras lo prepara, porque la zona ya está anunciada.
+- Las paredes y las puertas cerradas cortan la zona.
+- La IA lo prepara en cuanto está listo y hay un PJ en la zona. Como mucho gira antes un cuarto de vuelta.
+- El DM lo usa con **Preparar gran aliento**, junto a **Girar**. Tomar o ceder el control no lo cancela ni lo repite.
+- Salir del modo por turnos o empezar otro combate lo deja disponible.
+
+Las reglas están en `server/src/services/dragonBreath.js` y su persistencia en `dragonBreathState.js`.
+
+El **Aliento ígneo** se mantiene como ataque inmediato contra un solo objetivo. Se reutiliza el fondo del Puente Ígneo. El cuello, las transformaciones y el vuelo se reservan para entregas posteriores.
 
 El servidor crea el perfil solo al instanciar el escenario oficial. La migración 81 añade `combatants.primordial_parts`, nulo para combatientes ordinarios. Las reglas están en `server/src/services/primordial.js`. Para comprobar el duelo ejecuta `node --test server/src/services/__tests__/primordial.integration.test.js` y `npm run test:e2e -- primordial-combat` desde la raíz con los puertos de desarrollo libres.
 

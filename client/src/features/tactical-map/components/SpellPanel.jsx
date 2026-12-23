@@ -18,7 +18,7 @@ export default function SpellPanel({
   onSelect,
   onSlotLevel,
   anatomy,
-  onPart,
+  onPart, zoneTargets,
   onCast,
   onClose,
 }) {
@@ -107,7 +107,7 @@ export default function SpellPanel({
           </div>}
           {!selection.aim && casting.reason && <p role="alert" className="text-sm text-red-200">{casting.reason}</p>}
           {selection.data.attack_type && !selection.area && (
-            <DragonAim anatomy={anatomy} value={selection.target?.part ?? 'torso'} onChange={onPart} locked={busy} />
+            <DragonAim anatomy={anatomy} value={selection.target?.part ?? 'torso'} onChange={onPart} targets={zoneTargets} locked={busy} />
           )}
           {selection.aim && (selection.area || selection.target) && <div className="mt-2 flex items-center gap-2">
             {Number(selection.spell.level) > 0 && (

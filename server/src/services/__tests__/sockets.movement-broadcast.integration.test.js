@@ -130,7 +130,10 @@ test('mover un personaje difunde el movimiento gastado al resto de la mesa', { t
     assert.equal(combatant.movedSquares, 2, 'la mesa recibe las casillas ya gastadas');
     const check = new Database(path.join(server.dataDir, 'tri-dnd.db'), { readonly: true });
     try {
-      assert.equal(check.prepare('SELECT count(*) AS n FROM opportunity_attacks WHERE target_character_id=?').get(characterId).n, 1);
+      // Sin DM, el director resuelve la reacción del enemigo en el acto.
+      assert.equal(check.prepare('SELECT count(*) AS n FROM opportunity_attacks WHERE target_character_id=?').get(characterId).n, 0);
+      assert.equal(check.prepare("SELECT count(*) AS n FROM combatants WHERE monster_index='guard-test' AND reaction_used_round IS NOT NULL").get().n, 1);
+      assert.equal(check.prepare("SELECT count(*) AS n FROM chat_messages WHERE body LIKE '%aprovecha su reacción%'").get().n, 1);
     } finally {
       check.close();
     }

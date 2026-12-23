@@ -80,7 +80,7 @@ export default function Projectiles({ visuals = [], tokens = [], gridSize = 1, e
   const flights = visuals
     .filter((visual) => visual.type === 'proyectil')
     .map((visual) => {
-      const resolved = resolveProjectile(visual, tokens);
+      const resolved = resolveProjectile(visual, tokens, gridSize);
       return resolved ? { ...resolved, deflected: visual.deflected, id: visual.id, kind: visual.kind, createdAt: visual.createdAt } : null;
     })
     .filter(Boolean);

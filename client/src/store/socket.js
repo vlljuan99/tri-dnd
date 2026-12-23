@@ -640,6 +640,20 @@ export const useRoom = create((set, get) => ({
     );
   },
 
+  /** El DM gira al dragón un cuarto de vuelta: 1 a un lado, -1 al otro. */
+  turnDragon(tokenId, dir) {
+    const { campaignId } = get();
+    if (!socket || !campaignId) return Promise.resolve({ error: 'Sin conexión con la mesa' });
+    return new Promise((resolve) => socket.emit('combat:turn-dragon', { campaignId, tokenId, dir }, resolve));
+  },
+
+  /** El DM gasta la acción del dragón en preparar su gran aliento. */
+  prepareBreath(combatantId) {
+    const { campaignId } = get();
+    if (!socket || !campaignId) return Promise.resolve({ error: 'Sin conexión con la mesa' });
+    return new Promise((resolve) => socket.emit('combat:dragon-breath', { campaignId, combatantId }, resolve));
+  },
+
   /** Marca la reacción ('reaccion') o la acción adicional ('adicional') como gastada. */
   useResource(combatantId, resource) {
     const { campaignId } = get();

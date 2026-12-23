@@ -98,6 +98,7 @@ export default function AttackPanel({
   target,
   attackerCombatant,
   targetCombatant,
+  aim, onAim, zoneTargets,
   // Arma empuñada desde el hotbar: abre el panel con ella arriba y marcada,
   // para no volver a buscarla en la lista.
   weaponId = null,
@@ -127,10 +128,8 @@ export default function AttackPanel({
   const [rolling, setRolling] = useState(false);
 
   // Al cambiar de objetivo se descarta el resultado pendiente
-  const [aim, setAim] = useState('torso');
   useEffect(() => {
     setFeedback(null);
-    setAim('torso');
   }, [target.id]);
   const anatomy = targetCombatant?.anatomy;
   const part = anatomy?.parts.find(p => p.id === aim && p.state !== 'inutilizada') ?? anatomy?.parts[0];
@@ -323,7 +322,7 @@ export default function AttackPanel({
 
   return (
     <div
-      className={`hud-context hud-panel absolute left-1/2 z-20 w-[24rem] max-w-[calc(100%-1.5rem)] -translate-x-1/2 overflow-y-auto rounded-sm border border-blood/40 bg-night-900/95 p-3 text-bone shadow-2xl backdrop-blur transition-all duration-300 motion-reduce:transition-none ${
+      className={`hud-context hud-panel absolute ${anatomy?.zones ? 'lg:left-auto lg:right-3 lg:translate-x-0' : ''} left-1/2 z-20 w-[24rem] max-w-[calc(100%-1.5rem)] -translate-x-1/2 overflow-y-auto rounded-sm border border-blood/40 bg-night-900/95 p-3 text-bone shadow-2xl backdrop-blur transition-all duration-300 motion-reduce:transition-none ${
         rolling ? 'pointer-events-none translate-y-6 opacity-0' : 'opacity-100'
       }`}
       aria-hidden={rolling || undefined}
@@ -347,7 +346,7 @@ export default function AttackPanel({
         </button>
       </div>
 
-      <DragonAim anatomy={anatomy} value={part?.id} onChange={setAim} locked={busy || rolling || awaitingDamage(feedback)} />
+      <DragonAim anatomy={anatomy} value={part?.id} onChange={onAim} targets={zoneTargets} locked={busy || rolling || awaitingDamage(feedback)} />
       {!char && !loadError && <p className="text-sm text-bone/50">Cargando armas…</p>}
       {spent && !feedback && !busy && <p className="mb-2 text-sm text-orange-200">Ya has usado la acción de este turno.</p>}
       {(error || loadError) && <p className="mb-2 text-xs text-blood">{error || loadError}</p>}

@@ -21,6 +21,9 @@ export const BEATS = {
   caminataMax: 1600,
   // Respiro al llegar al destino, antes de que levante el arma.
   trasMovimiento: 260,
+  // Un PJ puede golpear al enemigo que se aleja. El turno espera su decisión
+  // antes de seguir, porque la reacción ocurre antes que el ataque.
+  esperaReaccion: 15000,
   // Multiataque: tres golpes son tres golpes, no una ráfaga simultánea. Desde
   // la Fase 4b cada tirada rueda en todas las pantallas y se revela por pasos
   // (ataque ≈ 2,9 s y daño ≈ 2,5 s a ritmo normal, ver

@@ -23,6 +23,8 @@ import {
 import { notifyCampaignMap, notifyIfActive, notifyCombat, notifyCombatStarted, notifyBestiary } from '../services/liveMap.js';
 import { trySpendEnemyMovement } from '../services/turnEconomy.js';
 import { movementRoute } from '../services/movementRoute.js';
+import { primordial } from '../services/primordial.js';
+import { footprint } from '../services/dragonFootprint.js';
 import { queueOpportunityAttacks } from '../services/opportunityAttacks.js';
 import { isValidWallEdges } from '../services/walls.js';
 import { fireRevealEvents } from '../services/events.js';
@@ -992,6 +994,11 @@ mapsRouter.patch('/:mapId/fichas/:tokenId', (req, res) => {
     // difícil incluido). Si no hay camino se cae a la distancia en línea:
     // el DM conserva la libertad de recolocar la escena.
     const pathResult = movementRoute(map, currentRoom, token, { x: nextX, y: nextY });
+    // Un cuerpo que ocupa media sala no se puede soltar encima de otros.
+    if (!pathResult && footprint(primordial(db
+      .prepare('SELECT * FROM combatants WHERE map_token_id = ? AND hp_current > 0').get(token.id))?.facing)) {
+      return res.status(400).json({ error: 'El cuerpo del dragón no cabe en ese recorrido' });
+    }
     const distance = pathResult?.cost ?? Math.max(Math.abs(nextX - token.x), Math.abs(nextY - token.y));
     movementPath = pathResult
       ? [{ x: token.x, y: token.y }, ...pathResult.path]

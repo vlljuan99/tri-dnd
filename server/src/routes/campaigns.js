@@ -20,6 +20,7 @@ import {
   notifyBestiary,
   notifyCampaignLevel,
   notifyCampaignWorld,
+  reactToMovement,
 } from '../services/liveMap.js';
 import { ensureCombatantForCharacter, trySpendMovement, trySpendAction } from '../services/turnEconomy.js';
 import { listCustomRows, serializeCustomEntry } from '../services/customLibrary.js';
@@ -210,7 +211,7 @@ campaignsRouter.post('/', (req, res) => {
     template = getTemplateData(req.user.id, templateId, 'escaramuza');
     if (!template) return res.status(404).json({ error: 'Plantilla de escaramuza no encontrada' });
   }
-  const source = resolveSkirmishSource({ presetId, template });
+  const source = resolveSkirmishSource({ presetId, template, withDm: req.body?.withDm === true });
   if (source.error) return res.status(404).json({ error: source.error });
   if (source.soloMode && req.body?.hasWorldMap === true) {
     return res.status(400).json({ error: 'Los escenarios sin DM usan únicamente su tablero táctico' });
@@ -283,6 +284,12 @@ campaignsRouter.post('/', (req, res) => {
       });
       if (source.maxPlayers) {
         db.prepare('UPDATE campaigns SET max_players = ? WHERE id = ?').run(source.maxPlayers, id);
+      }
+      if (source.presetId && !source.soloMode) {
+        db.prepare(
+          `INSERT INTO chat_messages (campaign_id, user_id, type, body, hidden)
+           VALUES (?, NULL, 'system', ?, 0)`
+        ).run(id, source.briefing);
       }
       if (soloCharacter) {
         db.prepare('UPDATE characters SET campaign_id = ? WHERE id = ?').run(id, soloCharacter.id);
@@ -1303,7 +1310,7 @@ campaignsRouter.post('/:id/mapa-activo/personajes/:characterId/mover', (req, res
     const moverCombatant = db
       .prepare("SELECT * FROM combatants WHERE campaign_id = ? AND kind = 'pj' AND character_id = ?")
       .get(req.params.id, character.id);
-    queueOpportunityAttacks({
+    const opportunities = queueOpportunityAttacks({
       campaignId: req.params.id,
       moverKind: 'personaje',
       moverCharacterId: character.id,
@@ -1317,6 +1324,7 @@ campaignsRouter.post('/:id/mapa-activo/personajes/:characterId/mover', (req, res
     // fluidos dejaba a la mesa con el movimiento intacto en el HUD y el área de
     // alcance entera, hasta que otro evento refrescaba el combate.
     notifyCombat(req.params.id);
+    reactToMovement(req.params.id, opportunities);
   } else if (fluidResult.changed || hazardResult.changed) {
     notifyCombat(req.params.id);
   }

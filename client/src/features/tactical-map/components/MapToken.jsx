@@ -6,6 +6,8 @@ import { damageWeight, reactionWeight, tokenWalk, walkPose } from '../domain/tok
 import { Sparks } from './SpellFx.jsx';
 import SelectionIndicator from './SelectionIndicator.jsx';
 import { enemyVisual } from '../../hero-hall/enemies.js';
+import DragonFootprint from './DragonFootprint.jsx';
+import { zoneForBone } from '../domain/dragon.js';
 import Miniature from '../../hero-hall/Miniature.jsx';
 import TokenIcon from './TokenIcon.jsx';
 import TokenFeedback from './TokenFeedback.jsx';
@@ -107,7 +109,7 @@ function RangeIndicator({ size, state, reducedMotion }) {
 
 export default function MapToken({
   figures,
-  dragonSpan = 5,
+  dragonSpan = 5, dragonPlan, dragonPart,
   token,
   board,
   selected,
@@ -164,7 +166,9 @@ export default function MapToken({
   const downed = life != null && life !== 'up';
   const model = useMemo(() => token.miniature ?? (token.kind === 'enemigo' ? enemyVisual(token.name) : null),
     [token.miniature, token.kind, token.name]);
-  const standing = figures && model && !downed;
+  const anatomy = combatant?.anatomy;
+  const titan = Boolean(anatomy?.zones && !downed);
+  const standing = figures && model && !downed && !(titan && dragonPlan);
   const motion = useRef({});
   const figure = useRef(null);
   const facing = useRef(token.kind === 'enemigo' ? .41 : -.23);
@@ -246,7 +250,8 @@ export default function MapToken({
       }
     }
     if (figure.current) {
-      const diff = facing.current - figure.current.rotation.y;
+      const desired = titan ? anatomy.facing * Math.PI / 2 : facing.current;
+      const diff = desired - figure.current.rotation.y;
       figure.current.rotation.y += Math.atan2(Math.sin(diff), Math.cos(diff)) * (reducedMotion ? 1 : 1 - Math.exp(-16 * delta));
     }
     const recoil = incoming && !reducedMotion ? reactionWeight(incoming, now) : 0;
@@ -315,6 +320,7 @@ export default function MapToken({
           <meshBasicMaterial color="#ffea9c" />
         </mesh>
       </group>}
+      {titan && <DragonFootprint anatomy={anatomy} size={board.gridSize} selected={dragonPart} plan={!standing} />}
       {selected && <SelectionIndicator size={token.size} />}
       <RangeIndicator size={token.size} state={rangeState} reducedMotion={reducedMotion} />
       {active && !downed && <TurnIndicator size={token.size} reducedMotion={reducedMotion} />}
@@ -348,9 +354,10 @@ export default function MapToken({
           <meshStandardMaterial color="#272b27" roughness={0.65} metalness={0.3} />
         </mesh>
         {standing ? (
-          <group ref={figure} position={[0,.126,0]} scale={token.size * (model.creature === 'primordial' ? dragonSpan / 9.12 : .359)}>
+          <group ref={figure} position={[0,.126,0]} scale={titan ? board.gridSize * anatomy.scale : token.size * (model.creature === 'primordial' ? dragonSpan / 9.12 : .359)}>
             <Miniature visual={model} anatomy={combatant?.anatomy} motion={motion} board reduced={reducedMotion}
-              titan={model.creature === 'primordial' && dragonSpan === 9}
+              onBone={titan ? name => onSelect(token.id, zoneForBone(name)) : undefined}
+              titan={titan || (model.creature === 'primordial' && dragonSpan === 9)}
               invisible={combatant?.conditions?.includes('invisible')} />
           </group>
         ) : <TokenIcon translucent={!downed && combatant?.conditions?.includes('invisible')} imageUrl={token.imageUrl} radius={portraitRadius} color={token.color} kind={token.kind} />}

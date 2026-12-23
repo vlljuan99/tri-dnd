@@ -63,6 +63,16 @@ export function notifyTrapTriggered(campaignId, trap) {
   ioRef?.to(`campaign:${campaignId}`).emit('trampa:activada', trap);
 }
 
+// Reacciones enemigas en solitario: la ruta HTTP confirma el paso del PJ y
+// sockets.js tira por el enemigo, que no tiene un DM que decida por él.
+let enemyReactor = null;
+export function bindEnemyReactor(fn) {
+  enemyReactor = fn;
+}
+export function reactToMovement(campaignId, opportunityIds) {
+  if (opportunityIds.length) enemyReactor?.(Number(campaignId), opportunityIds);
+}
+
 export function notifyCombat(campaignId) {
   combatBroadcaster?.(campaignId);
 }

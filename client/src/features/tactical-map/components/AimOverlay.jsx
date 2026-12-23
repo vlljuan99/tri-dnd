@@ -75,7 +75,9 @@ export function Obstruction({ cell, size }) {
 
 export default function AimOverlay({ aim, gridSize, elevation }) {
   const reduced = useReducedMotion();
-  if (!aim?.aim) return null;
+  if (!aim) return null;
+  // Una zona anunciada por el servidor no tiene mira, solo casillas.
+  if (!aim.aim) return <MovementRange cells={aim.cells} gridSize={gridSize} color={aim.color} opacity={0.5} y={0.05} elevation={elevation} />;
   const color = aim.valid ? aim.color : INVALID_COLOR;
   const center = (cell) => spellPoint(cell, gridSize, elevation);
   const target = center(aim.aim);

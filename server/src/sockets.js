@@ -1,5 +1,10 @@
 // Tiempo real de la mesa de juego: chat, tiradas compartidas (incluidas las
 // ocultas del DM), presencia y estado "en vivo" de la sesión.
+import { footprint, zoneCells, touchesArea } from './services/dragonFootprint.js';
+import { decideDragonTurn, attackOrigin } from './services/dragonTurn.js';
+import { breathCells, greatBreath, revealedCells } from './services/dragonBreath.js';
+import { dropBreath, startBreathTurn, storePreparedBreath } from './services/dragonBreathState.js';
+import { dragonQuarterTurn } from './services/dragonMovement.js';
 import { primordial, strikePart, anatomyView } from './services/primordial.js';
 import jwt from 'jsonwebtoken';
 import { parseCookie } from 'cookie';
@@ -11,7 +16,9 @@ import {
   bindCombatBroadcaster,
   bindChatPoster,
   bindRollPoster,
+  postRollMessage,
   bindBossIntroChecker,
+  bindEnemyReactor,
   postSystemMessage,
   notifyCampaignMap,
   notifyCombatStarted,
@@ -31,7 +38,7 @@ import {
   proficiencyBonus,
   resolveConcentrationSave,
 } from './services/concentration.js';
-import { computeFloorVision, hasLineOfSight } from './services/vision.js';
+import { computeFloorVision, hasLineOfSight, lineOfSightFor } from './services/vision.js';
 import {
   monsterAttackGeometry,
   rangeValidation,
@@ -56,6 +63,7 @@ import {
   deactivateTurnMode,
   trySpendAction,
   trySpendMonsterAttack,
+  trySpendActionForCombatant,
   trySpendEnemyMovement,
   tryUseBonusAction,
   tryUseReaction,
@@ -107,6 +115,7 @@ import {
   dismissOpportunity,
   getOpportunity,
   opportunitiesForViewer,
+  queueOpportunityAttacks,
 } from './services/opportunityAttacks.js';
 import {
   spellAimValidation,
@@ -298,6 +307,11 @@ function combatantView(row, { isDm, round }) {
       JOIN map_floors f ON f.id=r.floor_id JOIN game_tables g ON g.active_map_id=f.map_id
       WHERE t.id=? AND g.campaign_id=? AND t.hidden=0 AND r.revealed=1`).get(row.map_token_id, row.campaign_id))) {
     base.anatomy = anatomyView(dragon, isDm);
+    if (dragon.breath?.cells) {
+      const cells = dragon.breath.cells.map(([x, y]) => ({ x, y }));
+      base.anatomy.breath = { ...dragon.breath, cells: isDm ? cells : revealedCells(db.prepare(`SELECT * FROM map_rooms WHERE floor_id =
+        (SELECT r.floor_id FROM map_tokens t JOIN map_rooms r ON r.id = t.room_id WHERE t.id = ?)`).all(row.map_token_id), cells) };
+    }
   }
   if (row.kind === 'pj' && row.character_id) {
     const c = db.prepare('SELECT hp_current, hp_max, hp_temp, ac, speed FROM characters WHERE id = ?').get(row.character_id);
@@ -488,11 +502,24 @@ function resolveCombatTarget(campaignId, attackerCharacter, target, { geometry =
     return { error: 'Objetivo no válido' };
   }
 
-  if (target.part != null) {
-    const dragon = primordial(resolved.combatant);
-    const part = dragon?.parts.find(zone => zone.id === target.part);
+  const dragon = primordial(resolved.combatant);
+  const pose = footprint(dragon?.facing);
+  if (target.part != null || pose) {
+    const part = dragon?.parts.find(zone => zone.id === (target.part ?? 'torso'));
     if (!part || part.state === 'inutilizada' || resolved.combatant.hp_current <= 0) {
       return { error: 'Zona inexistente o inutilizada' };
+    }
+    if (pose) {
+      // La parte es la intención. El servidor elige su punto visible más próximo.
+      const rooms = db.prepare('SELECT * FROM map_rooms WHERE floor_id = ?').all(attacker.floor_id);
+      const doors = db.prepare('SELECT * FROM map_doors WHERE map_id = ?').all(mapId);
+      const visible = lineOfSightFor(rooms, doors);
+      const dist = p => Math.max(Math.abs(p.x-attacker.x), Math.abs(p.y-attacker.y));
+      const point = zoneCells(resolved.token, pose, part.id).sort((a,b) => dist(a)-dist(b))
+        .find(p => visible(attacker, p));
+      if (!point) return { error: 'No hay línea de visión hasta esa zona' };
+      resolved.offset = [point.x-resolved.token.x, point.y-resolved.token.y];
+      resolved.token = { ...resolved.token, ...point };
     }
     resolved.part = part;
     resolved.ac = part.ac;
@@ -516,7 +543,7 @@ function resolveCombatTarget(campaignId, attackerCharacter, target, { geometry =
 // otro marcador) con un enemigo. Comparte la resolución del objetivo con
 // resolveCombatTarget salvo la posición del atacante, que aquí sale de
 // map_tokens en vez de map_character_tokens.
-function resolveCombatTargetFromMarker(campaignId, attackerTokenId, target, { geometry = null } = {}) {
+function resolveCombatTargetFromMarker(campaignId, attackerTokenId, target, { geometry = null, origins, facing } = {}) {
   const mapId = getActiveMapId(campaignId);
   if (!mapId) return { error: 'La mesa no tiene mapa activo' };
 
@@ -565,6 +592,14 @@ function resolveCombatTargetFromMarker(campaignId, attackerTokenId, target, { ge
   }
 
   if (resolved.token.floor_id !== attacker.floor_id) return { error: 'El objetivo está en otra planta' };
+  if (origins && footprint(facing)) {
+    const visible = lineOfSightFor(db.prepare('SELECT * FROM map_rooms WHERE floor_id=?').all(attacker.floor_id),
+      db.prepare('SELECT * FROM map_doors WHERE map_id=?').all(mapId));
+    const point = attackOrigin(attacker, facing, origins, resolved.token, geometry, visible);
+    if (!point) return { error: 'La parte atacante no alcanza el objetivo' };
+    resolved.originOffset = [point.x-attacker.x, point.y-attacker.y];
+    Object.assign(attacker, point);
+  }
   const validation = validateAttackGeometry(mapId, attacker, resolved, geometry);
   if (!validation.ok) return { error: validation.error };
   return {
@@ -717,12 +752,12 @@ function savingThrowBonus(resolved, ability) {
     : abilityModifier(data?.[{ str: 'strength', dex: 'dexterity', con: 'constitution', int: 'intelligence', wis: 'wisdom', cha: 'charisma' }[ability]] ?? 10);
 }
 
-function savingThrowAdvantage(resolved, combatant, ability) {
+function savingThrowAdvantage(resolved, combatant, ability, { magical = true } = {}) {
   const conditions = parseConditions(combatant?.conditions);
   const monster = resolved.kind === 'marcador'
     ? monsterData(combatant?.monster_index ?? resolved.token.monster_index)
     : null;
-  const magicResistance = (monster?.special_abilities ?? []).some((feature) =>
+  const magicResistance = magical && (monster?.special_abilities ?? []).some((feature) =>
     /magic resistance/i.test(feature.name ?? '')
   );
   const advantage = magicResistance || (combatant?.stance === 'esquivar' && ability === 'dex');
@@ -776,10 +811,9 @@ function spellAreaTargets(campaignId, attackerToken, cells, { isDm }) {
     )
     .all(mapId, attackerToken.floor_id);
   for (const row of markers) {
-    if (!keys.has(`${row.x},${row.y}`)) continue;
     if (!isDm && (row.hidden || (!row.revealed && row.room_id !== attackerToken.room_id))) continue;
     const resolved = resolveCombatDamageTarget(campaignId, { kind: 'marcador', id: row.id });
-    if (!resolved.error) targets.push(resolved);
+    if (!resolved.error && touchesArea(row, footprint(primordial(resolved.combatant)?.facing), keys)) targets.push(resolved);
   }
   return targets;
 }
@@ -1018,7 +1052,7 @@ function dropConcentrationOnDowned(campaignId, combatant) {
 function combatVisualTarget(resolved) {
   return resolved.kind === 'personaje'
     ? { characterId: resolved.character.id }
-    : { mapTokenId: resolved.token.id };
+    : { mapTokenId: resolved.token.id, ...(resolved.offset && { offset: resolved.offset }) };
 }
 
 // Referencia pública de quien dispara, en el mismo formato que la del objetivo:
@@ -1038,6 +1072,7 @@ function combatVisualSource({ character = null, token = null } = {}) {
  */
 function emitAttackVisual(campaignId, resolved, { hit, roll, crit = false, attacker = null, weapon = null } = {}) {
   const from = attacker ? combatVisualSource(attacker) : null;
+  if (from && resolved.originOffset) from.offset = resolved.originOffset;
   const kind = weapon
     ? projectileKind({ geometry: weapon.geometry, srdIndex: weapon.srdIndex, name: weapon.name })
     : null;
@@ -1079,6 +1114,7 @@ function applyCombatDamage(campaignId, resolved, incoming, { source = 'attack', 
     injuries = JSON.stringify(result.wounds);
     adjustments.push('homebrew ×' + String(resolved.part.multiplier).replace('.', ','));
     if (result.disabled) adjustments.push('Zona inutilizada. ' + resolved.part.effect);
+    if (result.interrupted) adjustments.push('Gran aliento interrumpido');
     damage = result.damage;
   }
   let body;
@@ -1120,6 +1156,7 @@ function applyCombatDamage(campaignId, resolved, incoming, { source = 'attack', 
             JSON.stringify(defeatedConditions),
             combatant.id
           );
+          dropBreath(combatant.id);
           if (firstDefeat) db.prepare("UPDATE map_tokens SET loot = '[]' WHERE id = ?").run(resolved.token.id);
           const table = db
             .prepare('SELECT combat_turn_id FROM game_tables WHERE campaign_id = ?')
@@ -1296,6 +1333,178 @@ export function setupSockets(io) {
     pendingDamage.delete(key);
     return hit;
   }
+  // Un enemigo oculto o en una sala sin descubrir ni reacciona ni provoca.
+  function enemyInSight(tokenId) {
+    return Boolean(db.prepare(`SELECT 1 FROM map_tokens t JOIN map_rooms r ON r.id = t.room_id
+      WHERE t.id = ? AND t.hidden = 0 AND r.revealed = 1`).get(tokenId));
+  }
+
+  // Resolución única de una reacción, la pida un jugador, el DM o el director
+  // automático. La oportunidad ya guarda la casilla y los ataques legales.
+  function strikeOpportunity({ campaignId, opportunity, attacker, option, userId, isDm }) {
+    const target = {
+      kind: opportunity.target_kind,
+      id:
+        opportunity.target_kind === 'personaje'
+          ? opportunity.target_character_id
+          : opportunity.target_map_token_id,
+    };
+    const resolved = resolveCombatDamageTarget(campaignId, target);
+    if (resolved.error) {
+      dismissOpportunity(campaignId, opportunity.id);
+      broadcastCombat(campaignId);
+      return { error: resolved.error };
+    }
+    if (!resolved.combatant) {
+      resolved.combatant =
+        resolved.kind === 'personaje'
+          ? db
+              .prepare("SELECT * FROM combatants WHERE campaign_id = ? AND kind = 'pj' AND character_id = ?")
+              .get(campaignId, resolved.character.id)
+          : null;
+    }
+    resolved.ac =
+      resolved.kind === 'personaje'
+        ? resolved.character.ac ?? 10
+        : resolved.combatant?.ac ?? 10;
+    const mapId = getActiveMapId(campaignId);
+    const attackerToken =
+      attacker.kind === 'pj'
+        ? db
+            .prepare(
+              `SELECT t.*, r.floor_id FROM map_character_tokens t
+               JOIN map_rooms r ON r.id = t.room_id
+               WHERE t.map_id = ? AND t.character_id = ?`
+            )
+            .get(mapId, attacker.character_id)
+        : db
+            .prepare(
+              `SELECT t.*, r.floor_id FROM map_tokens t
+               JOIN map_rooms r ON r.id = t.room_id WHERE t.id = ?`
+            )
+            .get(attacker.map_token_id);
+    if (!attackerToken) {
+      dismissOpportunity(campaignId, opportunity.id);
+      broadcastCombat(campaignId);
+      return { error: 'El atacante ya no está en el tablero' };
+    }
+
+    const triggerResolved = {
+      ...resolved,
+      attackerToken,
+      distance: option.triggerDistance,
+      longRange: false,
+    };
+    const effects = attackEffectsFor(attacker, triggerResolved, {
+      melee: true,
+      manualAdvantage: 'none',
+    });
+    if (effects.blocked) return { error: 'Las condiciones actuales impiden atacar' };
+    const reaction = tryUseReaction(campaignId, attacker.id);
+    if (!reaction.ok) {
+      clearOpportunitiesForAttacker(attacker.id);
+      broadcastCombat(campaignId);
+      return reaction;
+    }
+
+    const attackRoll = buildServerD20Roll({
+      bonus: option.attackBonus,
+      advantage: effects.advantage,
+      label: `Ataque de oportunidad: ${option.name}`,
+      actorName: attacker.name,
+    });
+    consumeHelpIfUsed(attacker, effects);
+    const naturalCrit = attackRoll.crit;
+    const hit = naturalCrit || (!attackRoll.fumble && attackRoll.total >= resolved.ac);
+    const critical = hit && (naturalCrit || effects.autoCrit);
+    const sharedAttack = rollWithOutcome(
+      critical && !naturalCrit ? { ...attackRoll, crit: true, forcedCrit: true } : attackRoll,
+      attackOutcome({ hit, crit: critical, fumble: attackRoll.fumble, targetName: resolved.name, ac: resolved.ac, effects })
+    );
+    const attackMessage = insertMessage({
+      campaignId,
+      userId,
+      type: 'roll',
+      body: JSON.stringify(sharedAttack),
+    });
+    io.to(roomName(campaignId)).emit('chat:new', attackMessage);
+    emitAttackVisual(campaignId, resolved, { hit, crit: critical });
+
+    let damage = null;
+    if (hit && option.damage.length) {
+      const built = buildServerDamageRoll({
+        components: option.damage,
+        crit: critical,
+        label: `Daño de ${option.name}`,
+        actorName: attacker.name,
+      });
+      built.components = built.components.map((component) => ({
+        ...component,
+        magical: Boolean(option.magical),
+        silvered: Boolean(option.silvered),
+        adamantine: Boolean(option.adamantine),
+      }));
+      const damageMessage = insertMessage({
+        campaignId,
+        userId,
+        type: 'roll',
+        body: JSON.stringify(built.roll),
+      });
+      io.to(roomName(campaignId)).emit('chat:new', damageMessage);
+      const applied = applyCombatDamage(campaignId, resolved, built, {
+        source: 'attack',
+        critical,
+      });
+      damage = damageDetailForViewer(applied.detail, {
+        enemy: resolved.kind === 'marcador',
+        isDm,
+      });
+      const damageNote = insertMessage({
+        campaignId,
+        userId,
+        type: 'system',
+        body: applied.body,
+      });
+      io.to(roomName(campaignId)).emit('chat:new', damageNote);
+      if (mapId) touchMap(mapId);
+      notifyCampaignMap(campaignId);
+    }
+
+    const resultNote = insertMessage({
+      campaignId,
+      userId,
+      type: 'system',
+      body: hit
+        ? `${attacker.name} aprovecha su reacción contra ${resolved.name}: impacta${critical ? ' (crítico)' : ''}.`
+        : `${attacker.name} aprovecha su reacción contra ${resolved.name}: falla.`,
+    });
+    io.to(roomName(campaignId)).emit('chat:new', resultNote);
+    clearOpportunitiesForAttacker(attacker.id);
+    broadcastCombat(campaignId);
+    return { ok: true, hit, crit: critical, ac: resolved.ac, damage };
+  }
+
+  // Sin DM, el director decide las reacciones enemigas. El jugador ya ha visto
+  // el aviso de riesgo antes de mover. Elige el ataque de más daño. Con DM la
+  // ventana le llega a él, aunque la IA lleve los turnos.
+  bindEnemyReactor((campaignId, opportunityIds) => {
+    const table = db.prepare('SELECT enemy_ai_enabled FROM game_tables WHERE campaign_id = ?').get(campaignId);
+    if (!table?.enemy_ai_enabled || !isSoloCampaign(campaignId)) return;
+    for (const id of opportunityIds) {
+      const opportunity = getOpportunity(campaignId, id);
+      const attacker = opportunity &&
+        db.prepare('SELECT * FROM combatants WHERE id = ?').get(opportunity.attacker_combatant_id);
+      if (!attacker || !enemyInSight(attacker.map_token_id)) continue;
+      const target = db.prepare('SELECT hp_current FROM characters WHERE id = ?').get(opportunity.target_character_id);
+      if (!(target?.hp_current > 0)) break;
+      const best = normalizeEnemyAttacks(primordial(attacker) ?? monsterData(attacker.monster_index), jsonValue(attacker.overrides, {}))
+        .sort((a, b) => b.expectedDamage - a.expectedDamage)
+        .map((attack) => opportunity.attacks.find((option) => option.name === attack.name))
+        .find(Boolean);
+      if (best) strikeOpportunity({ campaignId, opportunity, attacker, option: best, userId: null, isDm: false });
+    }
+  });
+
   // Una sola jugada pendiente por campaña aunque haya varios sockets unidos.
   // El temporizador corto deja que la interfaz pinte el turno y permite al DM
   // pausarlo o adelantarlo antes de que la IA actúe.
@@ -1316,7 +1525,120 @@ export function setupSockets(io) {
     const result = resolveHazardTurnStart(campaignId, combatantId, round);
     if (result.changed) broadcastCombat(campaignId);
     if (result.changed || result.expired) notifyCampaignMap(campaignId);
+    // El gran aliento preparado se descarga antes de que el dragón actúe.
+    const row = db.prepare('SELECT * FROM combatants WHERE id = ?').get(combatantId);
+    const breath = startBreathTurn(row);
+    if (!breath) return;
+    const key = Number(campaignId);
+    const hidden = !enemyInSight(row.map_token_id);
+    const run = (breath.cells ? releaseBreath(key, row, breath.cells) : Promise.resolve())
+      .catch((error) => console.error('[dragón] no se pudo resolver el gran aliento', error))
+      .then(() => {
+        if (breath.recharged) postSystemMessage(key, `${row.name} vuelve a tener listo su gran aliento (recarga: ${breath.roll}).`, { hidden });
+        if (breathInFlight.get(key) === run) breathInFlight.delete(key);
+        broadcastCombat(key);
+      });
+    breathInFlight.set(key, run);
   });
+
+  // El director espera aquí a que se resuelvan las salvaciones.
+  const breathInFlight = new Map();
+
+  function prepareBreath(campaignId, combatantId) {
+    const row = db.prepare('SELECT * FROM combatants WHERE id = ? AND campaign_id = ?').get(combatantId, campaignId);
+    const dragon = primordial(row);
+    if (!dragon?.breath || !(row.hp_current > 0)) return { error: 'Este enemigo no tiene gran aliento' };
+    if (!combatIsActive(campaignId)) return { error: 'El gran aliento requiere combate por turnos' };
+    if (dragon.wounds.head === 0) return { error: 'Con la cabeza inutilizada no puede usar el gran aliento' };
+    if (!dragon.breath.ready) return { error: 'El gran aliento se está recargando' };
+    const token = db.prepare(`SELECT t.*, r.floor_id FROM map_tokens t JOIN map_rooms r ON r.id = t.room_id
+      JOIN map_floors f ON f.id = r.floor_id WHERE t.id = ? AND f.map_id = ?`).get(row.map_token_id, getActiveMapId(campaignId));
+    if (!token) return { error: 'El dragón no está en el tablero' };
+    const cells = breathCells(token, dragon.facing,
+      db.prepare('SELECT * FROM map_rooms WHERE floor_id = ?').all(token.floor_id),
+      db.prepare('SELECT * FROM map_doors WHERE map_id = ?').all(getActiveMapId(campaignId)));
+    if (!cells.length) return { error: 'No hay espacio delante de la cabeza' };
+    const spend = trySpendActionForCombatant(campaignId, row.id);
+    if (!spend.ok) return spend;
+    storePreparedBreath(row.id, cells);
+    postSystemMessage(campaignId,
+      `${row.name} prepara su gran aliento. Arrasará la zona marcada al empezar su próximo turno, salvo que su cabeza quede inutilizada antes.`,
+      { hidden: !enemyInSight(token.id) });
+    broadcastCombat(campaignId);
+    return { ok: true };
+  }
+
+  // Afecta a todo el que siga en la zona anunciada, sea del bando que sea.
+  async function releaseBreath(campaignId, row, cells) {
+    const mapId = getActiveMapId(campaignId);
+    const token = db.prepare(`SELECT t.*, r.floor_id FROM map_tokens t JOIN map_rooms r ON r.id = t.room_id
+      JOIN map_floors f ON f.id = r.floor_id WHERE t.id = ? AND f.map_id = ?`).get(row.map_token_id, mapId);
+    if (!token) return;
+    const inSight = enemyInSight(token.id);
+    const targets = spellAreaTargets(campaignId, token, cells, { isDm: true }).filter((target) =>
+      target.kind === 'personaje' || (target.token.id !== token.id && !(target.combatant?.hp_current <= 0)));
+    postSystemMessage(campaignId, `${row.name} descarga su gran aliento${targets.length ? '' : ' sin alcanzar a nadie'}.`, { hidden: !inSight });
+
+    const outcomes = await Promise.all(targets.map(async (target) => {
+      const isPj = target.kind === 'personaje';
+      const combatant = target.combatant ?? (isPj
+        ? db.prepare("SELECT * FROM combatants WHERE campaign_id = ? AND kind = 'pj' AND character_id = ?").get(campaignId, target.character.id)
+        : null);
+      const helpless = (isPj && target.character.hp_current <= 0) || parseConditions(combatant?.conditions)
+        .some((condition) => ['paralizado', 'aturdido', 'inconsciente', 'petrificado'].includes(condition));
+      const hidden = !isPj && !enemyInSight(target.token.id);
+      const label = `Salvación de DES contra ${greatBreath.name}`;
+      const outcome = { target, hidden, saved: false };
+      const build = () => buildServerD20Roll({
+        bonus: savingThrowBonus({ ...target, combatant }, greatBreath.ability),
+        advantage: savingThrowAdvantage(target, combatant, greatBreath.ability, { magical: false }),
+        label, actorName: target.name,
+      });
+      const publish = (roll) => {
+        outcome.saved = !helpless && roll.total >= greatBreath.dc;
+        postRollMessage(campaignId, rollWithOutcome({ ...roll, kind: 'save', crit: false, fumble: false },
+          saveOutcome({ saved: outcome.saved, dc: greatBreath.dc, targetName: target.name })),
+        { hidden, userId: isPj ? target.character.user_id : null });
+      };
+      if (isPj && !helpless) {
+        await requestCharacterRoll({ campaignId, character: target.character, tipo: 'salvacion', etiqueta: label,
+          caracteristica: greatBreath.ability, origen: `${greatBreath.name} de ${row.name}`, build, publish });
+      } else publish(build());
+      return outcome;
+    }));
+    // Mientras se tiraba, el DM ha podido cerrar el encuentro.
+    if (!combatIsActive(campaignId)) return;
+
+    if (inSight) {
+      const dragon = primordial(row);
+      const [dx, dy] = [[0, 1], [1, 0], [0, -1], [-1, 0]][dragon.facing];
+      const origin = { x: token.x + dx * 10, y: token.y + dy * 10 };
+      io.to(roomName(campaignId)).emit('combate:efecto', {
+        casterId: null, floorId: token.floor_id, origin,
+        aim: { x: origin.x + dx * greatBreath.squares, y: origin.y + dy * greatBreath.squares },
+        cells: revealedCells(db.prepare('SELECT * FROM map_rooms WHERE floor_id = ?').all(token.floor_id), cells).slice(0, 400),
+        element: greatBreath.type, projectile: false, areaType: 'cone', impact: null, spellName: greatBreath.name,
+      });
+    }
+    if (outcomes.length) {
+      const damage = buildServerDamageRoll({
+        components: [{ dice: greatBreath.dice, type: greatBreath.type, magical: false }],
+        label: `Daño de ${greatBreath.name}`, actorName: row.name,
+      });
+      postRollMessage(campaignId, damage.roll, { hidden: !inSight });
+      for (const { target, saved, hidden } of outcomes) {
+        // Los PG han podido cambiar durante la salvación.
+        const fresh = resolveCombatDamageTarget(campaignId, target.kind === 'personaje'
+          ? { kind: 'personaje', id: target.character.id } : { kind: 'marcador', id: target.token.id });
+        if (fresh.error) continue;
+        const components = saved ? halfDamage(damage.components) : damage.components.map((component) => ({ ...component }));
+        const applied = applyCombatDamage(campaignId, fresh, { ...damage, components }, { save: saved ? 'half' : null });
+        postSystemMessage(campaignId, applied.body, { hidden });
+      }
+    }
+    touchMap(mapId);
+    notifyCampaignMap(campaignId);
+  }
   // Autenticación por la misma cookie de sesión que la API
   io.use((socket, next) => {
     try {
@@ -2311,6 +2633,7 @@ export function setupSockets(io) {
           }
         }
       } else {
+        if (hpCurrent === 0) dropBreath(row.id);
         previousHpForVisual = row.hp_current;
         const patch = {};
         if (Number.isInteger(hpCurrent)) patch.hp_current = Math.max(0, Math.min(999, hpCurrent));
@@ -2502,7 +2825,7 @@ export function setupSockets(io) {
     }
 
     function moveEnemyWithAi(campaignId, combatant, context, decision) {
-      if (!decision.moveCost || !decision.path?.length) return { ok: true, moved: false };
+      if (!decision.moveCost || (!decision.path?.length && decision.facing == null)) return { ok: true, moved: false };
       const destination = decision.destination;
       const room = context.rooms.find(
         (candidate) =>
@@ -2519,6 +2842,11 @@ export function setupSockets(io) {
         destination.y,
         context.attacker.id
       );
+      if (decision.facing != null) {
+        db.prepare("UPDATE combatants SET primordial_parts=json_set(primordial_parts, '$.facing', ?) WHERE id=?")
+          .run(decision.facing, combatant.id);
+        broadcastCombat(campaignId);
+      }
       const positions = decision.path.map((position) => ({
         floorId: context.attacker.floor_id,
         x: position.x,
@@ -2542,9 +2870,35 @@ export function setupSockets(io) {
       notifyCampaignMap(campaignId);
       postSystemMessage(
         campaignId,
-        `${combatant.name} avanza ${decision.moveCost} ${decision.moveCost === 1 ? 'casilla' : 'casillas'} hacia ${decision.target.name}.`
+        decision.facing != null && decision.facing !== primordial(combatant)?.facing
+          ? `${combatant.name} gira hacia ${decision.target.name}.`
+          : `${combatant.name} avanza ${decision.moveCost} ${decision.moveCost === 1 ? 'casilla' : 'casillas'} hacia ${decision.target.name}.`
       );
-      return { ok: true, moved: true };
+      const provoked = positions.length && enemyInSight(context.attacker.id)
+        ? queueOpportunityAttacks({
+            campaignId,
+            moverKind: 'marcador',
+            moverMapTokenId: context.attacker.id,
+            moverName: combatant.name,
+            moverCombatant: db.prepare('SELECT * FROM combatants WHERE id = ?').get(combatant.id),
+            floorId: context.attacker.floor_id,
+            path: [{ x: context.attacker.x, y: context.attacker.y }, ...positions],
+          })
+        : [];
+      if (provoked.length) broadcastCombat(campaignId);
+      return { ok: true, moved: true, provoked };
+    }
+
+    // Lo que no se decida a tiempo se deja pasar, para no congelar la mesa.
+    async function waitForReactions(campaignId, ids, { pacer, keepActing }) {
+      const until = Date.now() + pacer.ms('esperaReaccion');
+      const pending = () => ids.filter((id) => getOpportunity(campaignId, id));
+      while (Date.now() < until && keepActing() && pending().length) {
+        await new Promise((resolve) => { setTimeout(resolve, 150); });
+      }
+      const expired = pending();
+      for (const id of expired) dismissOpportunity(campaignId, id);
+      if (expired.length) broadcastCombat(campaignId);
     }
 
     function publishEnemyRoll(campaignId, roll) {
@@ -2599,7 +2953,7 @@ export function setupSockets(io) {
           campaignId,
           tokenId,
           { kind: 'personaje', id: target.id },
-          { geometry: normalized.geometry }
+          { geometry: normalized.geometry, origins: actionData.action.origins, facing: primordial(currentCombatant)?.facing }
         );
         if (resolved.error) break;
         const effects = attackEffectsFor(currentCombatant, resolved, {
@@ -2685,7 +3039,13 @@ export function setupSockets(io) {
     // `keepActing()` se consulta antes de cada tramo: si el DM pausa la IA o
     // termina el combate mientras el enemigo camina, lo que quedaba no se
     // aplica.
-    async function runEnemyAiTurn(campaignId, combatant, { pacer, keepActing }) {
+    async function runEnemyAiTurn(campaignId, startingRow, { pacer, keepActing }) {
+      let combatant = startingRow;
+      if (breathInFlight.has(Number(campaignId))) {
+        await breathInFlight.get(Number(campaignId));
+        if (!keepActing()) return { acted: false, reason: 'cancelado durante el gran aliento' };
+        combatant = db.prepare('SELECT * FROM combatants WHERE id = ?').get(startingRow.id);
+      }
       const context = enemyTurnContext(campaignId, combatant);
       if (!context) return { acted: false, reason: 'sin mapa' };
       if (!context.targets.length) {
@@ -2703,7 +3063,8 @@ export function setupSockets(io) {
         ? overrides.speed
         : monsterSpeedFeet(combatant.monster_index) ?? 30);
       const maxMove = Math.max(0, Math.floor(speedFeet / 5) - (combatant.moved_squares ?? 0));
-      const decision = decideEnemyTurn({
+      const decision = footprint(dragon?.facing) ? decideDragonTurn(
+        { ...context, attacker: { ...context.attacker, actionUsed: combatant.action_used } }, dragon, maxMove) : decideEnemyTurn({
         attacker: context.attacker,
         targets: context.targets,
         monsterData: data,
@@ -2726,6 +3087,16 @@ export function setupSockets(io) {
       await pacer.wait('telegrafia');
       if (!keepActing()) return { acted: false, reason: 'cancelado antes de moverse' };
 
+      if (decision.facing != null) {
+        // Durante el aviso puede cambiar la posición de un PJ o quedar inutilizada una pata.
+        const current = db.prepare('SELECT * FROM combatants WHERE id=?').get(combatant.id);
+        const fresh = enemyTurnContext(campaignId, current);
+        if (!fresh?.targets.length || current.primordial_parts !== combatant.primordial_parts ||
+            JSON.stringify(fresh.targets) !== JSON.stringify(context.targets) ||
+            JSON.stringify([...fresh.occupied]) !== JSON.stringify([...context.occupied])) {
+          return { acted: false, reason: 'Ha cambiado la posición de combate' };
+        }
+      }
       const movement = moveEnemyWithAi(campaignId, combatant, context, decision);
       if (!movement.ok) return { acted: false, reason: movement.error };
 
@@ -2733,6 +3104,7 @@ export function setupSockets(io) {
         // El recorrido dura en función de las casillas del camino: un enemigo
         // que cruza la sala tarda más que uno que da un paso.
         await pacer.wait('caminata', { cells: decision.path?.length ?? 0 });
+        if (movement.provoked.length) await waitForReactions(campaignId, movement.provoked, { pacer, keepActing });
         await pacer.wait('trasMovimiento');
         if (!keepActing()) return { acted: true, reason: 'cancelado tras moverse' };
       }
@@ -2743,6 +3115,7 @@ export function setupSockets(io) {
       if (Number.isInteger(stillStanding?.hp_current) && stillStanding.hp_current <= 0) {
         return { acted: movement.moved, reason: 'derrotado durante el movimiento' };
       }
+      if (decision.breath) return { acted: Boolean(prepareBreath(campaignId, combatant.id).ok) };
       const attacks = await performEnemyAiAttacks(
         campaignId,
         combatant,
@@ -2883,6 +3256,31 @@ export function setupSockets(io) {
       const result = advanceAndPublishTurn(campaignId);
       if (result.error) return cb?.(result);
       cb?.({ ok: true });
+    });
+
+    // El DM gira al dragón un cuarto de vuelta. Cuesta una casilla y barre el
+    // arco con el cuerpo entero, igual que cuando decide el director.
+    socket.on('combat:turn-dragon', ({ campaignId, tokenId, dir } = {}, cb) => {
+      if (getMembership(campaignId, user.id)?.role !== 'dm') return cb?.({ error: 'Solo el DM controla a los enemigos' });
+      const mapId = getActiveMapId(campaignId);
+      const token = mapId && db.prepare(`SELECT t.*, r.floor_id FROM map_tokens t JOIN map_rooms r ON r.id = t.room_id
+        JOIN map_floors f ON f.id = r.floor_id WHERE t.id = ? AND f.map_id = ?`).get(tokenId, mapId);
+      if (!token) return cb?.({ error: 'Marcador no encontrado' });
+      const turn = dragonQuarterTurn(db.prepare('SELECT * FROM maps WHERE id = ?').get(mapId), token, dir);
+      if (turn.error) return cb?.(turn);
+      const spend = trySpendEnemyMovement(campaignId, token.id, 1);
+      if (!spend.ok) return cb?.(spend);
+      db.prepare("UPDATE combatants SET primordial_parts = json_set(primordial_parts, '$.facing', ?) WHERE map_token_id = ?")
+        .run(turn.facing, token.id);
+      touchMap(mapId);
+      notifyCampaignMap(campaignId);
+      broadcastCombat(campaignId);
+      cb?.({ ok: true, facing: turn.facing });
+    });
+
+    socket.on('combat:dragon-breath', ({ campaignId, combatantId } = {}, cb) => {
+      if (getMembership(campaignId, user.id)?.role !== 'dm') return cb?.({ error: 'Solo el DM controla a los enemigos' });
+      cb?.(prepareBreath(campaignId, combatantId));
     });
 
     // Marca a mano un recurso del turno como gastado: la acción adicional
@@ -3302,146 +3700,9 @@ export function setupSockets(io) {
 
       const option = opportunity.attacks.find((candidate) => candidate.id === attackId);
       if (!option) return cb?.({ error: 'Ataque de oportunidad no válido' });
-      const target = {
-        kind: opportunity.target_kind,
-        id:
-          opportunity.target_kind === 'personaje'
-            ? opportunity.target_character_id
-            : opportunity.target_map_token_id,
-      };
-      const resolved = resolveCombatDamageTarget(campaignId, target);
-      if (resolved.error) {
-        dismissOpportunity(campaignId, opportunityId);
-        broadcastCombat(campaignId);
-        return cb?.({ error: resolved.error });
-      }
-      if (!resolved.combatant) {
-        resolved.combatant =
-          resolved.kind === 'personaje'
-            ? db
-                .prepare("SELECT * FROM combatants WHERE campaign_id = ? AND kind = 'pj' AND character_id = ?")
-                .get(campaignId, resolved.character.id)
-            : null;
-      }
-      resolved.ac =
-        resolved.kind === 'personaje'
-          ? resolved.character.ac ?? 10
-          : resolved.combatant?.ac ?? 10;
-      const mapId = getActiveMapId(campaignId);
-      const attackerToken =
-        attacker.kind === 'pj'
-          ? db
-              .prepare(
-                `SELECT t.*, r.floor_id FROM map_character_tokens t
-                 JOIN map_rooms r ON r.id = t.room_id
-                 WHERE t.map_id = ? AND t.character_id = ?`
-              )
-              .get(mapId, attacker.character_id)
-          : db
-              .prepare(
-                `SELECT t.*, r.floor_id FROM map_tokens t
-                 JOIN map_rooms r ON r.id = t.room_id WHERE t.id = ?`
-              )
-              .get(attacker.map_token_id);
-      if (!attackerToken) {
-        dismissOpportunity(campaignId, opportunityId);
-        broadcastCombat(campaignId);
-        return cb?.({ error: 'El atacante ya no está en el tablero' });
-      }
-
-      const triggerResolved = {
-        ...resolved,
-        attackerToken,
-        distance: option.triggerDistance,
-        longRange: false,
-      };
-      const effects = attackEffectsFor(attacker, triggerResolved, {
-        melee: true,
-        manualAdvantage: 'none',
-      });
-      if (effects.blocked) return cb?.({ error: 'Las condiciones actuales impiden atacar' });
-      const reaction = tryUseReaction(campaignId, attacker.id);
-      if (!reaction.ok) {
-        clearOpportunitiesForAttacker(attacker.id);
-        broadcastCombat(campaignId);
-        return cb?.(reaction);
-      }
-
-      const attackRoll = buildServerD20Roll({
-        bonus: option.attackBonus,
-        advantage: effects.advantage,
-        label: `Ataque de oportunidad: ${option.name}`,
-        actorName: attacker.name,
-      });
-      consumeHelpIfUsed(attacker, effects);
-      const naturalCrit = attackRoll.crit;
-      const hit = naturalCrit || (!attackRoll.fumble && attackRoll.total >= resolved.ac);
-      const critical = hit && (naturalCrit || effects.autoCrit);
-      const sharedAttack = rollWithOutcome(
-        critical && !naturalCrit ? { ...attackRoll, crit: true, forcedCrit: true } : attackRoll,
-        attackOutcome({ hit, crit: critical, fumble: attackRoll.fumble, targetName: resolved.name, ac: resolved.ac, effects })
-      );
-      const attackMessage = insertMessage({
-        campaignId,
-        userId: user.id,
-        type: 'roll',
-        body: JSON.stringify(sharedAttack),
-      });
-      io.to(roomName(campaignId)).emit('chat:new', attackMessage);
-      emitAttackVisual(campaignId, resolved, { hit, crit: critical });
-
-      let damage = null;
-      if (hit && option.damage.length) {
-        const built = buildServerDamageRoll({
-          components: option.damage,
-          crit: critical,
-          label: `Daño de ${option.name}`,
-          actorName: attacker.name,
-        });
-        built.components = built.components.map((component) => ({
-          ...component,
-          magical: Boolean(option.magical),
-          silvered: Boolean(option.silvered),
-          adamantine: Boolean(option.adamantine),
-        }));
-        const damageMessage = insertMessage({
-          campaignId,
-          userId: user.id,
-          type: 'roll',
-          body: JSON.stringify(built.roll),
-        });
-        io.to(roomName(campaignId)).emit('chat:new', damageMessage);
-        const applied = applyCombatDamage(campaignId, resolved, built, {
-          source: 'attack',
-          critical,
-        });
-        damage = damageDetailForViewer(applied.detail, {
-          enemy: resolved.kind === 'marcador',
-          isDm: membership.role === 'dm',
-        });
-        const damageNote = insertMessage({
-          campaignId,
-          userId: user.id,
-          type: 'system',
-          body: applied.body,
-        });
-        io.to(roomName(campaignId)).emit('chat:new', damageNote);
-        if (mapId) touchMap(mapId);
-        notifyCampaignMap(campaignId);
-      }
-
-      const resultNote = insertMessage({
-        campaignId,
-        userId: user.id,
-        type: 'system',
-        body: hit
-          ? `${attacker.name} aprovecha su reacción contra ${resolved.name}: impacta${critical ? ' (crítico)' : ''}.`
-          : `${attacker.name} aprovecha su reacción contra ${resolved.name}: falla.`,
-      });
-      io.to(roomName(campaignId)).emit('chat:new', resultNote);
-      clearOpportunitiesForAttacker(attacker.id);
-      broadcastCombat(campaignId);
-      cb?.({ ok: true, hit, crit: critical, ac: resolved.ac, damage });
+      cb?.(strikeOpportunity({
+        campaignId, opportunity, attacker, option, userId: user.id, isDm: membership.role === 'dm',
+      }));
     });
 
     // Apuntado visible: mientras alguien coloca una plantilla o elige objetivo,
@@ -4020,7 +4281,7 @@ export function setupSockets(io) {
             ? Math.max(baseGeometry.normalRange ?? 1, baseGeometry.longRange)
             : baseGeometry.longRange,
       };
-      const resolved = resolveCombatTargetFromMarker(campaignId, tokenId, target, { geometry });
+      const resolved = resolveCombatTargetFromMarker(campaignId, tokenId, target, { geometry, origins: actionData?.action.origins, facing: data?.facing });
       if (resolved.error) return cb?.({ error: resolved.error });
       const effects = attackEffectsFor(attackerCombatant, resolved, { melee, manualAdvantage });
       const modeCheck = validateAttackMode(roll, effects);

@@ -1,3 +1,6 @@
+import { footprint, titanScale } from './dragonFootprint.js';
+import { breathReady, greatBreath, interruptBreath } from './dragonBreath.js';
+
 // Homebrew exclusivo del encuentro. Los PG del torso son los del combatiente.
 export const primordialStats = { hp: 95, ac: 15, speed: 30 };
 
@@ -26,7 +29,7 @@ export function primordial(row) {
   const actions = [];
   function add(name, required, geometry, dice, type) {
     if (required.some(id => wounds[id] === 0)) return;
-    actions.push({ name, desc: geometry, attack_bonus: 7,
+    actions.push({ name, origins: required.length ? required : ['torso'], desc: geometry, attack_bonus: 7,
       damage: [{ damage_dice: dice, damage_type: { index: type } }] });
   }
   add('Mordisco', ['head'], 'reach 5 ft', '2d8+4', 'piercing');
@@ -34,14 +37,22 @@ export function primordial(row) {
   add('Barrido', ['tail'], 'reach 10 ft', '2d6+4', 'bludgeoning');
   add('Aleteo', ['leftWing', 'rightWing'], 'reach 15 ft', '2d6+3', 'thunder');
   add('Embestida', [], 'reach 5 ft', '1d6+3', 'bludgeoning');
-  return { wounds, parts, actions, speed: primordialStats.speed - lost * 5, exposed: lost >= 2 };
+  // Sin huella no hay hocico del que salir: las partidas antiguas no lo tienen.
+  const breath = footprint(wounds.facing) && {
+    name: greatBreath.name, ready: breathReady(wounds), cells: wounds.breath?.cells ?? null,
+  };
+  return { breath, facing: wounds.facing, wounds, parts, actions, speed: primordialStats.speed - lost * 5, exposed: lost >= 2 };
 }
 
 export function anatomyView(body, isDm) {
+  const pose = footprint(body.facing);
   return {
+    ...(pose && { facing: body.facing, scale: titanScale, zones: pose.zones }),
+    ...(body.breath && { breath: body.breath }),
     exposed: body.exposed, speed: body.speed,
     parts: body.parts.map(({ hp, hpMax, ac, ...part }) => isDm ? { ...part, hp, hpMax, ac } : part),
     attacks: body.actions.map(action => action.name),
+    ...(isDm && { actions: body.actions }),
   };
 }
 
@@ -50,5 +61,6 @@ export function strikePart(body, part, amount) {
   if (part.id !== 'torso') wounds[part.id] = Math.max(0, part.hp - amount);
   // El exceso también se transmite. Multiplicar en décimas evita errores de coma flotante.
   const damage = Math.floor(amount * Math.round(part.multiplier * 10) / 10);
-  return { wounds, damage, disabled: part.hp > 0 && wounds[part.id] === 0 };
+  const interrupted = interruptBreath(wounds);
+  return { wounds, damage, interrupted, disabled: part.hp > 0 && wounds[part.id] === 0 };
 }

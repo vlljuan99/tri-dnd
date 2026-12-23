@@ -35,7 +35,7 @@ export function flightDuration(distance, kind) {
  * así el proyectil sale de donde de verdad está la ficha en tu pantalla, y si
  * uno de los dos ya no está (murió, se fue de la planta), no se pinta nada.
  */
-export function resolveProjectile(visual, tokens = []) {
+export function resolveProjectile(visual, tokens = [], gridSize = 1) {
   if (!visual || visual.type !== 'proyectil') return null;
   const find = (ref) => {
     if (!ref) return null;
@@ -45,8 +45,14 @@ export function resolveProjectile(visual, tokens = []) {
       ) ?? null
     );
   };
-  const from = find(visual.from);
-  const to = find(visual.to);
+  const point = ref => {
+    const token = find(ref);
+    if (!token || !ref.offset) return token;
+    const [dx,dy] = ref.offset;
+    return { ...token, position: { ...token.position, x:token.position.x+dx*gridSize, z:token.position.z+dy*gridSize } };
+  };
+  const from = point(visual.from);
+  const to = point(visual.to);
   if (!from || !to) return null;
   return { from, to, look: projectileLook(visual.kind), hit: visual.hit !== false };
 }

@@ -248,6 +248,12 @@
 .tactical-initiative-card { width:60px; }
 .hud-up-next { color:#a3d8d1; font:600 9px var(--font-display); }
 .hud-context { bottom:var(--hud-top, 120px); }
+/* Dejar despejados el hocico, la cola y la casilla de aparición del héroe. */
+@media (min-width: 1024px) and (min-height: 640px) {
+  .hud-order[data-titan] { left: 156px; top: 88px; translate: none; width: auto; }
+  .hud-context[data-titan] { left: auto; right: 16px; translate: none; width: 14rem; align-items: end; }
+}
+.hud-context[data-titan] button[aria-pressed="true"] { border-color:#64ccdc; color:#a5f3fc; }
 .hud-panel { max-height:calc(100% - var(--hud-top, 120px) - 12px); overflow-y:auto; }
 .hud-panel .text-blood { color:#ffa697; }
 .hud-panel :is(button,select) { min-height:32px; }

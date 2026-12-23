@@ -103,7 +103,7 @@ export default function TacticalMapCanvas({
   role,
   selectedTokenId,
   figures,
-  dragonSpan,
+  dragonSpan, dragonPlan, dragonPart,
   showGrid,
   savingTokenId,
   cameraCommand, cinema,
@@ -285,7 +285,7 @@ export default function TacticalMapCanvas({
           return (
             <MapToken
               figures={figures}
-              dragonSpan={dragonSpan}
+              dragonSpan={dragonSpan} dragonPlan={dragonPlan} dragonPart={dragonPart}
               key={`${map.floorId}/${map.origin?.x}/${map.origin?.y}/${token.id}`}
               board={board}
               token={token}

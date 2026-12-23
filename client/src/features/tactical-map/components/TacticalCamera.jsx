@@ -17,6 +17,10 @@ function clamp(value, min, max) {
   return Math.min(Math.max(value, min), max);
 }
 
+function titanZoom(map, size) {
+  return Math.min(size.width / 37, size.height / 36) / map.gridSize;
+}
+
 function pointerDistance(a, b) {
   return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
 }
@@ -187,11 +191,11 @@ export default function TacticalCamera({ map, command, onViewChange, intensity, 
     camera.top = size.height / 2;
     camera.bottom = -size.height / 2;
     if (autoFitRef.current) {
-      const zoom = combatFocus.current ? combatZoom : fitBoardZoom;
+      const zoom = combatFocus.current?.titan ? titanZoom : combatFocus.current ? combatZoom : fitBoardZoom;
       camera.zoom = zoom(map, size, viewRef.current);
       if (combatFocus.current) {
         focusRef.current = null;
-        targetRef.current = combatFrame(map, size, combatFocus.current, camera.zoom, viewRef.current);
+        targetRef.current = combatFocus.current.titan ? { ...combatFocus.current } : combatFrame(map, size, combatFocus.current, camera.zoom, viewRef.current);
       }
     }
     applyCamera();
@@ -227,9 +231,12 @@ export default function TacticalCamera({ map, command, onViewChange, intensity, 
       const firstTurn = autoCombat && !combatFocus.current;
       let point = { x: command.x, z: command.z };
       if (autoCombat) {
-        combatFocus.current = point;
-        if (firstTurn) cameraRef.current.zoom = combatZoom(map, size, viewRef.current);
-        point = combatFrame(map, size, point, cameraRef.current.zoom, viewRef.current);
+        combatFocus.current = { ...point, titan: command.titan };
+        if (command.titan) cameraRef.current.zoom = titanZoom(map, size);
+        else {
+          if (firstTurn) cameraRef.current.zoom = combatZoom(map, size, viewRef.current);
+          point = combatFrame(map, size, point, cameraRef.current.zoom, viewRef.current);
+        }
       }
       if (reducedMotion || firstTurn) {
         focusRef.current = null;

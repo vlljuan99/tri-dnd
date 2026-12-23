@@ -80,7 +80,7 @@ export function seedSkirmishMap(
   // «Añadir grupo» o activar el modo por turnos iniciará el orden después.
   const enemies = spawnRoomEnemies(campaignId, revealedRoomIds, { startCombat: false });
   if (presetId === 'primordial') {
-    db.prepare(`UPDATE combatants SET primordial_parts = '{}'
+    db.prepare(`UPDATE combatants SET primordial_parts = '{"facing":0}'
                 WHERE campaign_id = ? AND map_token_id IN
                 (SELECT t.id FROM map_tokens t JOIN map_rooms r ON r.id=t.room_id
                  JOIN map_floors f ON f.id=r.floor_id WHERE f.map_id = ? AND t.figure_key = 'enemigo-dragon-primordial')`)
@@ -101,17 +101,18 @@ export function suggestedLevelFloor(suggested) {
  * pidió el cliente: un escenario de fábrica (`presetId`) o una plantilla de
  * escaramuza propia (`templateId`). Devuelve `{ error }` si no vale.
  */
-export function resolveSkirmishSource({ presetId, template }) {
+export function resolveSkirmishSource({ presetId, template, withDm = false }) {
   if (presetId) {
     const preset = getSkirmishPreset(presetId);
     if (!preset) return { error: 'Ese escenario predefinido no existe' };
+    if (withDm && !preset.dmPlayers) return { error: 'Ese escenario solo se juega sin DM' };
     return {
       presetId: preset.id,
       mapData: preset.map,
       name: preset.name,
-      maxPlayers: preset.players,
-      enemyAi: preset.enemyAi === true,
-      soloMode: preset.soloMode === true,
+      maxPlayers: withDm ? preset.dmPlayers : preset.players,
+      enemyAi: !withDm && preset.enemyAi === true,
+      soloMode: !withDm && preset.soloMode === true,
       briefing: preset.briefing,
       objectives: preset.objectives,
       // Fase D: el escenario declara su nivel recomendado como texto

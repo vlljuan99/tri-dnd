@@ -31,7 +31,7 @@ function pigment(shader) {
 // Los paquetes de sala recrean objetos aunque la apariencia no haya cambiado.
 export default function Miniature({
   visual,
-  anatomy,
+  anatomy, onBone,
   board = false,
   invisible = false,
   motion,
@@ -81,7 +81,13 @@ export default function Miniature({
       skeleton={rig.skeleton}
       castShadow={!invisible}
       receiveShadow
-      {...(dragon && board ? { raycast: ignoreWings } : {})}
+      {...(dragon && board && !onBone ? { raycast: ignoreWings } : {})}
+      onPointerDown={onBone ? event => {
+        if (!event.face || event.button !== 0) return;
+        event.stopPropagation();
+        const index = geometry.attributes.skinIndex.getX(event.face.a);
+        onBone(rig.skeleton.bones[index].name);
+      } : undefined}
     >
       <primitive object={rig.root} />
       {!board && detailed && dragon && !reduced && createPortal(<Cinders />, rig.byName.get('head').bone)}

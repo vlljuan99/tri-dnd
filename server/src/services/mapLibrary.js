@@ -70,6 +70,8 @@ export function serializeDoor(row, { forPlayer = false } = {}) {
 
 export function serializeToken(row, { forPlayer = false } = {}) {
   const loot = JSON.parse(row.loot || '[]');
+  // La caldera comunica las heridas por estado. Conservar el cero para el cadáver.
+  const hideDragonHp = forPlayer && row.is_primordial;
   return {
     id: row.id,
     roomId: row.room_id,
@@ -84,8 +86,8 @@ export function serializeToken(row, { forPlayer = false } = {}) {
     // HP del tracker si el marcador está enlazado a un combatiente. Solo
     // viaja para marcadores visibles: un enemigo a la vista muestra su barra
     // de vida (decisión de producto), uno oculto o sin revelar ni se envía.
-    hp: Number.isInteger(row.combatant_hp) ? row.combatant_hp : null,
-    hpMax: Number.isInteger(row.combatant_hp_max) ? row.combatant_hp_max : null,
+    hp: hideDragonHp && row.combatant_hp !== 0 ? null : Number.isInteger(row.combatant_hp) ? row.combatant_hp : null,
+    hpMax: !hideDragonHp && Number.isInteger(row.combatant_hp_max) ? row.combatant_hp_max : null,
     // Jefe (personaje kind='boss') enlazado, si lo hay: se pinta con su
     // avatar en vez del marcador genérico. Sin jefe, la figura de un escenario
     // de fábrica usa la imagen del administrador, y un monstruo del compendio
@@ -429,7 +431,7 @@ function loadMapContents(map) {
   // el DM de la campaña le haya puesto en el bestiario
   const tokens = db
     .prepare(
-      `SELECT t.*, cb.hp_current AS combatant_hp, cb.hp_max AS combatant_hp_max,
+      `SELECT t.*, cb.hp_current AS combatant_hp, cb.hp_max AS combatant_hp_max, cb.primordial_parts IS NOT NULL AS is_primordial,
               boss.avatar_path AS boss_avatar_path,
               mi.avatar_path AS monster_avatar_path
        FROM map_tokens t

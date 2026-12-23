@@ -1,4 +1,5 @@
 import { primordial } from './primordial.js';
+import { resetBreath } from './dragonBreathState.js';
 import { db } from '../db.js';
 import { fireRoundEvents } from './events.js';
 import {
@@ -220,6 +221,7 @@ export function ensureTurnStarted(campaignId) {
 export function activateTurnMode(campaignId, { rerollAll = true, deferPj = null } = {}) {
   db.prepare('DELETE FROM opportunity_attacks WHERE campaign_id = ?').run(campaignId);
   db.prepare('UPDATE game_tables SET combat_active = 1 WHERE campaign_id = ?').run(campaignId);
+  resetBreath(campaignId);
   db.prepare(
     `UPDATE combatants SET moved_squares = 0, action_used = 0, bonus_used = 0,
      dashed = 0, stance = NULL, reaction_used_round = NULL, death_save_round = NULL,
@@ -267,6 +269,7 @@ export function initiativeSummary(campaignId) {
 // Modo libre: se desactiva el bloqueo de movimiento/acción sin borrar el
 // tracker (a diferencia de terminar el combate del todo, que sí lo vacía).
 export function deactivateTurnMode(campaignId) {
+  resetBreath(campaignId);
   db.prepare('DELETE FROM opportunity_attacks WHERE campaign_id = ?').run(campaignId);
   db.prepare('UPDATE game_tables SET combat_active = 0, combat_turn_id = NULL WHERE campaign_id = ?').run(
     campaignId
@@ -418,6 +421,10 @@ export function trySpendEnemyMovement(campaignId, mapTokenId, squares) {
   if (!table?.combat_active || squares <= 0) return { ok: true };
   if (table.combat_turn_id !== combatant.id) {
     return { ok: false, error: 'No es el turno de este enemigo' };
+  }
+  // La zona ya está anunciada: moverse la dejaría sin sentido.
+  if (primordial(combatant)?.breath?.cells) {
+    return { ok: false, error: 'No puede moverse ni girar mientras prepara el gran aliento' };
   }
 
   // La velocidad de la variante por instancia (miniboss, Fase 17) manda

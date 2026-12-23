@@ -1,7 +1,9 @@
 import { db } from '../db.js';
 import { conditionsPreventActions, parseConditions } from './combatRules.js';
 import { gridDistance, monsterAttackGeometry, weaponGeometry } from './combatGeometry.js';
-import { hasLineOfSight } from './vision.js';
+import { lineOfSightFor } from './vision.js';
+import { primordial } from './primordial.js';
+import { footprint, zoneCells } from './dragonFootprint.js';
 import { abilityModifier, proficiencyBonus } from '../rules/abilities.js';
 import { isProficientWithWeapon } from '../rules/proficiency.js';
 
@@ -84,7 +86,7 @@ function monsterData(index) {
 }
 
 export function monsterOpportunityOptions(combatant) {
-  const data = monsterData(combatant.monster_index);
+  const data = primordial(combatant) ?? monsterData(combatant.monster_index);
   if (!data) return [];
   const overrides = json(combatant.overrides, {});
   const magical = (data.special_abilities ?? []).some((ability) =>
@@ -99,6 +101,7 @@ export function monsterOpportunityOptions(combatant) {
       name: action.name,
       attackBonus: action.attack_bonus + (Number.isInteger(overrides.attackBonus) ? overrides.attackBonus : 0),
       reach: geometry.reach,
+      ...(action.origins && { origins: action.origins }),
       damage: (action.damage ?? []).map((component, index) => ({
         dice: component.damage_dice,
         modifier: index === 0 && Number.isInteger(overrides.damageBonus) ? overrides.damageBonus : 0,
@@ -110,12 +113,17 @@ export function monsterOpportunityOptions(combatant) {
     }));
 }
 
-export function reachCrossing(path, attacker, reach) {
+// `attacker` es una casilla o todas las que ocupa la parte que ataca. Con
+// varias, se abandona el alcance al alejarse de la última que llegaba.
+export function reachCrossing(path, attacker, reach, visible = () => true) {
+  const cells = [attacker].flat();
+  const distance = (point) => Math.min(...cells.map((cell) => gridDistance(cell, point)));
   for (let index = 1; index < path.length; index += 1) {
     const before = path[index - 1];
     const after = path[index];
-    if (gridDistance(attacker, before) <= reach && gridDistance(attacker, after) > reach) {
-      return { before, after, step: index, distance: gridDistance(attacker, before) };
+    if (distance(before) <= reach && distance(after) > reach &&
+        cells.some((cell) => gridDistance(cell, before) <= reach && visible(cell, before))) {
+      return { before, after, step: index, distance: distance(before) };
     }
   }
   return null;
@@ -177,6 +185,8 @@ function opportunityCandidates({
   if (!mapId) return [];
   const rooms = db.prepare('SELECT * FROM map_rooms WHERE floor_id = ?').all(floorId);
   const doors = db.prepare('SELECT * FROM map_doors WHERE map_id = ?').all(mapId);
+  const visible = lineOfSightFor(rooms, doors);
+  const body = footprint(primordial(moverCombatant)?.facing);
   const candidates = [];
 
   for (const { combatant, character, token } of attackerRows(campaignId, moverKind, floorId, mapId)) {
@@ -187,22 +197,22 @@ function opportunityCandidates({
     const options = combatant.kind === 'pj'
       ? characterOpportunityOptions(character)
       : monsterOpportunityOptions(combatant);
+    const pose = footprint(primordial(combatant)?.facing);
     const eligible = [];
     let step = Infinity;
     for (const option of options) {
-      const crossing = reachCrossing(path, { x: token.x, y: token.y }, option.reach);
+      const { origins, ...attack } = option;
+      const from = pose && origins
+        ? origins.flatMap((part) => zoneCells(token, pose, part))
+        // Si quien se mueve es el dragón, medir hasta cualquiera de sus casillas
+        // equivale a desplazar al atacante en sentido contrario.
+        : (body?.all ?? [{ x: 0, y: 0 }]).map((cell) => ({ x: token.x - cell.x, y: token.y - cell.y }));
+      const sees = body
+        ? (cell, point) => visible(token, { x: point.x + token.x - cell.x, y: point.y + token.y - cell.y })
+        : visible;
+      const crossing = reachCrossing(path, from, option.reach, sees);
       if (!crossing) continue;
-      if (
-        !hasLineOfSight({
-          rooms,
-          doors,
-          from: { x: token.x, y: token.y },
-          to: crossing.before,
-        })
-      ) {
-        continue;
-      }
-      eligible.push({ ...option, triggerDistance: crossing.distance });
+      eligible.push({ ...attack, triggerDistance: crossing.distance });
       step = Math.min(step, crossing.step);
     }
     if (!eligible.length) continue;

@@ -599,6 +599,8 @@ function primordialPreset() {
   const previewUrl = '/skirmishes/puente-igneo.webp';
   return {
     id: 'primordial', name, previewUrl, players: 1, suggestedLevel: '8-10', soloMode: true, enemyAi: true,
+    // También se puede jugar con DM y grupo. El director nace apagado.
+    dmPlayers: 5,
     tags: ['jefe', 'daño por partes', 'homebrew'],
     summary: 'Duelo contra el Dragón primordial. Apunta a sus extremidades para anular ataques y frenar su avance. Reglas homebrew.',
     briefing: 'El dragón despierta entre las brasas. Daño localizado (homebrew). Elige una zona antes de atacar. Si ceden dos patas, bajará la cabeza. Acaba con él antes de que te alcance su aliento.',
@@ -607,12 +609,12 @@ function primordialPreset() {
       name, gridSize: 1, visionMode: 'sala', visionRadius: 12, wallColor: '#542e26',
       terrainStyle: 'construido', wallLightEvery: 0, weather: 'despejado', timeOfDay: 'noche', weatherIntensity: 0,
       floors: [{ name: 'El cráter', position: 0, rooms: [{
-        name, backgroundUrl: previewUrl, x: 0, y: 0, width: 16, height: 12, revealed: true,
-        notes: 'Dos columnas de basalto protegen la entrada.',
-        disabledCells: [0, 14].flatMap(x => [0, 10].flatMap(y => rectCells(x, y, 2, 2))),
-        obstacleCells: [[6, 3], [6, 8]], spawnCells: [[3, 5]], terrainCells: [], wallEdges: [],
-        elevationCells: [], lightCells: [[3, 2], [3, 9], [12, 2], [12, 9]], fluidCells: [],
-        tokens: [{ kind: 'enemigo', name: 'Dragón primordial', x: 10, y: 5, overrides: primordialStats }],
+        name, backgroundUrl: previewUrl, x: 0, y: 0, width: 48, height: 40, revealed: true,
+        notes: 'Pulsa la miniatura para apuntar. Puedes caminar bajo las alas elevadas.',
+        disabledCells: [0, 43].flatMap(x => [0, 35].flatMap(y => rectCells(x, y, 5, 5))),
+        obstacleCells: [[8, 29], [40, 29], [8, 8], [40, 8]], spawnCells: [[24, 31], [22, 32], [26, 32], [20, 31], [28, 31]], terrainCells: [], wallEdges: [],
+        elevationCells: [], lightCells: [[7, 7], [7, 30], [41, 7], [41, 30]], fluidCells: [],
+        tokens: [{ kind: 'enemigo', name: 'Dragón primordial', x: 24, y: 18, overrides: primordialStats }],
       }] }], doors: [],
     },
   };
@@ -641,6 +643,7 @@ export function listSkirmishPresets() {
       previewUrl: preset.previewUrl,
       enemyAi: preset.enemyAi === true,
       soloMode: preset.soloMode === true,
+      dmPlayers: preset.dmPlayers ?? null,
       floors: preset.map.floors.length,
       rooms: rooms.length,
       enemies,
