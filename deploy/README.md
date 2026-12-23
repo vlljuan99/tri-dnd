@@ -25,7 +25,10 @@ construir. Si se sincroniza sin esa copia, se aplican las traducciones antiguas.
 El workflow manual `Deploy to Hetzner` es la única vía normal:
 
 1. Instala exactamente los `package-lock.json` con `npm ci`.
-2. Ejecuta todas las pruebas, el build de Vite y `npm audit` de producción.
+2. Ejecuta en paralelo las pruebas con el build de Vite y `npm audit`, y las de
+   navegador en hasta tres grupos. Los dos del dragón se saltan si lo que cambia
+   desde producción no les afecta (`deploy/grupos-e2e.mjs`). El despliegue solo
+   empieza si pasan todos.
 3. Construye `tridnd:<sha>` en el VPS con metadatos OCI.
 4. Antes de reiniciar, crea un backup online e íntegro de SQLite y archiva las
    subidas y medios privados.

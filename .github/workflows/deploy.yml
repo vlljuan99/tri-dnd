@@ -13,10 +13,11 @@ concurrency:
 env:
   APP_URL: https://tridnd.167-233-99-156.sslip.io
 
+# Las comprobaciones van en paralelo y el despliegue espera a todas.
 jobs:
-  deploy:
+  pruebas:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
@@ -40,15 +41,74 @@ jobs:
           npm test
           npm run build --prefix client
 
-      - name: Pruebas E2E en Chromium
-        run: |
-          npx playwright install --with-deps chromium
-          npm run test:e2e
-
       - name: Auditoría de dependencias de producción
         run: |
           npm audit --omit=dev --audit-level=high --prefix server
           npm audit --omit=dev --audit-level=high --prefix client
+
+  # Compara con la versión que hay en producción. Si no se puede averiguar, la
+  # lista queda vacía y se ejecutan todos los grupos.
+  cambios:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      grupos: ${{ steps.grupos.outputs.grupos }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Elegir grupos de navegador
+        id: grupos
+        run: |
+          COMMIT=$(curl -fsS -m 20 "$APP_URL/api/health" | jq -r '.commit // empty' || true)
+          CAMBIOS=''
+          if [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+            CAMBIOS=$(git diff --no-renames --name-only "$COMMIT" HEAD || true)
+          fi
+          GRUPOS=$(node deploy/grupos-e2e.mjs <<<"$CAMBIOS")
+          echo "En producción: ${COMMIT:-desconocida}"
+          echo "Grupos: $GRUPOS"
+          echo "grupos=$GRUPOS" >> "$GITHUB_OUTPUT"
+
+  e2e:
+    name: e2e (${{ matrix.grupo.nombre }})
+    needs: cambios
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        grupo: ${{ fromJSON(needs.cambios.outputs.grupos) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            client/package-lock.json
+            server/package-lock.json
+
+      - name: Instalar dependencias reproducibles
+        run: |
+          npm ci
+          npm ci --prefix server
+          npm ci --prefix client
+
+      - name: Pruebas E2E en Chromium
+        run: |
+          npx playwright install --with-deps chromium
+          npm run test:e2e -- '${{ matrix.grupo.archivos }}'
+
+  deploy:
+    needs: [pruebas, e2e]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
 
       - name: Preparar metadatos de versión
         run: |

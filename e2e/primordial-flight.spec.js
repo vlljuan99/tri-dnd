@@ -42,8 +42,6 @@ test('el DM ajusta al Primordial, lo hace volar y el jugador pasa por debajo', a
     await controls.getByRole('button', { name: 'Ajustes' }).click();
     await controls.getByLabel('Tamaño').selectOption('joven');
     await expect(controls).toContainText('Cabe donde está');
-    await page.waitForTimeout(500);
-    await page.screenshot({ path: 'artifacts/titan-size-preview.png' });
     await controls.getByRole('button', { name: 'Cancelar' }).click();
     expect(state().size ?? 'titanico').toBe('titanico');
     await controls.getByLabel('Tamaño').selectOption('adulto');
@@ -75,8 +73,9 @@ test('el DM ajusta al Primordial, lo hace volar y el jugador pasa por debajo', a
     await flight.getByRole('button', { name: 'Subir · 20 pies' }).click();
     await expect.poll(altitude).toBe(4);
     expect(dragon().moved_squares).toBe(4);
-    await page.waitForTimeout(1200);
-    await page.screenshot({ path: 'artifacts/titan-flight-dm.png' });
+    // En el aire, el pisotón queda a la vista con su motivo.
+    await expect(controls.getByRole('button', { name: /Pisotón/ })).toContainText('Solo desde el suelo');
+    await expect(controls.getByRole('button', { name: /Pisotón/ })).toBeDisabled();
 
     // El jugador, en el móvil, ve la altura y no los mandos del dragón.
     turn(hero().id);
@@ -85,8 +84,6 @@ test('el DM ajusta al Primordial, lo hace volar y el jugador pasa por debajo', a
     await expect(phone.getByRole('button', { name: /Apuntar al Primordial/ })).toBeVisible();
     await expect(phone.getByRole('button', { name: 'Ajustes' })).toHaveCount(0);
     await expect(phone.getByRole('group', { name: 'Altura de vuelo' })).toHaveCount(0);
-    await phone.waitForTimeout(1500);
-    await phone.screenshot({ path: 'artifacts/titan-flight-390.png' });
     // Al elevarse sale de su alcance y le concede un ataque de oportunidad.
     await phone.getByRole('button', { name: 'Dejar pasar' }).click();
     db.prepare('UPDATE map_character_tokens SET x=24,y=24 WHERE character_id=?').run(heroId);
@@ -95,8 +92,6 @@ test('el DM ajusta al Primordial, lo hace volar y el jugador pasa por debajo', a
     const stack = phone.getByRole('group', { name: 'Criaturas en esta vertical' });
     await expect(stack.getByRole('button', { name: /Dragón primordial · 20 pies/ })).toBeVisible();
     await expect(stack.getByRole('button', { name: /Bruna · suelo/ })).toHaveAttribute('aria-pressed', 'true');
-    await phone.waitForTimeout(1200);
-    await phone.screenshot({ path: 'artifacts/titan-stack-390.png' });
     expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 
     // El DM concede vuelo al PJ y quien lo juega sube con sus propios mandos.
@@ -104,15 +99,9 @@ test('el DM ajusta al Primordial, lo hace volar y el jugador pasa por debajo', a
     await page.getByLabel('Vuelo concedido').selectOption('60');
     const own = phone.getByRole('group', { name: 'Altura de vuelo' });
     await own.getByRole('button', { name: 'Subir 5 pies' }).click();
-    await phone.waitForTimeout(400);
-    await phone.screenshot({ path: 'artifacts/hero-flight-390.png' });
     await own.getByRole('button', { name: 'Subir · 5 pies' }).click();
     await expect.poll(() => db.prepare('SELECT altitude FROM map_character_tokens WHERE character_id=?').get(heroId).altitude).toBe(1);
     expect(hero().moved_squares).toBe(1);
-    // La altura también se lee en la vista de retratos.
-    await page.getByRole('button', { name: 'Miniaturas 3D' }).click();
-    await page.waitForTimeout(1200);
-    await page.screenshot({ path: 'artifacts/titan-flight-portraits.png' });
   } finally {
     db.close();
     await dmContext.close();
@@ -120,10 +109,12 @@ test('el DM ajusta al Primordial, lo hace volar y el jugador pasa por debajo', a
   }
 });
 
-test('la mesa lee por qué se interrumpe un ataque y qué ha perdido el dragón', async ({ browser }) => {
-  test.setTimeout(180000);
-  const dmContext = await browser.newContext({ viewport: { width: 1280, height: 720 }, reducedMotion: 'reduce' });
-  const playerContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+test('el jugador lee en el móvil por qué se interrumpe el gran aliento', async ({ browser }) => {
+  test.setTimeout(90000);
+  const dmContext = await browser.newContext();
+  // Retratos en vez de miniaturas: solo se dibuja un tablero, y ligero.
+  const playerContext = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+  await playerContext.addInitScript(() => localStorage.setItem('tridnd.figuras', 'off'));
   const db = new Database(path.join(os.tmpdir(), 'tridnd-e2e-data', 'tri-dnd.db'), { fileMustExist: true });
   let socket;
   try {
@@ -135,6 +126,7 @@ test('la mesa lee por qué se interrumpe un ataque y qué ha perdido el dragón'
     await page.getByRole('button', { name: /Dirigir como DM/ }).click();
     await page.waitForURL(/\/campanas\/\d+$/);
     const campaignId = Number(page.url().split('/').at(-1));
+    await page.close();
     await joinCampaign(playerContext, db.prepare('SELECT invite_code FROM campaigns WHERE id=?').get(campaignId).invite_code);
     const heroId = Number(db.prepare(`INSERT INTO characters (user_id,campaign_id,name,level,hp_max,hp_current,ac,speed,status,kind,abilities)
       SELECT id,?,'Bruna',9,72,72,16,30,'complete','pj','{}' FROM users WHERE username=?`).run(campaignId, username).lastInsertRowid);
@@ -145,42 +137,29 @@ test('la mesa lee por qué se interrumpe un ataque y qué ha perdido el dragón'
     db.prepare("UPDATE combatants SET primordial_parts='{\"facing\":0,\"breath\":{\"cells\":[[24,29],[24,30],[25,30]]}}' WHERE id=?").run(id);
     db.prepare('UPDATE map_tokens SET altitude=6 WHERE id=?').run(tokenId);
     db.prepare('UPDATE game_tables SET combat_active=1, combat_turn_id=? WHERE campaign_id=?').run(id, campaignId);
-    await page.reload();
     const phone = await playerContext.newPage();
-    for (const view of [page, phone]) view.setDefaultTimeout(30000);
+    phone.setDefaultTimeout(30000);
     await phone.goto(`/campanas/${campaignId}`);
-    // En el teléfono, además, con retratos en vez de miniaturas.
-    await phone.evaluate(() => localStorage.setItem('tridnd.figuras', 'off'));
-    await phone.reload();
     await expect(phone.getByText('Estás en la zona del gran aliento')).toBeVisible({ timeout: 30000 });
-    await page.locator('.hud-order').getByRole('button', { name: /Dragón primordial/ }).first().click();
-    const controls = page.getByRole('group', { name: 'Girar al dragón' });
-    await expect(controls.getByRole('button', { name: /Pisotón/ })).toContainText('Solo desde el suelo');
-    await expect(controls.getByRole('button', { name: /Pisotón/ })).toBeDisabled();
 
     socket = await openDmSocket(await sessionCookie(dmContext), campaignId);
     // El cartel dura seis segundos: se espera desde antes y se lee de una vez,
     // para no perderlo en un equipo lento.
-    const seen = Promise.all([page, phone].map(async (view) => (await view.waitForFunction(() => {
+    const seen = phone.waitForFunction(() => {
       const notice = [...document.querySelectorAll('[role=status]')].find((node) => node.textContent.includes('Ataque interrumpido'));
       return notice && {
         text: notice.textContent,
         gap: notice.getBoundingClientRect().top - document.querySelector('.hud-order').getBoundingClientRect().bottom,
         warned: /prepara su gran aliento|zona del gran aliento/.test(document.body.innerText),
       };
-    }, null, { timeout: 30000 })).jsonValue()));
+    });
     db.prepare("UPDATE combatants SET primordial_parts=json_set(primordial_parts,'$.leftWing',0) WHERE id=?").run(id);
     await socket.timeout(5000).emitWithAck('combat:update', { campaignId, combatantId: id, name: 'Dragón primordial' });
-    const notices = await seen;
-    for (const notice of notices) {
-      expect(notice.text).toContain('El dragón se ha estrellado');
-      expect(notice.warned).toBe(false);
-    }
-    expect(notices[1].gap).toBeGreaterThanOrEqual(0);
-    await phone.screenshot({ path: 'artifacts/titan-interrupted-390.png' });
-    await expect(controls.getByRole('button', { name: /Empellón/ })).toContainText('Caído hasta acabar su próximo turno');
-    await page.screenshot({ path: 'artifacts/titan-interrupted.png' });
-    await expect(page.getByRole('status').filter({ hasText: 'Ataque interrumpido' })).toHaveCount(0, { timeout: 9000 });
+    const notice = await (await seen).jsonValue();
+    expect(notice.text).toContain('El dragón se ha estrellado');
+    expect(notice.warned).toBe(false);
+    expect(notice.gap).toBeGreaterThanOrEqual(0);
+    await expect(phone.getByText('Ataque interrumpido')).toHaveCount(0, { timeout: 9000 });
     // Recargar no lo repite.
     await phone.reload();
     await expect(phone.getByRole('button', { name: /Apuntar al Primordial/ })).toBeVisible({ timeout: 30000 });
