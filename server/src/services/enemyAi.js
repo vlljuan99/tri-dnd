@@ -3,7 +3,7 @@
 // determinista (objetivo, camino y ataque). Así se puede probar sin arrancar
 // una mesa y la ejecución sensible sigue viviendo en sockets.js.
 
-import { monsterAttackGeometry, rangeValidation } from './combatGeometry.js';
+import { gridDistance, monsterAttackGeometry, rangeValidation } from './combatGeometry.js';
 import { findPath } from './pathfinding.js';
 import { parseDiceNotation } from './serverDice.js';
 import { hasLineOfSight } from './vision.js';
@@ -40,9 +40,7 @@ export function normalizeEnemyAttacks(data, overrides = {}) {
     });
 }
 
-function distance(a, b) {
-  return Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
-}
+const distance = gridDistance;
 
 function compareTuple(left, right) {
   for (let index = 0; index < Math.max(left.length, right.length); index += 1) {
@@ -83,12 +81,13 @@ function reachableCells({ attacker, walkable, walls, elevation, occupied, maxMov
   for (const key of occupied ?? []) {
     if (key !== `${attacker.x},${attacker.y}`) grid.delete(key);
   }
-  const cells = [{ x: attacker.x, y: attacker.y, cost: 0, path: [] }];
+  const altitude = attacker.altitude ?? 0;
+  const cells = [{ x: attacker.x, y: attacker.y, altitude, cost: 0, path: [] }];
   for (const key of grid.keys()) {
     const [x, y] = key.split(',').map(Number);
     if (x === attacker.x && y === attacker.y) continue;
     const route = findPath(grid, attacker, { x, y }, maxMove, walls, elevation);
-    if (route) cells.push({ x, y, cost: route.cost, path: route.path });
+    if (route) cells.push({ x, y, altitude, cost: route.cost, path: route.path });
   }
   return cells;
 }

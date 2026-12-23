@@ -70,7 +70,8 @@ export default function Miniature({
       poseFigure(rig, visual, action ?? {}, time, disabled);
       if (dragon)
         glow.current.value =
-          1.65 + 0.46 * Math.sin(time * 1.65) + 3 * Math.max(0, Math.sin((action?.attack || 0) * Math.PI));
+          // La lava arde más en cada fase. Es solo aspecto.
+          1.65 + 0.9 * ((anatomy?.phase?.id ?? 1) - 1) + 0.46 * Math.sin(time * 1.65) + 3 * Math.max(0, Math.sin((action?.attack || 0) * Math.PI));
     }
     moving.current = active;
     if (demo || (dragon && !board && !reduced)) invalidate();

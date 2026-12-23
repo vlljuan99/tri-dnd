@@ -19,7 +19,7 @@ function Flight({ flight, gridSize, createdAt, elevation }) {
   const { look } = flight;
 
   const path = useMemo(() => {
-    const point = ({ position }) => new THREE.Vector3(position.x, tokenGroundY(elevation, position, gridSize), position.z);
+    const point = ({ position, altitude = 0 }) => new THREE.Vector3(position.x, tokenGroundY(elevation, position, gridSize) + altitude * gridSize, position.z);
     const start = point(flight.from);
     const target = point(flight.to);
     const distance = Math.hypot(target.x - start.x, target.z - start.z) / gridSize;

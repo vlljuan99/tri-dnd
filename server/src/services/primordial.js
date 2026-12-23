@@ -1,8 +1,26 @@
-import { footprint, titanScale } from './dragonFootprint.js';
+import { dragonSizes, footprint, titanScale } from './dragonFootprint.js';
 import { breathReady, greatBreath, interruptBreath } from './dragonBreath.js';
 
 // Homebrew exclusivo del encuentro. Los PG del torso son los del combatiente.
 export const primordialStats = { hp: 95, ac: 15, speed: 30 };
+
+// Cada PJ a partir del primero añade tres cuartos de los PG del duelo, tanto al
+// cuerpo como a cada parte. La CA y los ataques no cambian.
+export const groupFactor = (players) => 1 + (Math.max(1, Math.min(5, players)) - 1) * .75;
+
+// Las fases avanzan con los PG generales y nunca retroceden. No curan, no
+// reparan partes y no cancelan lo que esté preparando.
+export const phases = [
+  { id: 1, name: 'Despertar', below: 1 },
+  { id: 2, name: 'Devastación', below: 2 / 3, note: 'Recupera el gran aliento con 4 o más.' },
+  { id: 3, name: 'Furia', below: 1 / 3, note: 'Gana 10 pies de movimiento y 2 de daño, pero su núcleo queda expuesto: CA 13 en el torso.' },
+];
+export const personalities = ['equilibrado', 'cazador', 'territorial'];
+
+export function reachedPhase(hp, hpMax, current = 1) {
+  const now = phases.findLast((phase) => hp <= hpMax * phase.below)?.id ?? 1;
+  return Math.max(current, now);
+}
 
 const legs = ['frontLeft', 'frontRight', 'hindLeft', 'hindRight'];
 const zones = [
@@ -18,11 +36,18 @@ const zones = [
 export function primordial(row) {
   if (!row?.primordial_parts) return null;
   const wounds = JSON.parse(row.primordial_parts);
+  const factor = groupFactor(wounds.group ?? 1);
+  const phase = wounds.phase ?? 1;
+  const size = dragonSizes[wounds.size] ? wounds.size : 'titanico';
+  // Tras estrellarse, todo el cuerpo queda al descubierto.
+  const stunned = wounds.fallen > 0;
   const lost = legs.filter(id => wounds[id] === 0).length;
-  const parts = zones.map(([id, name, defense, max, tenths, effect]) => {
+  const parts = zones.map(([id, name, defense, base, tenths, effect]) => {
+    const max = base && Math.round(base * factor);
     const hp = max == null ? row.hp_current : wounds[id] ?? max;
     const hpMax = max ?? row.hp_max;
-    const ac = id === 'head' && lost >= 2 ? defense - 3 : defense;
+    const open = (id === 'head' && lost >= 2 ? 3 : 0) + (id === 'torso' && phase === 3 ? 2 : 0);
+    const ac = defense - open - (stunned ? 2 : 0);
     return { id, name, ac, hp, hpMax, multiplier: tenths / 10, effect,
       state: hp <= 0 ? 'inutilizada' : hp < hpMax ? 'herida' : 'intacta' };
   });
@@ -30,7 +55,7 @@ export function primordial(row) {
   function add(name, required, geometry, dice, type) {
     if (required.some(id => wounds[id] === 0)) return;
     actions.push({ name, origins: required.length ? required : ['torso'], desc: geometry, attack_bonus: 7,
-      damage: [{ damage_dice: dice, damage_type: { index: type } }] });
+      damage: [{ damage_dice: phase === 3 ? dice.replace(/\d+$/, (n) => Number(n) + 2) : dice, damage_type: { index: type } }] });
   }
   add('Mordisco', ['head'], 'reach 5 ft', '2d8+4', 'piercing');
   add('Aliento ígneo', ['head'], 'range 40 ft', '2d6+2', 'fire');
@@ -38,21 +63,30 @@ export function primordial(row) {
   add('Aleteo', ['leftWing', 'rightWing'], 'reach 15 ft', '2d6+3', 'thunder');
   add('Embestida', [], 'reach 5 ft', '1d6+3', 'bludgeoning');
   // Sin huella no hay hocico del que salir: las partidas antiguas no lo tienen.
+  const flying = !stunned && wounds.leftWing !== 0 && wounds.rightWing !== 0;
   const breath = footprint(wounds.facing) && {
     name: greatBreath.name, ready: breathReady(wounds), cells: wounds.breath?.cells ?? null,
   };
-  return { breath, facing: wounds.facing, wounds, parts, actions, speed: primordialStats.speed - lost * 5, exposed: lost >= 2 };
+  return {
+    breath, facing: wounds.facing, size, phase, wounds, parts, actions, stunned,
+    group: wounds.group ?? null, personality: wounds.personality ?? 'equilibrado', threat: wounds.threat ?? {},
+    speed: primordialStats.speed - lost * 5 + (phase === 3 ? 10 : 0),
+    // Con las dos alas útiles vuela al doble de su paso normal.
+    flySpeed: flying && footprint(wounds.facing) ? 60 : 0,
+    exposed: lost >= 2,
+  };
 }
 
 export function anatomyView(body, isDm) {
-  const pose = footprint(body.facing);
+  const pose = footprint(body.facing, body.size);
   return {
-    ...(pose && { facing: body.facing, scale: titanScale, zones: pose.zones }),
+    ...(pose && { facing: body.facing, size: body.size, scale: titanScale * dragonSizes[body.size], zones: pose.zones }),
     ...(body.breath && { breath: body.breath }),
-    exposed: body.exposed, speed: body.speed,
+    phase: { id: body.phase, ...phases.find(({ id }) => id === body.phase) },
+    stunned: body.stunned, exposed: body.exposed, speed: body.speed,
     parts: body.parts.map(({ hp, hpMax, ac, ...part }) => isDm ? { ...part, hp, hpMax, ac } : part),
     attacks: body.actions.map(action => action.name),
-    ...(isDm && { actions: body.actions }),
+    ...(isDm && { actions: body.actions, group: body.group, personality: body.personality }),
   };
 }
 

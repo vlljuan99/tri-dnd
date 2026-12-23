@@ -3,8 +3,15 @@ export function feetToSquares(feet, fallback = null) {
   return Number.isFinite(value) && value >= 0 ? Math.max(0, Math.ceil(value / 5)) : fallback;
 }
 
+// Separación vertical en casillas. `tall` es lo que sube el cuerpo desde su altura.
+export function verticalGap(a, b) {
+  const [low, high] = [a.altitude ?? 0, b.altitude ?? 0];
+  return Math.max(0, high - low - (a.tall ?? 0), low - high - (b.tall ?? 0));
+}
+
+// Las diagonales cuentan una casilla en los tres ejes.
 export function gridDistance(from, to) {
-  return Math.max(Math.abs(to.x - from.x), Math.abs(to.y - from.y));
+  return Math.max(Math.abs(to.x - from.x), Math.abs(to.y - from.y), verticalGap(from, to));
 }
 
 function propertyIndexes(properties) {

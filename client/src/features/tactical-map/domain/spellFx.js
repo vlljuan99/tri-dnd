@@ -12,7 +12,7 @@ export function spellFlightMs(fx) {
 export function spellPoint(cell, gridSize, elevation) {
   return {
     x: (cell.col + 0.5) * gridSize,
-    y: cellGroundY(elevation, cell.col, cell.row),
+    y: cellGroundY(elevation, cell.col, cell.row) + (cell.altitude ?? 0) * gridSize,
     z: (cell.row + 0.5) * gridSize,
   };
 }

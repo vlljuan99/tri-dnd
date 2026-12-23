@@ -654,6 +654,35 @@ export const useRoom = create((set, get) => ({
     return new Promise((resolve) => socket.emit('combat:dragon-breath', { campaignId, combatantId }, resolve));
   },
 
+  /** Maniobra explícita del dragón: empujar o aplastar. Gasta su acción. */
+  dragonManeuver(combatantId, maneuver) {
+    const { campaignId } = get();
+    if (!socket || !campaignId) return Promise.resolve({ error: 'Sin conexión con la mesa' });
+    return new Promise((resolve) => socket.emit('combat:dragon-maneuver', { campaignId, combatantId, maneuver }, resolve));
+  },
+
+  /** Tamaño, vida para el grupo y personalidad. Con `preview` no cambia nada. */
+  dragonConfig(combatantId, changes) {
+    const { campaignId } = get();
+    if (!socket || !campaignId) return Promise.resolve({ error: 'Sin conexión con la mesa' });
+    return new Promise((resolve) => socket.emit('combat:dragon-config', { campaignId, combatantId, ...changes }, resolve));
+  },
+
+  /** Cambia la altura de vuelo de una ficha, en casillas de 5 pies. */
+  setAltitude(token, altitude) {
+    const { campaignId } = get();
+    if (!socket || !campaignId) return Promise.resolve({ error: 'Sin conexión con la mesa' });
+    const who = token.characterId ? { characterId: token.characterId } : { tokenId: token.serverId };
+    return new Promise((resolve) => socket.emit('combat:altitude', { campaignId, ...who, altitude }, resolve));
+  },
+
+  /** El DM presta velocidad de vuelo, en pies. Con 0 la retira. */
+  grantFlight(combatantId, feet) {
+    const { campaignId } = get();
+    if (!socket || !campaignId) return Promise.resolve({ error: 'Sin conexión con la mesa' });
+    return new Promise((resolve) => socket.emit('combat:grant-flight', { campaignId, combatantId, feet }, resolve));
+  },
+
   /** Marca la reacción ('reaccion') o la acción adicional ('adicional') como gastada. */
   useResource(combatantId, resource) {
     const { campaignId } = get();

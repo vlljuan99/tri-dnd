@@ -1,7 +1,7 @@
 import { db } from '../db.js';
 
 // Persistencia del gran aliento. Las reglas puras están en dragonBreath.js.
-const rechargeOn = 5;
+const rechargeOn = { 1: 5, 2: 4, 3: 4 };
 
 // Solo en pruebas: fija el dado de recarga para que el turno sea predecible.
 function rechargeDie() {
@@ -24,11 +24,11 @@ export function storePreparedBreath(combatantId, cells) {
  * la recarga con 1d6.
  */
 export function startBreathTurn(combatant) {
-  const breath = combatant?.primordial_parts && combatant.hp_current > 0
-    ? JSON.parse(combatant.primordial_parts).breath : null;
+  const state = combatant?.primordial_parts && combatant.hp_current > 0 ? JSON.parse(combatant.primordial_parts) : null;
+  const breath = state?.breath;
   if (!breath) return null;
   const roll = rechargeDie();
-  const recharged = roll >= rechargeOn;
+  const recharged = roll >= rechargeOn[state.phase ?? 1];
   if (recharged) {
     db.prepare("UPDATE combatants SET primordial_parts = json_remove(primordial_parts, '$.breath') WHERE id = ?").run(combatant.id);
   } else setBreath(combatant.id, { spent: true });

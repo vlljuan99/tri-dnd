@@ -54,7 +54,76 @@ La huella la define `server/src/services/dragonFootprint.js` y es independiente 
 
 En **Escenarios → La caldera del Primordial → Dirigir como DM** se monta la misma sala para un máximo de cinco jugadores, que entran con el código de la mesa. El director nace apagado. En el turno del dragón, el DM lo selecciona en la iniciativa y ve su huella en planta. Desde ahí lo mueve, lo gira con **Girar** o pulsa a un PJ para atacarlo. Puede activar la IA enemiga y recuperar el control cuando quiera.
 
-Los PG y la CA siguen siendo los del duelo para un PJ. Para un grupo hay que subirlos a mano en la iniciativa hasta acordar un perfil propio. Editar los PG generales no cambia los de las zonas. La sala, la huella y las reglas son las mismas en ambos modos.
+La sala, la huella y las reglas son las mismas en ambos modos. Con el dragón elegido, **Ajustes** reúne tamaño, vida para el grupo y personalidad de la IA.
+
+### Vida para grupo
+
+Homebrew, cifras de prueba. Cada jugador después del primero suma un 75 % de los PG del duelo, tanto generales como de cada zona. La CA y los ataques no cambian.
+
+| Jugadores | Factor | PG generales | Cabeza | Ala | Pata | Cola |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | ×1 | 95 | 30 | 14 | 12 | 18 |
+| 2 | ×1,75 | 166 | 53 | 25 | 21 | 32 |
+| 3 | ×2,5 | 238 | 75 | 35 | 30 | 45 |
+| 4 | ×3,25 | 309 | 98 | 46 | 39 | 59 |
+| 5 | ×4 | 380 | 120 | 56 | 48 | 72 |
+
+Se ajusta solo al empezar y cuando entra otro PJ, mientras el dragón siga ileso. Si el DM elige un número o edita los PG en la iniciativa, se respeta su decisión.
+
+### Tamaño
+
+El DM elige **Joven** (la mitad de la huella titánica), **Adulto** (tres cuartos) o **Titánico**, el valor inicial. Antes de aplicarlo, el tablero pinta la huella nueva en verde si cabe o en rojo si no. Cancelar no cambia nada y el servidor rechaza un tamaño que no quepa. Cambia la figura, las casillas y el alcance real, pero no los PG ni el daño. Queda guardado en el encuentro. No se puede cambiar mientras prepara el gran aliento.
+
+### Maniobras y acciones legendarias
+
+Homebrew, cifras de prueba. Todas piden una salvación CD 15, con la mitad de daño si se supera y sin efecto adicional. Alcanzan a los dos bandos. Moverse, girar o animarse nunca causa daño.
+
+| Maniobra | Parte y alcance | Salvación | Daño | Efecto | Coste |
+| --- | --- | --- | --- | --- | --- |
+| Empellón | Cabeza y patas delanteras, 10 pies | Fuerza | 2d6 contundente | Empuja 10 pies | Acción |
+| Pisotón | Patas, 5 pies, solo en el suelo | Destreza | 4d6 contundente | Derriba | Acción o 2 puntos |
+| Coletazo | Cola, 10 pies | Destreza | 2d6 contundente | Derriba | 1 punto |
+| Vendaval | Las dos alas, 10 pies | Fuerza | 2d6 trueno | Empuja 10 pies | 2 puntos |
+
+- **Puntos legendarios:** uno menos que el número de jugadores, con un máximo de 3. No hay en el duelo en solitario. Se gastan fuera del turno del dragón y se recuperan al empezar el suyo. El DM los usa desde la iniciativa.
+- **Empujón bloqueado:** se detiene ante una pared, una casilla ocupada o una sala sin revelar. Cada casilla que falte hace 1d6 más, hasta 2d6. Activa los peligros del terreno y no provoca ataques de oportunidad.
+- **Partes perdidas:** una parte inutilizada no participa. El Empellón exige una pata delantera y el Vendaval, las dos alas.
+
+### Fases
+
+| Fase | Empieza | Cambio |
+| --- | --- | --- |
+| Despertar | Al comenzar | Ninguno |
+| Devastación | Con dos tercios de los PG o menos | El gran aliento vuelve con 4, 5 o 6 |
+| Furia | Con un tercio de los PG o menos | +10 pies de movimiento, +2 al daño y CA 13 en el torso |
+
+No se retrocede de fase. Cambiar de fase no cura, no recupera partes y no cancela un aliento preparado. La lava de la figura brilla más en cada una, sin causar daño.
+
+### Vuelo
+
+Un único sistema para PJ, PNJ, monstruos y jefes. La altura va de 0 a 60 pies, de 5 en 5. Subir y bajar gasta el mismo movimiento que avanzar. En el aire se usa la velocidad de vuelo y no cuentan el terreno difícil ni los desniveles. Las paredes y los obstáculos sí siguen cortando el paso.
+
+- **Quién vuela:** las criaturas con vuelo en su ficha del SRD, el dragón con sus dos alas (60 pies), quien reciba el conjuro *Volar* mientras dure la concentración y quien reciba velocidad de vuelo del DM, para objetos y transformaciones.
+- **Distancias:** cuentan las tres dimensiones, y la diagonal vale una casilla. El cuerpo del dragón ocupa 10 pies de alto. Las áreas también tienen altura y se puede elegir la del centro.
+- **En la mesa:** selecciona la ficha y usa las flechas de **Altura de vuelo**. El coste aparece antes de confirmar. La ficha se eleva, con su sombra en el suelo y la altura escrita. Si hay varias criaturas en la misma vertical, el tablero ofrece una lista para elegir.
+- **Paso y aterrizaje:** se puede pasar por debajo de quien vuela. Para aterrizar hace falta sitio libre, en el caso del dragón para toda la huella.
+- **Perder el vuelo:** según el SRD, cae quien pierde el vuelo, queda derribado o con velocidad 0, salvo que levite. Sufre 1d6 por cada 10 pies y queda derribado.
+
+El dragón que pierde un ala en el aire **planea sin daño** si conserva la otra, está a 20 pies o menos y su huella está libre. Si no, **se estrella**: sufre 1d6 por cada 10 pies, se interrumpe el aliento y queda caído hasta el final de su siguiente turno, con −2 a la CA en todas las zonas y sin vuelo ni maniobras. Quien esté debajo, de cualquier bando, pasa a la casilla libre más próxima y hace una salvación de Destreza CD 15. Sufre 4d6 y queda derribado, o la mitad y en pie si la supera.
+
+### Personalidad de la IA
+
+La IA enemiga sigue apagada por defecto con DM. Recuerda el daño que le hace cada PJ y se adapta a las partes que le quedan.
+
+- **Equilibrado:** persigue a quien más daño le ha hecho.
+- **Cazador:** busca al más herido.
+- **Territorial:** ataca al más cercano y prefiere las maniobras.
+
+En Furia va siempre contra quien más daño le ha hecho. Si no llega andando, salta por el aire y se posa a su lado. En Devastación, contra un grupo, alterna un turno en vuelo y otro en el suelo. Usa las acciones legendarias al acabar el turno de otras criaturas y evita alcanzar a sus aliados.
+
+Quedan fuera de esta entrega el daño al escenario (#157), otras variantes de dragón (#173) y una reserva propia para el cuello, que cuenta como cabeza.
+
+Las reglas nuevas están en `dragonManeuvers.js`, `dragonState.js` y `flight.js`, dentro de `server/src/services/`. La migración 82 añade la altura de las fichas y el vuelo prestado. Los mapas anteriores empiezan en el suelo. Para comprobarlas ejecuta `node --test server/src/services/__tests__/flight.integration.test.js` y `npm run test:e2e -- primordial-flight`.
 
 Las reacciones de los enemigos en solitario y la espera del director valen para todos los escenarios, no solo para este.
 
@@ -64,7 +133,7 @@ Ataque preparado que se puede interrumpir. Reglas homebrew acordadas para #163. 
 
 1. **Preparación:** gasta la acción. El servidor marca la zona, la mesa la ve en el tablero y se descarga al empezar el siguiente turno del dragón, sin gastar la acción de ese turno.
 2. **Interrupción:** si la cabeza llega a 0 PG antes, se cancela. La acción se pierde y la recarga queda gastada. Herir la cabeza sin inutilizarla o inutilizar otra parte no lo cancela.
-3. **Recarga:** 1d6 al inicio de cada turno del dragón. Vuelve con 5 o 6. También se tira en el turno en que se descarga.
+3. **Recarga:** 1d6 al inicio de cada turno del dragón. Vuelve con 5 o 6, y también con 4 desde la fase de Devastación. También se tira en el turno en que se descarga.
 4. **Varias partes:** un ataque preparado que use varias se cancela si cae cualquiera de ellas. Por ahora el gran aliento es el único y solo usa la cabeza.
 5. **Efecto:** cono de 60 pies, salvación de Destreza CD 16 y 8d6 de fuego, la mitad si se supera. Alcanza a todos los que sigan en la zona, también a los aliados del dragón.
 
@@ -79,7 +148,7 @@ Decisiones de esta implementación:
 
 Las reglas están en `server/src/services/dragonBreath.js` y su persistencia en `dragonBreathState.js`.
 
-El **Aliento ígneo** se mantiene como ataque inmediato contra un solo objetivo. Se reutiliza el fondo del Puente Ígneo. El cuello, las transformaciones y el vuelo se reservan para entregas posteriores.
+El **Aliento ígneo** se mantiene como ataque inmediato contra un solo objetivo. Se reutiliza el fondo del Puente Ígneo.
 
 El servidor crea el perfil solo al instanciar el escenario oficial. La migración 81 añade `combatants.primordial_parts`, nulo para combatientes ordinarios. Las reglas están en `server/src/services/primordial.js`. Para comprobar el duelo ejecuta `node --test server/src/services/__tests__/primordial.integration.test.js` y `npm run test:e2e -- primordial-combat` desde la raíz con los puertos de desarrollo libres.
 

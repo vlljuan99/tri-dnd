@@ -1552,6 +1552,15 @@ export const migrations = [
   `ALTER TABLE characters ADD COLUMN miniature TEXT NOT NULL DEFAULT '{}';`,
   // v81 — Solo el encuentro del Primordial activa el daño localizado.
   `ALTER TABLE combatants ADD COLUMN primordial_parts TEXT;`,
+  // v82 — Vuelo. La altura se guarda en casillas de 5 pies. El vuelo temporal
+  // vive en el combatiente, con sus rondas y quién lo mantiene concentrándose.
+  `
+  ALTER TABLE map_tokens ADD COLUMN altitude INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE map_character_tokens ADD COLUMN altitude INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE combatants ADD COLUMN fly_speed INTEGER;
+  ALTER TABLE combatants ADD COLUMN fly_rounds INTEGER;
+  ALTER TABLE combatants ADD COLUMN fly_caster_id INTEGER;
+  `,
 ];
 
 export function runMigrations() {

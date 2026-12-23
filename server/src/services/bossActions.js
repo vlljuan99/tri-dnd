@@ -1,4 +1,6 @@
 import { db } from '../db.js';
+import { primordial } from './primordial.js';
+import { availableManeuvers } from './dragonManeuvers.js';
 
 function jsonObject(value, fallback = {}) {
   if (value && typeof value === 'object' && !Array.isArray(value)) return value;
@@ -38,7 +40,21 @@ function monsterData(index) {
   return jsonObject(row?.data);
 }
 
+// El Primordial solo tiene acciones legendarias contra un grupo: un punto por
+// cada PJ a partir del primero, hasta tres. El duelo en solitario no cambia.
+function dragonActions(body, altitude) {
+  const maxPoints = Math.min(3, (body.group ?? 1) - 1);
+  const legendary = maxPoints < 1 ? [] : availableManeuvers(body, altitude).filter((spec) => spec.points)
+    .map(({ id, name, desc, points }) => ({ id, name, desc: desc + '.', cost: points }));
+  return { legendary, lair: [], maxPoints: Math.max(0, maxPoints) };
+}
+
 export function bossActionsFor(row) {
+  const body = primordial(row);
+  if (body) {
+    const altitude = db.prepare('SELECT altitude FROM map_tokens WHERE id = ?').get(row.map_token_id)?.altitude;
+    return dragonActions(body, altitude);
+  }
   const data = monsterData(row?.monster_index);
   const overrides = jsonObject(row?.overrides);
   const legendarySource = Array.isArray(overrides.legendaryActions)

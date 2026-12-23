@@ -1,4 +1,5 @@
 import { boardSpells, spellAvailability } from '../domain/hud.js';
+import { maxAltitude } from '../domain/flight.js';
 import DragonAim from './DragonAim.jsx';
 import HudSlot, { useSlotKeys } from './HudSlot.jsx';
 import { useBoardSpell } from '../hooks/useBoardSpell.js';
@@ -16,7 +17,7 @@ export default function SpellPanel({
   busy,
   error,
   onSelect,
-  onSlotLevel,
+  onSlotLevel, onAltitude,
   anatomy,
   onPart, zoneTargets,
   onCast,
@@ -108,6 +109,15 @@ export default function SpellPanel({
           {!selection.aim && casting.reason && <p role="alert" className="text-sm text-red-200">{casting.reason}</p>}
           {selection.data.attack_type && !selection.area && (
             <DragonAim anatomy={anatomy} value={selection.target?.part ?? 'torso'} onChange={onPart} targets={zoneTargets} locked={busy} />
+          )}
+          {onAltitude && selection.area && selection.aim && (
+            <label className="mt-2 flex items-center gap-2 text-sm text-bone/80">
+              Altura del centro
+              <select value={selection.aim.altitude ?? 0} onChange={(event) => onAltitude(Number(event.target.value))}
+                className="rounded-sm border border-bone/20 bg-night-950 px-2 py-1 text-bone">
+                {Array.from({ length: maxAltitude + 1 }, (_, n) => <option key={n} value={n}>{n ? `${n * 5} pies` : 'Suelo'}</option>)}
+              </select>
+            </label>
           )}
           {selection.aim && (selection.area || selection.target) && <div className="mt-2 flex items-center gap-2">
             {Number(selection.spell.level) > 0 && (

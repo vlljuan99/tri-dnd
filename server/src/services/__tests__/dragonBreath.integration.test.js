@@ -9,11 +9,11 @@ import { primordial, strikePart } from '../primordial.js';
 const rooms = [{ x: 0, y: 0, width: 48, height: 40, revealed: 1 }];
 
 test('el cono sale del hocico, gira con el cuerpo y no atraviesa la sala', () => {
-  const south = breathCells({ x: 24, y: 18 }, 0, rooms, []).map((c) => `${c.x},${c.y}`);
+  const south = breathCells({ x: 24, y: 18 }, { facing: 0 }, rooms, []).map((c) => `${c.x},${c.y}`);
   assert.ok(south.includes('24,29') && south.includes('24,39') && !south.includes('24,28'));
   assert.ok(south.includes('25,29') && !south.includes('27,29'));
   assert.ok(south.every((c) => Number(c.split(',')[1]) < 40));
-  const east = breathCells({ x: 24, y: 18 }, 1, rooms, []);
+  const east = breathCells({ x: 24, y: 18 }, { facing: 1 }, rooms, []);
   assert.ok(east.every((c) => c.x >= 35 && c.x <= 46));
 });
 
@@ -90,7 +90,7 @@ test('preparar, descargar, interrumpir y recargar con DM, dos jugadores y recone
     await next();
     await until(() => count('Daño de Gran aliento') === 1 && hp(0) < 150 && minionHp() < 200);
     assert.equal(hp(1), 150, 'fuera de la zona no hay daño');
-    assert.equal(dragon().hp_current, 95);
+    assert.equal(dragon().hp_current, 166, 'vida para dos jugadores, sin daño propio');
     assert.equal(dragon().action_used, 0, 'descargar no gasta la acción del turno');
     assert.equal(effects.length, 1);
     assert.deepEqual(await view(one), { name: 'Gran aliento', ready: false, cells: null });

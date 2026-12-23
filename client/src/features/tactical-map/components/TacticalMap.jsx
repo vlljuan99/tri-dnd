@@ -1,5 +1,9 @@
 import { Component, useEffect, useMemo, useRef, useState } from 'react';
-import { dragonCells, closestZones, dragonAnchors, originDistance } from '../domain/dragon.js';
+import { atBodyHeight, bodyHeight, dragonCells, closestZones, dragonAnchors, originDistance } from '../domain/dragon.js';
+import { verticalGap } from '../domain/combatGeometry.js';
+import { placeOf, spaceDistance, tokenStack } from '../domain/flight.js';
+import FlightControls from './FlightControls.jsx';
+import DragonControls from './DragonControls.jsx';
 import { isPrimordialToken } from '../../hero-hall/enemies.js';
 import { absoluteToBoard, boardToAbsolute, worldToGrid, gridToWorld } from '../domain/grid.js';
 import { elementColor, spellElement } from '../domain/elements.js';
@@ -281,19 +285,17 @@ export default function TacticalMap({
   const dragonToken = dragon && map.tokens.find(t => t.visible && t.serverId === dragon.mapTokenId);
   const [aimPart, setAimPart] = useState('torso');
   const [planView, setPlanView] = useState(false);
+  const [sizePreview, setSizePreview] = useState(null); // huella de prueba del DM
   const footprint = useMemo(() => dragonCells(dragonToken, dragon?.anatomy, map.gridSize),
     [dragonToken, dragon?.anatomy, map.gridSize]);
   const zoneTargets = useMemo(() => closestZones(map, footprint,
-    selectedToken && worldToGrid(selectedToken.position, map.gridSize)), [map, footprint, selectedToken]);
+    selectedToken && placeOf(selectedToken, map.gridSize)), [map, footprint, selectedToken]);
   const selectedZone = dragon?.anatomy.parts.some(p => p.id === aimPart && p.state !== 'inutilizada') ? aimPart : 'torso';
   const aimedCell = combatTarget && (targetCombatant?.anatomy?.zones ? zoneTargets[selectedZone] : null);
-  const targetCellForAttack = aimedCell || (combatTarget && worldToGrid(combatTarget.position, map.gridSize));
+  const targetCellForAttack = aimedCell || (combatTarget && placeOf(combatTarget, map.gridSize));
   const attackDistance =
     selectedToken && combatTarget
-      ? Math.max(
-          Math.abs(worldToGrid(selectedToken.position, map.gridSize).col - targetCellForAttack.col),
-          Math.abs(worldToGrid(selectedToken.position, map.gridSize).row - targetCellForAttack.row)
-        )
+      ? spaceDistance(placeOf(selectedToken, map.gridSize), targetCellForAttack)
       : Infinity;
   // Ayudar (Fase 4c): si alguien ayudó al atacante y está a 5 pies del
   // objetivo, el ataque sale con ventaja. Espejo de lo que valida el servidor.
@@ -307,9 +309,9 @@ export default function TacticalMap({
         )
       : null;
     if (!helperToken) return null;
-    const from = worldToGrid(helperToken.position, map.gridSize);
+    const from = placeOf(helperToken, map.gridSize);
     const to = targetCellForAttack;
-    return Math.max(Math.abs(from.col - to.col), Math.abs(from.row - to.row)) <= 1 ? help.name : null;
+    return spaceDistance(from, to) <= 1 ? help.name : null;
   })();
   const activeCombatant = combat.active
     ? combat.combatants.find((c) => c.id === combat.turnId) ?? null
@@ -494,7 +496,7 @@ export default function TacticalMap({
     }
   }, [aimingWeaponId, hudWeapons, hudGate.act.allowed]);
 
-  const aimOrigin = aimingWeapon && hudToken ? worldToGrid(hudToken.position, map.gridSize) : null;
+  const aimOrigin = aimingWeapon && hudToken ? placeOf(hudToken, map.gridSize) : null;
   // Hasta dónde llega el arma empuñada, con la misma lectura que el alcance de
   // andar pero en su color: contorno del alcance normal y, detrás, el de la
   // distancia larga. Lo recortan los muros y las columnas, así que la sombra
@@ -513,13 +515,13 @@ export default function TacticalMap({
     for (const token of map.tokens) {
       if (!token.visible || token.characterId === hudCharacterId) continue;
       if (!token.characterId && token.kind !== 'enemigo' && token.kind !== 'aliado') continue;
-      const cell = worldToGrid(token.position, map.gridSize);
-      const distance = Math.max(Math.abs(cell.col - aimOrigin.col), Math.abs(cell.row - aimOrigin.row));
+      const cell = placeOf(token, map.gridSize);
+      const distance = spaceDistance(cell, aimOrigin);
       const lineOfSight = checkSight(cell);
       states.set(token.id, targetRangeState(distance, aimingWeapon.geometry, { lineOfSight }).state);
     }
     return states;
-  }, [aimOrigin?.col, aimOrigin?.row, aimingWeapon, hudCharacterId, map]);
+  }, [aimOrigin?.col, aimOrigin?.row, aimOrigin?.altitude, aimingWeapon, hudCharacterId, map]);
 
   function closeHudPanels() {
     setInventoryOpen(false);
@@ -548,14 +550,20 @@ export default function TacticalMap({
   // El DM con el dragón elegido mueve su centro, así que la rejilla son las
   // casillas donde cabe el cuerpo entero.
   const drivingDragon = isDm && footprint.size > 0 && selectedTokenId === dragonToken.id;
+  const moverAltitude = selectedToken?.altitude ?? 0;
   const boardWalkable = useMemo(() => {
     const grid = buildBoardWalkable(map);
     if (drivingDragon) return dragonAnchors(map, dragonToken, footprint, grid);
-    for (const [key, cell] of footprint) if (cell.solid) grid.delete(key);
+    // En el aire no hay terreno difícil, y bajo un dragón en vuelo se pasa.
+    if (moverAltitude > 0) for (const key of grid.keys()) grid.set(key, 1);
+    if (footprint.size && atBodyHeight(moverAltitude, dragonToken.altitude)) {
+      for (const [key, cell] of footprint) if (cell.solid) grid.delete(key);
+    }
     return grid;
-  }, [map, footprint, drivingDragon, dragonToken]);
+  }, [map, footprint, drivingDragon, dragonToken, moverAltitude]);
   const boardWalls = useMemo(() => buildBoardWalls(map), [map]);
   const boardElevation = useMemo(() => buildBoardElevation(map), [map]);
+  const climbs = moverAltitude > 0 ? null : boardElevation;
   const moveFluidWarnings = useMemo(() => {
     if (!movePreview?.path?.length) return [];
     const effects = normalizeFluidEffects(map.fluidEffects);
@@ -565,7 +573,7 @@ export default function TacticalMap({
       summary: fluidEffectSummary(type, effects[type]),
     }));
   }, [map, movePreview]);
-  const spellOrigin = hudToken ? worldToGrid(hudToken.position, map.gridSize) : null;
+  const spellOrigin = hudToken ? placeOf(hudToken, map.gridSize) : null;
   function prepareSpell(next) {
     setSpellError('');
     if (!next) return setSpellCast(null);
@@ -585,21 +593,24 @@ export default function TacticalMap({
     if (hudToken) setSelectedTokenId(hudToken.id);
   }
   const spellZones = useMemo(() => closestZones(map, footprint, spellOrigin),
-    [map, footprint, spellOrigin?.col, spellOrigin?.row]);
+    [map, footprint, spellOrigin?.col, spellOrigin?.row, spellOrigin?.altitude]);
   const spellPreview = useMemo(() => {
     if (!spellCast?.data || !spellCast.aim || !spellOrigin) {
       return { validation: null, cells: [], affectedNames: [] };
     }
     const { validation, cells } = previewSpell(map, spellOrigin, spellCast);
     const keys = new Set(cells.map((cell) => `${cell.col},${cell.row}`));
+    // El área también tiene altura: fuera de ella se pasa por encima o por debajo.
+    const height = { altitude: spellRangeSquares(spellCast.data) === 0 ? spellOrigin.altitude : spellCast.aim.altitude ?? 0 };
+    const inHeight = (token, tall = 0) => verticalGap(height, { altitude: token.altitude, tall }) <= (spellCast.area?.size ?? 0);
     const affected = spellCast.area
       ? map.tokens
           .filter((token) => {
             if (!token.visible) return false;
             if (!token.characterId && token.kind !== 'enemigo' && token.kind !== 'aliado') return false;
             const cell = worldToGrid(token.position, map.gridSize);
-            if (token === dragonToken && footprint.size) return [...footprint.keys()].some(key => keys.has(key));
-            return keys.has(`${cell.col},${cell.row}`);
+            if (token === dragonToken && footprint.size) return inHeight(token, bodyHeight) && [...footprint.keys()].some(key => keys.has(key));
+            return inHeight(token) && keys.has(`${cell.col},${cell.row}`);
           })
       : spellCast.target
         ? map.tokens.filter((token) => token.visible && token.id === spellCast.targetTokenId)
@@ -614,7 +625,7 @@ export default function TacticalMap({
       allies: allies.map((token) => token.name),
       risk: allies.map((token) => worldToGrid(token.position, map.gridSize)),
     };
-  }, [hudToken, map, spellCast, spellOrigin?.col, spellOrigin?.row, footprint, dragonToken]);
+  }, [hudToken, map, spellCast, spellOrigin?.col, spellOrigin?.row, spellOrigin?.altitude, footprint, dragonToken]);
 
   // --- Apuntado visible en el tablero -------------------------------
   // Tu propia mira se pinta en local (sin esperar al servidor) y la de los
@@ -634,8 +645,8 @@ export default function TacticalMap({
     if (spellCast?.data && spellCast.aim && spellOrigin) {
       entries.push({
         id: 'propio',
-        origin: { col: spellOrigin.col, row: spellOrigin.row },
-        aim: { col: spellCast.aim.x, row: spellCast.aim.y },
+        origin: { col: spellOrigin.col, row: spellOrigin.row, altitude: spellOrigin.altitude },
+        aim: { col: spellCast.aim.x, row: spellCast.aim.y, altitude: spellCast.aim.altitude },
         cells: spellPreview.cells, risk: spellPreview.risk, block: spellPreview.trace?.block,
         valid: spellAimValid,
         color: elementColor(spellElement(spellCast.data)),
@@ -655,11 +666,15 @@ export default function TacticalMap({
         label: [remote.casterName, remote.spellName].filter(Boolean).join(' · '),
       });
     }
+    if (sizePreview) {
+      entries.push({ id: 'huella-prueba', origin: null, aim: null, valid: true, color: sizePreview.fits ? '#7bd6a0' : '#ff572c',
+        cells: sizePreview.cells.map((cell) => absoluteToBoard(cell, map)) });
+    }
     if (breathZone.length) {
       entries.push({ id: 'gran-aliento', origin: null, aim: null, cells: breathZone, valid: true, color: '#ff4a2e' });
     }
     return entries;
-  }, [breathZone, hudCharacterId, map, spellAims, spellAimValid, spellCast, spellOrigin?.col, spellOrigin?.row, spellPreview]);
+  }, [breathZone, sizePreview, hudCharacterId, map, spellAims, spellAimValid, spellCast, spellOrigin?.col, spellOrigin?.row, spellOrigin?.altitude, spellPreview]);
 
   // Destellos de conjuros ya resueltos (los emite el servidor al lanzar)
   const boardSpellFx = useMemo(
@@ -789,8 +804,8 @@ export default function TacticalMap({
     });
     if (!gate.move.allowed || !gate.remaining) return [];
     const origin = worldToGrid(activeToken.position, map.gridSize);
-    return reachableWithin(boardWalkable, origin, gate.remaining, boardWalls, boardElevation);
-  }, [activeCombatant, activeToken, boardWalkable, boardWalls, boardElevation, combat.active, combat.turnId, map.gridSize, selectedToken]);
+    return reachableWithin(boardWalkable, origin, gate.remaining, boardWalls, climbs);
+  }, [activeCombatant, activeToken, boardWalkable, boardWalls, climbs, combat.active, combat.turnId, map.gridSize, selectedToken]);
 
   // Movimiento que le queda al token seleccionado, si se puede saber desde
   // aquí (PJ con combatiente en el tracker y modo por turnos activo)
@@ -896,7 +911,7 @@ export default function TacticalMap({
       const cell = worldToGrid(point, map.gridSize);
       setSpellCast((current) => ({
         ...current,
-        aim: { x: cell.col, y: cell.row },
+        aim: { x: cell.col, y: cell.row, altitude: current.aim?.altitude ?? 0 },
         target: null,
         targetTokenId: null,
       }));
@@ -937,7 +952,7 @@ export default function TacticalMap({
       setMovePreview(null);
       return;
     }
-    const result = findBoardPath(boardWalkable, origin, cell, 150, boardWalls, boardElevation);
+    const result = findBoardPath(boardWalkable, origin, cell, 150, boardWalls, climbs);
     if (!result) {
       setMovePreview({ cell, cost: null, path: [] });
       return;
@@ -1003,10 +1018,10 @@ export default function TacticalMap({
         return;
       }
       const chosen = part && !spellCast.area && spellCast.data.attack_type ? part : null;
-      const cell = spellZones[chosen] ?? worldToGrid(clicked.position, map.gridSize);
+      const cell = spellZones[chosen] ?? placeOf(clicked, map.gridSize);
       setSpellCast((current) => ({
         ...current,
-        aim: { x: cell.col, y: cell.row },
+        aim: { x: cell.col, y: cell.row, altitude: cell.altitude, tall: cell.tall },
         target: clicked.characterId
           ? { kind: 'personaje', id: clicked.characterId }
           : { kind: 'marcador', id: clicked.serverId, part: chosen },
@@ -1069,6 +1084,11 @@ export default function TacticalMap({
     setInteractTarget(null);
     setInventoryOpen(false);
   }
+
+  // Varias criaturas en la misma vertical: el rayo da a la de arriba y aquí se
+  // ofrecen todas por su nombre.
+  const stacked = tokenStack(map, combatTarget ?? selectedToken,
+    footprint.size > 0 && dragonToken.altitude > 0 ? { token: dragonToken, cells: footprint } : null);
 
   // Selección desde la tira de iniciativa: siempre selecciona y centra, nunca
   // ataca ni apunta un conjuro. Pulsar un retrato es un gesto de "enséñamelo",
@@ -1243,7 +1263,7 @@ export default function TacticalMap({
           figures={figures}
           dragonSpan={dragonSpan}
           dragonPart={spellCast?.target?.part ?? (targetCombatant?.anatomy ? selectedZone : null)}
-          dragonPlan={planView || drivingDragon || Boolean(spellCast?.area)}
+          dragonPlan={sizePreview ? 'prueba' : planView || drivingDragon || Boolean(spellCast?.area)}
           showGrid={showGrid}
           savingTokenId={savingTokenId}
           cameraCommand={cameraCommand}
@@ -1337,13 +1357,15 @@ export default function TacticalMap({
             ? combat.combatants.find(c => c.mapTokenId === spellCast.target.id)?.anatomy : null}
           zoneTargets={spellZones}
           onPart={part => setSpellCast(current => ({ ...current, target: { ...current.target, part },
-            aim: spellZones[part] ? { x: spellZones[part].col, y: spellZones[part].row } : current.aim }))}
+            aim: spellZones[part] ? { x: spellZones[part].col, y: spellZones[part].row, altitude: spellZones[part].altitude, tall: spellZones[part].tall } : current.aim }))}
           validation={spellPreview.validation}
           affectedNames={spellPreview.affectedNames} allies={spellPreview.allies} trace={spellPreview.trace}
           busy={spellBusy}
           error={spellError}
           onSelect={prepareSpell}
           onSlotLevel={(slotLevel) => setSpellCast((current) => ({ ...current, slotLevel }))}
+          onAltitude={spellRangeSquares(spellCast?.data) !== 0 && map.tokens.some((token) => token.visible && token.altitude > 0)
+            ? (altitude) => setSpellCast((current) => ({ ...current, aim: { ...current.aim, altitude } })) : null}
           onCast={async () => {
             if (!spellCast) return;
             setSpellBusy(true);
@@ -1353,7 +1375,7 @@ export default function TacticalMap({
               spellIndex: spellCast.spell.index,
               // El servidor valida alcance y plantilla contra las coordenadas
               // absolutas del editor, no contra las del tablero compuesto
-              aim: boardToAbsolute({ col: spellCast.aim.x, row: spellCast.aim.y }, map),
+              aim: { ...boardToAbsolute({ col: spellCast.aim.x, row: spellCast.aim.y }, map), altitude: spellCast.aim.altitude ?? 0 },
               target: spellCast.target,
               slotLevel: spellCast.slotLevel,
             });
@@ -1520,7 +1542,13 @@ export default function TacticalMap({
                   {breath.cells ? 'Aliento en preparación' : breath.ready ? 'Preparar gran aliento' : 'Gran aliento gastado'}
                 </button>
               )}
+              <DragonControls combatant={dragon} canAct={selectedGate.act.allowed} onPreview={setSizePreview} onError={showHudNotice} />
             </div>
+          )}
+          {selectedToken && selectedCombatant && canControlSelected && !selectedIsDown && !combatTarget && !spellOpen && !aimingWeaponId
+            && (selectedCombatant.flySpeed > 0 || isDm) && (
+            <FlightControls token={selectedToken} combatant={selectedCombatant} gate={selectedGate}
+              combatActive={combat.active} isDm={isDm} onError={showHudNotice} />
           )}
           {footprint.size > 0 && !drivingDragon && !combatTarget && !spellOpen && !inventoryOpen && !sheetOpen && (
             <button type="button" className="pointer-events-auto rounded-sm border border-gold/40 bg-night-950/95 px-3 py-1.5 text-xs text-gold"
@@ -1632,6 +1660,19 @@ export default function TacticalMap({
         </div>
       )}
 
+      {stacked.length > 0 && !movePreview && (
+        <div role="group" aria-label="Criaturas en esta vertical"
+          className="absolute right-3 top-[11rem] z-20 flex max-w-[11rem] lg:left-[10rem] lg:right-auto lg:top-[14rem] flex-col gap-1">
+          {stacked.map((token) => (
+            <button key={token.id} type="button" aria-pressed={token.id === (combatTarget ?? selectedToken)?.id}
+              className="min-h-8 truncate rounded-sm border border-cyan-300/40 bg-night-950/95 px-2 text-left text-xs text-cyan-100 aria-pressed:border-gold aria-pressed:text-gold"
+              onClick={() => { if (token.id !== (combatTarget ?? selectedToken)?.id) handleSelectToken(token.id); }}>
+              {token.name} · {token.altitude ? `${token.altitude * 5} pies` : 'suelo'}
+            </button>
+          ))}
+        </div>
+      )}
+
       {fallTarget && (
         <FallPanel
           target={fallTarget.token}
@@ -1669,7 +1710,7 @@ export default function TacticalMap({
           attackerCombatant={selectedCombatant}
           targetCombatant={targetCombatant}
           distanceFrom={selectedCombatant?.anatomy?.zones
-            ? (origins) => originDistance(map, footprint, origins, worldToGrid(combatTarget.position, map.gridSize))
+            ? (origins) => originDistance(map, footprint, origins, placeOf(combatTarget, map.gridSize))
             : null}
           distance={attackDistance}
           highGround={selectedHasHighGround}

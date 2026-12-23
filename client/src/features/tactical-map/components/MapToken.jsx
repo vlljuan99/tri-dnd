@@ -12,7 +12,7 @@ import Miniature from '../../hero-hall/Miniature.jsx';
 import TokenIcon from './TokenIcon.jsx';
 import TokenFeedback from './TokenFeedback.jsx';
 import { shielded } from '../domain/combatFeedback.js';
-import TokenLabel from './TokenLabel.jsx';
+import TokenLabel, { LabelSprite } from './TokenLabel.jsx';
 import { fallPose, lifeChange, lifeState } from '../domain/defeat.js';
 import { stepSound } from '../hooks/useTableAudio.js';
 import StatusMagic from './StatusMagic.jsx';
@@ -138,6 +138,11 @@ export default function MapToken({
   const rimMaterialRef = useRef(null);
   const grayOverlayMaterialRef = useRef(null);
   const walkRef = useRef(null);
+  // Altura de vuelo dibujada. El suelo de la ficha no se mueve con ella.
+  const height = (token.altitude ?? 0) * (board.gridSize ?? 1);
+  const aloft = useRef(height);
+  const groundRef = useRef(null);
+  const tether = useRef(null);
   const previous = useRef(token.position);
   const targetPosition = useMemo(
     () => new THREE.Vector3(token.position.x, groundY + 0.12, token.position.z),
@@ -234,6 +239,11 @@ export default function MapToken({
       walkRef.current = null;
       position.copy(targetPosition);
     }
+    aloft.current = reducedMotion ? height : THREE.MathUtils.lerp(aloft.current, height, 1 - Math.exp(-7 * delta));
+    if (Math.abs(aloft.current - height) < 0.005) aloft.current = height;
+    position.y += aloft.current;
+    if (groundRef.current) groundRef.current.position.y = -aloft.current;
+    if (tether.current) tether.current.scale.y = Math.max(0.001, aloft.current);
     if (!reducedMotion && strike) {
       const age = now - strike.start;
       const duration = strike.kind === 'melee' ? LUNGE_MS : 470;
@@ -300,7 +310,7 @@ export default function MapToken({
   return (
     <group
       ref={groupRef}
-      position={[token.position.x, groundY + 0.12, token.position.z]}
+      position={[token.position.x, groundY + 0.12 + aloft.current, token.position.z]}
       onPointerDown={(event) => {
         event.stopPropagation();
         onSelect(token.id);
@@ -320,16 +330,31 @@ export default function MapToken({
           <meshBasicMaterial color="#ffea9c" />
         </mesh>
       </group>}
-      {titan && <DragonFootprint anatomy={anatomy} size={board.gridSize} selected={dragonPart} plan={!standing} />}
       {selected && <SelectionIndicator size={token.size} />}
       <RangeIndicator size={token.size} state={rangeState} reducedMotion={reducedMotion} />
       {active && !downed && <TurnIndicator size={token.size} reducedMotion={reducedMotion} />}
       {/* Contacto suave incluso con sombras de resolución reducida;
           la peana conserva el mismo centro y huella lógica de la ficha. */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.113, 0]} raycast={() => null}>
-        <planeGeometry args={[token.size * 1.24, token.size * 1.24]} />
-        <meshBasicMaterial map={surfaces.shadow} transparent opacity={0.7} depthWrite={false} />
-      </mesh>
+      <group ref={groundRef} position={[0, -aloft.current, 0]}>
+        {/* Al probar otro tamaño solo se pinta la huella nueva. */}
+        {titan && dragonPlan !== 'prueba' && <DragonFootprint anatomy={anatomy} size={board.gridSize} selected={dragonPart} plan={!standing} />}
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.113, 0]} raycast={() => null}>
+          <planeGeometry args={[token.size * 1.24, token.size * 1.24]} />
+          <meshBasicMaterial map={surfaces.shadow} transparent opacity={0.7} depthWrite={false} />
+        </mesh>
+        {height > 0 && <>
+          <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.1, 0]} raycast={() => null}>
+            <ringGeometry args={[token.size * 0.3, token.size * 0.36, 32]} />
+            <meshBasicMaterial color="#8fe3ec" transparent opacity={0.8} depthWrite={false} toneMapped={false} />
+          </mesh>
+          <group ref={tether} scale={[1, Math.max(0.001, aloft.current), 1]}>
+            <mesh position={[0, 0.5, 0]} raycast={() => null}>
+              <cylinderGeometry args={[0.018, 0.018, 1, 6]} />
+              <meshBasicMaterial color="#8fe3ec" transparent opacity={0.65} depthWrite={false} toneMapped={false} />
+            </mesh>
+          </group>
+        </>}
+      </group>
       <group ref={discRef}>
         <mesh castShadow receiveShadow position={[0, -0.055, 0]}>
           <cylinderGeometry args={[token.size * 0.48, token.size * 0.45, 0.11, segments]} />
@@ -388,6 +413,8 @@ export default function MapToken({
           <meshBasicMaterial color="#e8dfc9" transparent opacity={0.55} depthWrite={false} toneMapped={false} />
         </mesh>
       )}
+      {height > 0 && <LabelSprite text={`↑ ${token.altitude * 5} pies`} position={[0, 0.3, -token.size * 0.75]}
+        scale={[2.2, 0.55, 1]} fontSize={46} color="#a8f0f6" />}
       <TokenLabel token={token} selected={selected} active={active} />
       <TokenFeedback raised={Boolean(standing)} visuals={feedback} combatant={combatant} size={token.size} reduced={reducedMotion} />
     </group>

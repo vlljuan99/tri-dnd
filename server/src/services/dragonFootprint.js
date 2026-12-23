@@ -3,6 +3,10 @@
 import { wallBlocksStep } from './walls.js';
 
 export const titanScale = 3.6;
+// Tamaños que puede elegir el DM. El titánico es el perfil original.
+export const dragonSizes = { joven: .5, adulto: .75, titanico: 1 };
+// Altura del cuerpo en casillas: quien vuele justo encima sigue a su alcance.
+export const bodyHeight = 2;
 const poses = new Map();
 
 function buildPose(turn) {
@@ -38,20 +42,48 @@ function buildPose(turn) {
     oval('front'+side, sign*3.3, 3.6+sign*.55, 1.4, 1.85);
     oval('hind'+side, sign*3.3, -3.1-sign*.45, 1.4, 1.7);
   }
-  const all = [...cells.values()];
+  return [...cells.values()];
+}
+
+// Los tamaños menores muestrean la silueta completa sin girar. Así conservan
+// las mismas zonas, los huecos y las casillas bajo las alas.
+function scalePose(turn, scale) {
+  const full = new Map(buildPose(0).map((c) => [c.x + ',' + c.y, c]));
+  const all = [];
+  for (let x = -17; x <= 17; x++) {
+    for (let y = -17; y <= 17; y++) {
+      const source = full.get(Math.round(x/scale) + ',' + Math.round(y/scale));
+      if (!source) continue;
+      let [px, py] = [x, y];
+      for (let i = 0; i < turn; i++) [px, py] = [py, 0-px];
+      all.push({ ...source, x: px, y: py });
+    }
+  }
   const zones = {};
   for (const c of all) (zones[c.id] ??= []).push([c.x, c.y]);
   return { all, zones };
 }
 
-export function footprint(facing) {
+export function footprint(facing, size = 'titanico') {
   if (!Number.isInteger(facing) || facing < 0 || facing > 3) return null;
-  if (!poses.has(facing)) poses.set(facing, buildPose(facing));
-  return poses.get(facing);
+  const key = facing + size;
+  if (!poses.has(key)) poses.set(key, scalePose(facing, dragonSizes[size] ?? 1));
+  return poses.get(key);
+}
+
+/** Silueta de un cuerpo con su orientación y su tamaño. Null sin huella. */
+export function bodyPose(body) {
+  return body ? footprint(body.facing, body.size) : null;
+}
+
+/** Distancia del centro a la punta del hocico. */
+export function snoutReach(size) {
+  return Math.max(...footprint(0, size).zones.head.map(([, y]) => y));
 }
 
 export function zoneCells(anchor, pose, id) {
-  return pose.zones[id].map(([dx,dy]) => ({ x: anchor.x + dx, y: anchor.y + dy }));
+  const altitude = anchor.altitude ?? 0;
+  return pose.zones[id].map(([dx,dy]) => ({ x: anchor.x + dx, y: anchor.y + dy, altitude, tall: bodyHeight }));
 }
 
 export function touchesArea(anchor, pose, keys) {
@@ -59,7 +91,7 @@ export function touchesArea(anchor, pose, keys) {
 }
 
 export function fitsDragon(ctx, at, facing, from = at) {
-  return footprint(facing).all.every(({x,y,solid}) => {
+  return footprint(facing, ctx.size).all.every(({x,y,solid}) => {
     const key = (at.x+x)+','+(at.y+y);
     return ctx.walkable.has(key) && !(solid && ctx.occupied.has(key)) &&
       !wallBlocksStep(ctx.walls, from.x+x, from.y+y, at.x+x, at.y+y);
@@ -70,7 +102,7 @@ export function fitsDragon(ctx, at, facing, from = at) {
 // pueden pasar por encima de otra criatura, pero nunca cruzan una pared.
 export function canTurn(ctx, at, facing, dir) {
   const steps = 32;
-  for (const c of footprint(facing).all) {
+  for (const c of footprint(facing, ctx.size).all) {
     let x = at.x+c.x, y = at.y+c.y;
     for (let i = 1; i <= steps; i++) {
       const angle = dir*i*Math.PI/(2*steps);

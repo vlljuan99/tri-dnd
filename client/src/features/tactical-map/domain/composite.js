@@ -84,6 +84,7 @@ export function composeBoardFromMap(map, preferredFloorId) {
     .filter((t) => roomIds.has(t.roomId))
     .map((t) => ({
       id: `srv-${t.id}`,
+      altitude: t.altitude ?? 0,
       serverId: t.id,
       name: t.hidden ? `${t.name} (oculto)` : t.name,
       color: TOKEN_COLORS[t.kind] ?? TOKEN_COLORS.enemigo,
@@ -123,6 +124,7 @@ export function composeBoardFromMap(map, preferredFloorId) {
     .filter((t) => roomIds.has(t.roomId))
     .map((t) => ({
       id: `pj-${t.characterId}`,
+      altitude: t.altitude ?? 0,
       characterId: t.characterId,
       miniature: t.miniature,
       name: t.name,

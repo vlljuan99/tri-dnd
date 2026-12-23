@@ -82,6 +82,7 @@ export function serializeToken(row, { forPlayer = false } = {}) {
     monsterIndex: forPlayer ? undefined : row.monster_index,
     x: row.x,
     y: row.y,
+    altitude: row.altitude ?? 0,
     hidden: Boolean(row.hidden),
     // HP del tracker si el marcador está enlazado a un combatiente. Solo
     // viaja para marcadores visibles: un enemigo a la vista muestra su barra
@@ -176,6 +177,7 @@ export function serializeCharacterToken(row) {
     hpMax: row.hp_max,
     x: row.x,
     y: row.y,
+    altitude: row.altitude ?? 0,
   };
 }
 

@@ -406,7 +406,8 @@ function applyTypes(campaignId, target, effects, types, trigger, saves) {
 export function resolveFluidMovement({ campaignId, mapId, targetKind, targetId, positions }) {
   const map = db.prepare('SELECT * FROM maps WHERE id = ? AND campaign_id = ?').get(mapId, campaignId);
   const target = map ? resolveEnvironmentalTarget(campaignId, map.id, targetKind, targetId) : null;
-  if (!map || !target) return { changed: false, outcomes: [] };
+  // Quien vuela no toca el suelo.
+  if (!map || !target || target.token?.altitude > 0) return { changed: false, outcomes: [] };
   const types = fluidTypesAtPositions(map.id, positions);
   return resolveTypes(campaignId, target, normalizeFluidEffects(map.fluid_effects), types, 'cruza');
 }
@@ -419,7 +420,7 @@ export function resolveFluidTurnEnd(campaignId, combatantId) {
   const targetId = combatant.kind === 'pj' ? combatant.character_id : combatant.map_token_id;
   const target = resolveEnvironmentalTarget(campaignId, table.active_map_id, targetKind, targetId);
   const map = db.prepare('SELECT * FROM maps WHERE id = ?').get(table.active_map_id);
-  if (!target || !map) return { changed: false, outcomes: [] };
+  if (!target || !map || target.token?.altitude > 0) return { changed: false, outcomes: [] };
   const type = fluidTypesAtPositions(map.id, [{ floorId: target.token.floor_id, x: target.token.x, y: target.token.y }]);
   return resolveTypes(campaignId, target, normalizeFluidEffects(map.fluid_effects), type, 'termina su turno sobre');
 }

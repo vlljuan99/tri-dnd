@@ -1,4 +1,4 @@
-import { footprint } from './dragonFootprint.js';
+import { bodyHeight, bodyPose } from './dragonFootprint.js';
 import { dragonRoute } from './dragonMovement.js';
 import { db } from '../db.js';
 import { buildWalkableGrid, findPath, buildElevationMap } from './pathfinding.js';
@@ -18,18 +18,22 @@ export function movementRoute(map, room, token, destination, { player = false } 
   const ids = new Set(rooms.map((r) => r.id));
   const doors = db.prepare('SELECT * FROM map_doors WHERE map_id = ?').all(map.id)
     .filter((d) => ids.has(d.from_room_id) || ids.has(d.to_room_id));
+  const altitude = token.altitude ?? 0;
   const grid = buildWalkableGrid(rooms, map.fluid_effects);
-  const dragons = db.prepare(`SELECT t.x,t.y,c.primordial_parts FROM combatants c
+  // En el aire no hay terreno difícil ni desniveles que subir.
+  if (altitude > 0) for (const key of grid.keys()) grid.set(key, 1);
+  const dragons = db.prepare(`SELECT t.x,t.y,t.altitude,c.primordial_parts FROM combatants c
     JOIN map_tokens t ON t.id=c.map_token_id JOIN map_rooms r ON r.id=t.room_id
     WHERE r.floor_id=? AND c.primordial_parts IS NOT NULL AND c.hp_current>0`).all(room.floor_id);
   for (const dragon of dragons) {
-    const pose = footprint(JSON.parse(dragon.primordial_parts).facing);
+    if (altitude < dragon.altitude || altitude > dragon.altitude + bodyHeight) continue;
+    const pose = bodyPose(JSON.parse(dragon.primordial_parts));
     for (const c of pose?.all ?? []) {
       if (c.solid) grid.delete((dragon.x+c.x)+','+(dragon.y+c.y));
     }
   }
   return findPath(grid, { x: token.x, y: token.y }, destination,
-    150, buildWallSet(rooms, doors), buildElevationMap(rooms));
+    150, buildWallSet(rooms, doors), altitude > 0 ? null : buildElevationMap(rooms));
 }
 
 // La niebla de la proyección del jugador también recorta las casillas

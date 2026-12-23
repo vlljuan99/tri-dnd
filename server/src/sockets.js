@@ -1,10 +1,20 @@
 // Tiempo real de la mesa de juego: chat, tiradas compartidas (incluidas las
 // ocultas del DM), presencia y estado "en vivo" de la sesión.
-import { footprint, zoneCells, touchesArea } from './services/dragonFootprint.js';
+import { bodyHeight, bodyPose, dragonSizes, zoneCells, touchesArea } from './services/dragonFootprint.js';
 import { decideDragonTurn, attackOrigin } from './services/dragonTurn.js';
-import { breathCells, greatBreath, revealedCells } from './services/dragonBreath.js';
+import { breathCells, greatBreath, revealedCells, snoutOf } from './services/dragonBreath.js';
 import { dropBreath, startBreathTurn, storePreparedBreath } from './services/dragonBreathState.js';
-import { dragonQuarterTurn } from './services/dragonMovement.js';
+import { dragonFitsAt, dragonQuarterTurn } from './services/dragonMovement.js';
+import {
+  availableManeuvers, chooseManeuver, maneuverDc, maneuverTargets, maneuvers, nearestFree, pushPath,
+} from './services/dragonManeuvers.js';
+import {
+  advancePhase, configureDragon, endDragonTurn, markFallen, rememberThreat, scaleDragonsForParty,
+} from './services/dragonState.js';
+import {
+  airborneTokens, altitudeOf, dropUnsustainedFlight, floorBodies, flySpeedOf, grantFlight, maxAltitude,
+  occupiedAt, roomAtAltitude, staysAloft, storeAltitude, tickFlight,
+} from './services/flight.js';
 import { primordial, strikePart, anatomyView } from './services/primordial.js';
 import jwt from 'jsonwebtoken';
 import { parseCookie } from 'cookie';
@@ -19,6 +29,7 @@ import {
   postRollMessage,
   bindBossIntroChecker,
   bindEnemyReactor,
+  reactToMovement,
   postSystemMessage,
   notifyCampaignMap,
   notifyCombatStarted,
@@ -40,8 +51,10 @@ import {
 } from './services/concentration.js';
 import { computeFloorVision, hasLineOfSight, lineOfSightFor } from './services/vision.js';
 import {
+  gridDistance,
   monsterAttackGeometry,
   rangeValidation,
+  verticalGap,
   weaponGeometry,
 } from './services/combatGeometry.js';
 import {
@@ -65,6 +78,7 @@ import {
   trySpendMonsterAttack,
   trySpendActionForCombatant,
   trySpendEnemyMovement,
+  trySpendMovement,
   tryUseBonusAction,
   tryUseReaction,
   trySpecialAction,
@@ -256,7 +270,14 @@ function recentMessages(campaignId, { includeHidden, userId }) {
 // patrón que las tiradas ocultas: el filtrado ocurre en el backend). Los
 // recursos del turno (movimiento/acción/acción adicional/reacción) sí
 // viajan a todos: son necesarios para saber qué puede hacer cada cual.
-function combatantView(row, { isDm, round }) {
+function combatantView(row, context) {
+  const view = baseCombatantView(row, context);
+  // En el aire manda la velocidad de vuelo, también al contar lo que queda.
+  if (view.speed != null && altitudeOf(row) > 0) view.speed = flySpeedOf(row);
+  return view;
+}
+
+function baseCombatantView(row, { isDm, round }) {
   const dragon = primordial(row);
   let conditions = [];
   try {
@@ -283,6 +304,8 @@ function combatantView(row, { isDm, round }) {
     dashed: Boolean(row.dashed),
     stance: row.stance ?? null,
     conditions,
+    // La velocidad de vuelo de un enemigo es información del DM.
+    flySpeed: isDm || row.kind === 'pj' ? flySpeedOf(row) : undefined,
     timedConditions: normalizeConditionTimers(row.condition_timers),
     deathSaveRolled: row.death_save_round === round,
     // Qué hechizo concentra (null = ninguno). Público: la mesa entera ve al
@@ -307,6 +330,17 @@ function combatantView(row, { isDm, round }) {
       JOIN map_floors f ON f.id=r.floor_id JOIN game_tables g ON g.active_map_id=f.map_id
       WHERE t.id=? AND g.campaign_id=? AND t.hidden=0 AND r.revealed=1`).get(row.map_token_id, row.campaign_id))) {
     base.anatomy = anatomyView(dragon, isDm);
+    if (!isDm && base.anatomy.zones) {
+      // Lo que asome a una sala sin revelar no llega a la mesa.
+      const at = db.prepare('SELECT t.x, t.y, r.floor_id FROM map_tokens t JOIN map_rooms r ON r.id = t.room_id WHERE t.id = ?').get(row.map_token_id);
+      const rooms = db.prepare('SELECT * FROM map_rooms WHERE floor_id = ?').all(at.floor_id);
+      base.anatomy.zones = Object.fromEntries(Object.entries(base.anatomy.zones).map(([part, offsets]) =>
+        [part, revealedCells(rooms, offsets.map(([dx, dy]) => ({ x: at.x + dx, y: at.y + dy }))).map(({ x, y }) => [x - at.x, y - at.y])]));
+    }
+    if (isDm) {
+      base.anatomy.maneuvers = availableManeuvers(dragon, altitudeOf(row)).filter((spec) => spec.action)
+        .map(({ id, name, desc }) => ({ id, name, desc }));
+    }
     if (dragon.breath?.cells) {
       const cells = dragon.breath.cells.map(([x, y]) => ({ x, y }));
       base.anatomy.breath = { ...dragon.breath, cells: isDm ? cells : revealedCells(db.prepare(`SELECT * FROM map_rooms WHERE floor_id =
@@ -433,7 +467,7 @@ function combatStateFor(campaignId, { isDm = false, userId = null } = {}) {
 // viaja al cliente: el impacto se decide aquí. Devuelve { error } o
 // { ac, name, kind, token, combatant?, character? }.
 function validateAttackGeometry(mapId, attacker, resolved, geometry) {
-  const distance = Math.max(Math.abs(resolved.token.x - attacker.x), Math.abs(resolved.token.y - attacker.y));
+  const distance = gridDistance(attacker, resolved.token);
   if (!geometry) return { ok: true, distance, longRange: false };
   const range = rangeValidation(distance, geometry);
   if (!range.ok) return range;
@@ -503,7 +537,7 @@ function resolveCombatTarget(campaignId, attackerCharacter, target, { geometry =
   }
 
   const dragon = primordial(resolved.combatant);
-  const pose = footprint(dragon?.facing);
+  const pose = bodyPose(dragon);
   if (target.part != null || pose) {
     const part = dragon?.parts.find(zone => zone.id === (target.part ?? 'torso'));
     if (!part || part.state === 'inutilizada' || resolved.combatant.hp_current <= 0) {
@@ -514,7 +548,7 @@ function resolveCombatTarget(campaignId, attackerCharacter, target, { geometry =
       const rooms = db.prepare('SELECT * FROM map_rooms WHERE floor_id = ?').all(attacker.floor_id);
       const doors = db.prepare('SELECT * FROM map_doors WHERE map_id = ?').all(mapId);
       const visible = lineOfSightFor(rooms, doors);
-      const dist = p => Math.max(Math.abs(p.x-attacker.x), Math.abs(p.y-attacker.y));
+      const dist = p => gridDistance(attacker, p);
       const point = zoneCells(resolved.token, pose, part.id).sort((a,b) => dist(a)-dist(b))
         .find(p => visible(attacker, p));
       if (!point) return { error: 'No hay línea de visión hasta esa zona' };
@@ -543,7 +577,7 @@ function resolveCombatTarget(campaignId, attackerCharacter, target, { geometry =
 // otro marcador) con un enemigo. Comparte la resolución del objetivo con
 // resolveCombatTarget salvo la posición del atacante, que aquí sale de
 // map_tokens en vez de map_character_tokens.
-function resolveCombatTargetFromMarker(campaignId, attackerTokenId, target, { geometry = null, origins, facing } = {}) {
+function resolveCombatTargetFromMarker(campaignId, attackerTokenId, target, { geometry = null, origins, body } = {}) {
   const mapId = getActiveMapId(campaignId);
   if (!mapId) return { error: 'La mesa no tiene mapa activo' };
 
@@ -592,10 +626,10 @@ function resolveCombatTargetFromMarker(campaignId, attackerTokenId, target, { ge
   }
 
   if (resolved.token.floor_id !== attacker.floor_id) return { error: 'El objetivo está en otra planta' };
-  if (origins && footprint(facing)) {
+  if (origins && bodyPose(body)) {
     const visible = lineOfSightFor(db.prepare('SELECT * FROM map_rooms WHERE floor_id=?').all(attacker.floor_id),
       db.prepare('SELECT * FROM map_doors WHERE map_id=?').all(mapId));
-    const point = attackOrigin(attacker, facing, origins, resolved.token, geometry, visible);
+    const point = attackOrigin(attacker, body, origins, resolved.token, geometry, visible);
     if (!point) return { error: 'La parte atacante no alcanza el objetivo' };
     resolved.originOffset = [point.x-attacker.x, point.y-attacker.y];
     Object.assign(attacker, point);
@@ -782,20 +816,23 @@ function spellDamageComponents(data, character, slotLevel, critical = false) {
   });
 }
 
-function spellAreaTargets(campaignId, attackerToken, cells, { isDm }) {
+// `height` es la altura del centro del área y `size`, hasta dónde llega en
+// vertical. Sin ellos el área cubre toda la columna.
+function spellAreaTargets(campaignId, attackerToken, cells, { isDm, height = 0, size = Infinity }) {
+  const within = (token, tall = 0) => verticalGap({ altitude: height }, { altitude: token.altitude, tall }) <= size;
   const mapId = getActiveMapId(campaignId);
   const keys = new Set(cells.map((cell) => `${cell.x},${cell.y}`));
   const targets = [];
   const characters = db
     .prepare(
-      `SELECT token.character_id AS id, token.x, token.y
+      `SELECT token.character_id AS id, token.x, token.y, token.altitude
        FROM map_character_tokens token
        JOIN map_rooms room ON room.id = token.room_id
        WHERE token.map_id = ? AND room.floor_id = ?`
     )
     .all(mapId, attackerToken.floor_id);
   for (const row of characters) {
-    if (!keys.has(`${row.x},${row.y}`)) continue;
+    if (!keys.has(`${row.x},${row.y}`) || !within(row)) continue;
     const resolved = resolveCombatDamageTarget(campaignId, { kind: 'personaje', id: row.id });
     if (!resolved.error) targets.push(resolved);
   }
@@ -803,7 +840,7 @@ function spellAreaTargets(campaignId, attackerToken, cells, { isDm }) {
     .prepare(
       // map_tokens no tiene map_id: el mapa se alcanza por la planta de la
       // sala (antes esta consulta fallaba y ningún conjuro de área resolvía)
-      `SELECT token.id, token.x, token.y, token.hidden, room.revealed, token.room_id
+      `SELECT token.id, token.x, token.y, token.altitude, token.hidden, room.revealed, token.room_id
        FROM map_tokens token
        JOIN map_rooms room ON room.id = token.room_id
        JOIN map_floors floor ON floor.id = room.floor_id
@@ -813,7 +850,9 @@ function spellAreaTargets(campaignId, attackerToken, cells, { isDm }) {
   for (const row of markers) {
     if (!isDm && (row.hidden || (!row.revealed && row.room_id !== attackerToken.room_id))) continue;
     const resolved = resolveCombatDamageTarget(campaignId, { kind: 'marcador', id: row.id });
-    if (!resolved.error && touchesArea(row, footprint(primordial(resolved.combatant)?.facing), keys)) targets.push(resolved);
+    if (resolved.error) continue;
+    const pose = bodyPose(primordial(resolved.combatant));
+    if (touchesArea(row, pose, keys) && within(row, pose ? bodyHeight : 0)) targets.push(resolved);
   }
   return targets;
 }
@@ -846,16 +885,16 @@ function helperAdjacentTo(attackerCombatant, resolved) {
   const token = helper.character_id
     ? db
         .prepare(
-          `SELECT t.x, t.y, r.floor_id FROM map_character_tokens t JOIN map_rooms r ON r.id = t.room_id
+          `SELECT t.x, t.y, t.altitude, r.floor_id FROM map_character_tokens t JOIN map_rooms r ON r.id = t.room_id
            WHERE t.map_id = ? AND t.character_id = ?`
         )
         .get(mapId, helper.character_id)
     : db
-        .prepare('SELECT t.x, t.y, r.floor_id FROM map_tokens t JOIN map_rooms r ON r.id = t.room_id WHERE t.id = ?')
+        .prepare('SELECT t.x, t.y, t.altitude, r.floor_id FROM map_tokens t JOIN map_rooms r ON r.id = t.room_id WHERE t.id = ?')
         .get(helper.map_token_id);
   if (!token) return null;
   if (resolved.token.floor_id != null && token.floor_id !== resolved.token.floor_id) return null;
-  const distance = Math.max(Math.abs(token.x - resolved.token.x), Math.abs(token.y - resolved.token.y));
+  const distance = gridDistance(token, resolved.token);
   return distance <= 1 ? helper.name : null;
 }
 
@@ -1104,7 +1143,7 @@ function emitAttackVisual(campaignId, resolved, { hit, roll, crit = false, attac
   });
 }
 
-function applyCombatDamage(campaignId, resolved, incoming, { source = 'attack', critical = false, save = null } = {}) {
+function applyCombatDamage(campaignId, resolved, incoming, { source = 'attack', critical = false, save = null, by = resolved.attackerToken?.character_id } = {}) {
   const resolution = resolveDamageComponents(incoming.components, targetDamageProfile(resolved), { source });
   let damage = resolution.appliedTotal;
   const adjustments = damageAdjustmentText(resolution.components);
@@ -1192,6 +1231,11 @@ function applyCombatDamage(campaignId, resolved, incoming, { source = 'attack', 
         );
         detail.remainingHp = newHp;
         body = `${resolved.name} recibe ${damage} puntos de daño${adjustmentSuffix}.`;
+        if (combatant.primordial_parts) {
+          if (resolved.kind === 'marcador' && by) rememberThreat(combatant.id, by, damage);
+          const phase = advancePhase(combatant.id);
+          if (phase) body += ` Entra en ${phase.name}. ${phase.note}`;
+        }
         if (absorption.absorbed) body += ' Sus PG temporales absorben parte del golpe.';
         // Un PNJ lanzador también concentra: mismo aviso que para el grupo
         if (damage > 0) body += promptConcentrationCheck(campaignId, combatant, damage);
@@ -1522,6 +1566,7 @@ export function setupSockets(io) {
     emitConditionExpirations(campaignId, expirations);
   });
   bindTurnStartEffectsNotifier((campaignId, combatantId, round) => {
+    if (tickFlight(combatantId)) broadcastCombat(campaignId);
     const result = resolveHazardTurnStart(campaignId, combatantId, round);
     if (result.changed) broadcastCombat(campaignId);
     if (result.changed || result.expired) notifyCampaignMap(campaignId);
@@ -1529,20 +1574,344 @@ export function setupSockets(io) {
     const row = db.prepare('SELECT * FROM combatants WHERE id = ?').get(combatantId);
     const breath = startBreathTurn(row);
     if (!breath) return;
-    const key = Number(campaignId);
     const hidden = !enemyInSight(row.map_token_id);
-    const run = (breath.cells ? releaseBreath(key, row, breath.cells) : Promise.resolve())
-      .catch((error) => console.error('[dragón] no se pudo resolver el gran aliento', error))
-      .then(() => {
-        if (breath.recharged) postSystemMessage(key, `${row.name} vuelve a tener listo su gran aliento (recarga: ${breath.roll}).`, { hidden });
-        if (breathInFlight.get(key) === run) breathInFlight.delete(key);
-        broadcastCombat(key);
-      });
-    breathInFlight.set(key, run);
+    trackEffect(campaignId, async () => {
+      if (breath.cells) await releaseBreath(campaignId, row, breath.cells);
+      if (breath.recharged) postSystemMessage(campaignId, `${row.name} vuelve a tener listo su gran aliento (recarga: ${breath.roll}).`, { hidden });
+    });
   });
 
   // El director espera aquí a que se resuelvan las salvaciones.
-  const breathInFlight = new Map();
+  const effectsInFlight = new Map();
+
+  // Salvaciones de todo un grupo contra el mismo efecto. Cada PJ tira la suya;
+  // el resto las tira el servidor. Las de FUE y DES fallan solas sin poder moverse.
+  function groupSaves(campaignId, targets, { ability, dc, name, source }) {
+    return Promise.all(targets.map(async (target) => {
+      const isPj = target.kind === 'personaje';
+      const combatant = target.combatant ?? (isPj
+        ? db.prepare("SELECT * FROM combatants WHERE campaign_id = ? AND kind = 'pj' AND character_id = ?").get(campaignId, target.character.id)
+        : null);
+      const helpless = (isPj && target.character.hp_current <= 0) || parseConditions(combatant?.conditions)
+        .some((condition) => ['paralizado', 'aturdido', 'inconsciente', 'petrificado'].includes(condition));
+      const hidden = !isPj && !enemyInSight(target.token.id);
+      const label = `Salvación de ${ability === 'str' ? 'FUE' : 'DES'} contra ${name}`;
+      const outcome = { target, hidden, saved: false };
+      const build = () => buildServerD20Roll({
+        bonus: savingThrowBonus({ ...target, combatant }, ability),
+        advantage: savingThrowAdvantage(target, combatant, ability, { magical: false }),
+        label, actorName: target.name,
+      });
+      const publish = (roll) => {
+        outcome.saved = !helpless && roll.total >= dc;
+        postRollMessage(campaignId, rollWithOutcome({ ...roll, kind: 'save', crit: false, fumble: false },
+          saveOutcome({ saved: outcome.saved, dc, targetName: target.name })),
+        { hidden, userId: isPj ? target.character.user_id : null });
+      };
+      if (isPj && !helpless) {
+        await requestCharacterRoll({ campaignId, character: target.character, tipo: 'salvacion', etiqueta: label,
+          caracteristica: ability, origen: `${name} de ${source}`, build, publish });
+      } else publish(build());
+      return outcome;
+    }));
+  }
+
+  // Un solo daño para todos, la mitad para quien salva. `after` añade el
+  // empujón o el derribo de quien ha fallado.
+  function hurtGroup(campaignId, outcomes, { dice, type, name, source, hidden }, after = null) {
+    if (!outcomes.length) return;
+    const damage = buildServerDamageRoll({
+      components: [{ dice, type, magical: false }], label: `Daño de ${name}`, actorName: source,
+    });
+    postRollMessage(campaignId, damage.roll, { hidden });
+    for (const { target, saved, hidden: secret } of outcomes) {
+      const reference = target.kind === 'personaje'
+        ? { kind: 'personaje', id: target.character.id } : { kind: 'marcador', id: target.token.id };
+      // Los PG han podido cambiar durante la salvación.
+      const fresh = resolveCombatDamageTarget(campaignId, reference);
+      if (fresh.error) continue;
+      const components = saved ? halfDamage(damage.components) : damage.components.map((component) => ({ ...component }));
+      const applied = applyCombatDamage(campaignId, fresh, { ...damage, components }, { save: saved ? 'half' : null });
+      postSystemMessage(campaignId, applied.body, { hidden: secret });
+      const defeated = target.kind === 'marcador' && applied.detail.defeated;
+      if (after && !saved && !defeated) after(resolveCombatDamageTarget(campaignId, reference), target, secret);
+    }
+  }
+
+  function knockProne(campaignId, target) {
+    const row = target.kind === 'personaje'
+      ? db.prepare("SELECT * FROM combatants WHERE campaign_id = ? AND kind = 'pj' AND character_id = ?").get(campaignId, target.character.id)
+      : target.combatant;
+    if (row && !parseConditions(row.conditions).includes('derribado')) toggleCondition(campaignId, row.id, 'derribado');
+  }
+
+  // Suelo pisable de una planta. Un PJ no puede acabar en una sala sin revelar.
+  function floorGround(mapId, token, isPj) {
+    const map = db.prepare('SELECT * FROM maps WHERE id = ?').get(mapId);
+    const rooms = db.prepare('SELECT * FROM map_rooms WHERE floor_id = ?').all(token.floor_id)
+      .filter((room) => !isPj || room.revealed || room.id === token.room_id);
+    const doors = db.prepare('SELECT * FROM map_doors WHERE map_id = ?').all(mapId);
+    return { rooms, walkable: buildWalkableGrid(rooms, map.fluid_effects), walls: buildWallSet(rooms, doors) };
+  }
+
+  // Desplazamiento forzado: no gasta movimiento ni provoca ataques de
+  // oportunidad, pero sí sufre los fluidos y peligros por los que pasa.
+  function relocate(campaignId, mapId, { kind, id, token }, rooms, path) {
+    const cell = path.at(-1);
+    const room = rooms.find((candidate) => buildWalkableGrid([candidate]).has(`${cell.x},${cell.y}`));
+    if (!room) return;
+    db.prepare(`UPDATE ${kind === 'marcador' ? 'map_tokens' : 'map_character_tokens'} SET x = ?, y = ?, room_id = ? WHERE id = ?`)
+      .run(cell.x, cell.y, room.id, token.id);
+    const positions = path.map(({ x, y }) => ({ floorId: token.floor_id, x, y }));
+    resolveFluidMovement({ campaignId, mapId, targetKind: kind, targetId: id, positions });
+    resolveHazardMovement({ campaignId, mapId, targetKind: kind, targetId: id, positions });
+  }
+
+  function shove(campaignId, mapId, target, from, squares, hidden) {
+    const isPj = target.kind === 'personaje';
+    const id = isPj ? target.character.id : target.token.id;
+    const { rooms, walkable, walls } = floorGround(mapId, target.token, isPj);
+    const occupied = occupiedAt(floorBodies(campaignId, mapId, target.token.floor_id), target.token.altitude,
+      (body) => body.kind === target.kind && body.id === id);
+    const { path, blocked } = pushPath({ walkable, walls, occupied }, from, target.token, squares);
+    if (path.length) relocate(campaignId, mapId, { kind: target.kind, id, token: target.token }, rooms, path);
+    if (path.length) postSystemMessage(campaignId, `${target.name} sale despedido ${path.length * 5} pies.`, { hidden });
+    if (!blocked) return;
+    const crash = buildServerDamageRoll({
+      components: [{ dice: `${blocked}d6`, type: 'bludgeoning', magical: false }], label: 'Daño del choque', actorName: target.name,
+    });
+    postRollMessage(campaignId, crash.roll, { hidden });
+    const fresh = resolveCombatDamageTarget(campaignId, { kind: target.kind, id });
+    if (!fresh.error) postSystemMessage(campaignId, `Choca. ${applyCombatDamage(campaignId, fresh, crash).body}`, { hidden });
+  }
+
+  // Lo que se resuelve por tiempos porque espera salvaciones. El director
+  // aguarda a que termine antes de actuar.
+  function trackEffect(campaignId, work) {
+    const key = Number(campaignId);
+    const previous = effectsInFlight.get(key) ?? Promise.resolve();
+    const run = previous.then(work)
+      .catch((error) => console.error('[dragón] no se pudo resolver el efecto', error))
+      .then(() => {
+        if (effectsInFlight.get(key) === run) effectsInFlight.delete(key);
+        const mapId = getActiveMapId(key);
+        if (mapId) touchMap(mapId);
+        notifyCampaignMap(key);
+        broadcastCombat(key);
+      });
+    effectsInFlight.set(key, run);
+  }
+
+  function markerOnBoard(campaignId, tokenId) {
+    const mapId = getActiveMapId(campaignId);
+    const token = mapId && db.prepare(`SELECT t.*, r.floor_id FROM map_tokens t JOIN map_rooms r ON r.id = t.room_id
+      JOIN map_floors f ON f.id = r.floor_id WHERE t.id = ? AND f.map_id = ?`).get(tokenId, mapId);
+    return token ? { mapId, token } : null;
+  }
+
+  function dragonScene(campaignId, combatantId) {
+    const row = db.prepare('SELECT * FROM combatants WHERE id = ? AND campaign_id = ?').get(combatantId, campaignId);
+    const body = primordial(row);
+    const board = bodyPose(body) && markerOnBoard(campaignId, row.map_token_id);
+    if (!board) return null;
+    const creatures = floorBodies(campaignId, board.mapId, board.token.floor_id)
+      .filter((other) => !(other.kind === 'marcador' && other.id === board.token.id) && (other.kind === 'personaje' || other.hp > 0))
+      .map((other) => ({ ...other, foe: other.kind === 'personaje' && other.hp > 0 }));
+    return { ...board, row, body, creatures };
+  }
+
+  /** Maniobra explícita. `pay` cobra la acción o los puntos legendarios. */
+  function performManeuver(campaignId, combatantId, id, pay) {
+    const scene = dragonScene(campaignId, combatantId);
+    if (!scene || !(scene.row.hp_current > 0)) return { error: 'Este enemigo no puede maniobrar' };
+    if (!combatIsActive(campaignId)) return { error: 'Las maniobras requieren combate por turnos' };
+    const { token, body, row, mapId } = scene;
+    const spec = maneuvers[id];
+    if (!availableManeuvers(body, token.altitude).some((option) => option.id === id)) {
+      return { error: 'Su cuerpo no permite esa maniobra ahora mismo' };
+    }
+    const hits = maneuverTargets(token, body, id, scene.creatures);
+    if (!hits.length) return { error: `${spec.name} no alcanza a nadie` };
+    const paid = pay();
+    if (!paid.ok) return paid;
+    const hidden = !enemyInSight(token.id);
+    postSystemMessage(campaignId, `${row.name} usa ${spec.name}. ${spec.desc}.`, { hidden });
+    if (!hidden) notifyCombatVisual(campaignId, { type: 'legendary', mapTokenId: token.id, text: spec.name, strong: true });
+    // Primero los más alejados, para que no bloqueen a quien viene detrás.
+    const targets = hits.sort((a, b) => gridDistance(token, b.creature) - gridDistance(token, a.creature))
+      .map(({ creature, from }) => ({
+        ...resolveCombatDamageTarget(campaignId, { kind: creature.kind, id: creature.id }),
+        from: from.x === creature.x && from.y === creature.y ? token : from,
+      })).filter((target) => !target.error);
+    trackEffect(campaignId, async () => {
+      const outcomes = await groupSaves(campaignId, targets, { ability: spec.ability, dc: maneuverDc, name: spec.name, source: row.name });
+      if (!combatIsActive(campaignId)) return;
+      hurtGroup(campaignId, outcomes, { dice: spec.dice, type: spec.type, name: spec.name, source: row.name, hidden }, (fresh, target, secret) => {
+        if (spec.push) shove(campaignId, mapId, fresh, target.from, spec.push, secret);
+        if (spec.prone) knockProne(campaignId, fresh);
+      });
+    });
+    broadcastCombat(campaignId);
+    return { ok: true, name: spec.name };
+  }
+
+  // Cuánto se inclina el director por maniobrar. Cambia con la fase.
+  const maneuverBias = (body) => ({ 1: 0.8, 2: 1.3, 3: 1 })[body.phase] * (body.personality === 'territorial' ? 1.3 : 1);
+
+  // Al acabar el turno de otro, el director gasta sus acciones legendarias.
+  function legendaryByAi(campaignId, endedId) {
+    const table = db.prepare('SELECT * FROM game_tables WHERE campaign_id = ?').get(campaignId);
+    if (!table?.combat_active || !table.enemy_ai_enabled || effectsInFlight.has(Number(campaignId))) return;
+    for (const row of db.prepare(`SELECT * FROM combatants WHERE campaign_id = ? AND primordial_parts IS NOT NULL
+        AND hp_current > 0 AND legendary_points > 0`).all(campaignId)) {
+      if (row.id === endedId || row.id === table.combat_turn_id) continue;
+      const scene = dragonScene(campaignId, row.id);
+      const id = scene && chooseManeuver(scene.token, scene.body, scene.creatures,
+        { legendary: row.legendary_points, bias: maneuverBias(scene.body) });
+      if (id) performManeuver(campaignId, row.id, id, () => useBossAction(campaignId, row.id, 'legendary', id));
+    }
+  }
+
+  // --- Vuelo --------------------------------------------------------------
+
+  /** Sube o baja una ficha gastando movimiento de vuelo. */
+  function shiftAltitude(campaignId, entry, altitude, { free = false } = {}) {
+    const { kind, id, token, combatant, hp } = entry;
+    if (!Number.isInteger(altitude) || altitude < 0 || altitude > maxAltitude) return { error: `La altura va de 0 a ${maxAltitude * 5} pies` };
+    if (altitude === token.altitude) return { ok: true, altitude, provoked: [] };
+    if (!flySpeedOf(combatant)) return { error: `${combatant?.name ?? token.name ?? 'Esta criatura'} no puede volar` };
+    if (!staysAloft(combatant, hp)) return { error: 'En su estado actual no puede volar' };
+    const mapId = getActiveMapId(campaignId);
+    const map = db.prepare('SELECT * FROM maps WHERE id = ?').get(mapId);
+    if (!roomAtAltitude(campaignId, map, entry, altitude)) {
+      return { error: altitude ? 'Esa altura está ocupada' : 'No hay sitio libre para aterrizar' };
+    }
+    if (!free) {
+      const cost = Math.abs(altitude - token.altitude);
+      const spend = kind === 'marcador'
+        ? trySpendEnemyMovement(campaignId, id, cost, { flying: true })
+        : trySpendMovement(campaignId, id, cost, { flying: true });
+      if (!spend.ok) return spend;
+    }
+    storeAltitude(kind, token, altitude);
+    const positions = [{ floorId: token.floor_id, x: token.x, y: token.y }];
+    if (!altitude) resolveFluidMovement({ campaignId, mapId, targetKind: kind, targetId: id, positions });
+    const visible = kind === 'personaje' || enemyInSight(id);
+    postSystemMessage(campaignId, altitude
+      ? `${combatant.name} ${altitude > token.altitude ? 'asciende' : 'desciende'} a ${altitude * 5} pies.`
+      : `${combatant.name} aterriza.`, { hidden: !visible });
+    const provoked = free || !visible ? [] : queueOpportunityAttacks({
+      campaignId, moverKind: kind,
+      ...(kind === 'marcador' ? { moverMapTokenId: id } : { moverCharacterId: id }),
+      moverName: combatant.name,
+      moverCombatant: db.prepare('SELECT * FROM combatants WHERE id = ?').get(combatant.id),
+      floorId: token.floor_id,
+      path: [{ x: token.x, y: token.y, altitude: token.altitude }, { x: token.x, y: token.y, altitude }],
+    });
+    touchMap(mapId);
+    notifyCampaignMap(campaignId);
+    broadcastCombat(campaignId);
+    return { ok: true, altitude, provoked };
+  }
+
+  // Cualquier cambio de combate pasa por aquí: quien ya no puede sostenerse
+  // en el aire cae en ese momento, venga la causa de donde venga.
+  const settling = new Set();
+  function settleFlight(campaignId) {
+    const key = Number(campaignId);
+    if (settling.has(key)) return;
+    settling.add(key);
+    try {
+      dropUnsustainedFlight(key);
+      for (const entry of airborneTokens(key)) {
+        if (!entry.combatant) storeAltitude(entry.kind, entry.token, 0);
+        else if (staysAloft(entry.combatant, entry.hp)) continue;
+        else if (bodyPose(primordial(entry.combatant))) crashDragon(key, entry);
+        else dropFromAir(key, entry);
+        touchMap(getActiveMapId(key));
+        notifyCampaignMap(key);
+      }
+    } finally {
+      settling.delete(key);
+    }
+  }
+
+  function fallDamage(campaignId, { kind, id, token, combatant, hp }, hidden) {
+    const feet = Math.floor(token.altitude * 5 / 10) * 10;
+    // Un enemigo ya derrotado no vuelve a morir ni a soltar botín.
+    if (!fallDiceForFeet(feet) || (kind === 'marcador' && !(hp > 0))) {
+      return postSystemMessage(campaignId, `${combatant.name} cae al suelo.`, { hidden });
+    }
+    const roll = buildFallDamageRoll({ feet, targetName: combatant.name });
+    postRollMessage(campaignId, roll, { hidden });
+    const resolved = resolveCombatDamageTarget(campaignId, { kind, id });
+    if (resolved.error) return undefined;
+    const incoming = sanitizeDamageComponents([{ amount: roll.total, type: 'bludgeoning', magical: false }], roll.total, { forcedTypes: ['bludgeoning'] });
+    const { body } = applyCombatDamage(campaignId, resolved, incoming, { source: 'fall' });
+    return postSystemMessage(campaignId, `${combatant.name} cae ${feet} pies. ${body}`, { hidden });
+  }
+
+  function dropFromAir(campaignId, entry) {
+    const { kind, id, token } = entry;
+    const mapId = getActiveMapId(campaignId);
+    storeAltitude(kind, token, 0);
+    const { rooms, walkable } = floorGround(mapId, token, kind === 'personaje');
+    const occupied = occupiedAt(floorBodies(campaignId, mapId, token.floor_id), 0, (body) => body.kind === kind && body.id === id);
+    const spot = occupied.has(`${token.x},${token.y}`) ? nearestFree({ walkable, occupied }, token) : token;
+    if (spot) relocate(campaignId, mapId, entry, rooms, [spot]);
+    fallDamage(campaignId, entry, kind === 'marcador' && !enemyInSight(id));
+    const fresh = resolveCombatDamageTarget(campaignId, { kind, id });
+    if (token.altitude >= 2 && !fresh.error) knockProne(campaignId, fresh);
+  }
+
+  // Con un ala útil, a 20 pies o menos y con la huella libre, planea hasta el
+  // suelo. Si no, se estrella: sufre la caída, queda expuesto y aplasta a
+  // cualquiera que esté debajo, sea del bando que sea.
+  function crashDragon(campaignId, entry) {
+    const { token, combatant, id, hp } = entry;
+    const mapId = getActiveMapId(campaignId);
+    const map = db.prepare('SELECT * FROM maps WHERE id = ?').get(mapId);
+    const { wounds } = primordial(combatant);
+    const hidden = !enemyInSight(id);
+    const glides = hp > 0 && (wounds.leftWing !== 0 || wounds.rightWing !== 0) && token.altitude <= 4 &&
+      roomAtAltitude(campaignId, map, entry, 0);
+    storeAltitude('marcador', token, 0);
+    if (glides) return postSystemMessage(campaignId, `${combatant.name} pierde el vuelo y aterriza a duras penas.`, { hidden });
+
+    const solid = new Set(bodyPose(primordial(combatant)).all.filter((cell) => cell.solid).map((cell) => `${token.x + cell.x},${token.y + cell.y}`));
+    const bodies = floorBodies(campaignId, mapId, token.floor_id).filter((body) => !(body.kind === 'marcador' && body.id === id));
+    const crushed = bodies.filter((body) => body.altitude <= bodyHeight && solid.has(`${body.x},${body.y}`) && (body.kind === 'personaje' || body.hp > 0));
+    const occupied = new Set([...solid, ...occupiedAt(bodies, 0)]);
+    const targets = [];
+    for (const body of crushed) {
+      const target = resolveCombatDamageTarget(campaignId, { kind: body.kind, id: body.id });
+      if (target.error) continue;
+      const { rooms, walkable } = floorGround(mapId, target.token, body.kind === 'personaje');
+      const spot = nearestFree({ walkable, occupied }, target.token);
+      if (spot) {
+        occupied.add(`${spot.x},${spot.y}`);
+        relocate(campaignId, mapId, { kind: body.kind, id: body.id, token: target.token }, rooms, [spot]);
+      }
+      targets.push(target);
+    }
+    const prepared = primordial(combatant).breath?.cells;
+    dropBreath(combatant.id);
+    if (prepared && hp > 0) postSystemMessage(campaignId, 'La caída interrumpe su gran aliento.', { hidden });
+    fallDamage(campaignId, entry, hidden);
+    const after = db.prepare('SELECT hp_current FROM combatants WHERE id = ?').get(combatant.id);
+    if (after?.hp_current > 0) {
+      const turn = db.prepare('SELECT combat_turn_id FROM game_tables WHERE campaign_id = ?').get(campaignId)?.combat_turn_id;
+      markFallen(combatant.id, turn === combatant.id);
+      postSystemMessage(campaignId, `${combatant.name} queda expuesto hasta el final de su próximo turno.`, { hidden });
+    }
+    if (!hidden) notifyCombatVisual(campaignId, { type: 'legendary', mapTokenId: id, text: 'Se estrella', strong: true });
+    if (!targets.length) return undefined;
+    return trackEffect(campaignId, async () => {
+      const outcomes = await groupSaves(campaignId, targets, { ability: 'dex', dc: maneuverDc, name: 'Caída del dragón', source: combatant.name });
+      hurtGroup(campaignId, outcomes, { dice: '4d6', type: 'bludgeoning', name: 'Caída del dragón', source: combatant.name, hidden },
+        (fresh) => knockProne(campaignId, fresh));
+    });
+  }
 
   function prepareBreath(campaignId, combatantId) {
     const row = db.prepare('SELECT * FROM combatants WHERE id = ? AND campaign_id = ?').get(combatantId, campaignId);
@@ -1554,7 +1923,7 @@ export function setupSockets(io) {
     const token = db.prepare(`SELECT t.*, r.floor_id FROM map_tokens t JOIN map_rooms r ON r.id = t.room_id
       JOIN map_floors f ON f.id = r.floor_id WHERE t.id = ? AND f.map_id = ?`).get(row.map_token_id, getActiveMapId(campaignId));
     if (!token) return { error: 'El dragón no está en el tablero' };
-    const cells = breathCells(token, dragon.facing,
+    const cells = breathCells(token, dragon,
       db.prepare('SELECT * FROM map_rooms WHERE floor_id = ?').all(token.floor_id),
       db.prepare('SELECT * FROM map_doors WHERE map_id = ?').all(getActiveMapId(campaignId)));
     if (!cells.length) return { error: 'No hay espacio delante de la cabeza' };
@@ -1575,44 +1944,19 @@ export function setupSockets(io) {
       JOIN map_floors f ON f.id = r.floor_id WHERE t.id = ? AND f.map_id = ?`).get(row.map_token_id, mapId);
     if (!token) return;
     const inSight = enemyInSight(token.id);
-    const targets = spellAreaTargets(campaignId, token, cells, { isDm: true }).filter((target) =>
+    const targets = spellAreaTargets(campaignId, token, cells, { isDm: true, height: token.altitude, size: greatBreath.squares }).filter((target) =>
       target.kind === 'personaje' || (target.token.id !== token.id && !(target.combatant?.hp_current <= 0)));
     postSystemMessage(campaignId, `${row.name} descarga su gran aliento${targets.length ? '' : ' sin alcanzar a nadie'}.`, { hidden: !inSight });
 
-    const outcomes = await Promise.all(targets.map(async (target) => {
-      const isPj = target.kind === 'personaje';
-      const combatant = target.combatant ?? (isPj
-        ? db.prepare("SELECT * FROM combatants WHERE campaign_id = ? AND kind = 'pj' AND character_id = ?").get(campaignId, target.character.id)
-        : null);
-      const helpless = (isPj && target.character.hp_current <= 0) || parseConditions(combatant?.conditions)
-        .some((condition) => ['paralizado', 'aturdido', 'inconsciente', 'petrificado'].includes(condition));
-      const hidden = !isPj && !enemyInSight(target.token.id);
-      const label = `Salvación de DES contra ${greatBreath.name}`;
-      const outcome = { target, hidden, saved: false };
-      const build = () => buildServerD20Roll({
-        bonus: savingThrowBonus({ ...target, combatant }, greatBreath.ability),
-        advantage: savingThrowAdvantage(target, combatant, greatBreath.ability, { magical: false }),
-        label, actorName: target.name,
-      });
-      const publish = (roll) => {
-        outcome.saved = !helpless && roll.total >= greatBreath.dc;
-        postRollMessage(campaignId, rollWithOutcome({ ...roll, kind: 'save', crit: false, fumble: false },
-          saveOutcome({ saved: outcome.saved, dc: greatBreath.dc, targetName: target.name })),
-        { hidden, userId: isPj ? target.character.user_id : null });
-      };
-      if (isPj && !helpless) {
-        await requestCharacterRoll({ campaignId, character: target.character, tipo: 'salvacion', etiqueta: label,
-          caracteristica: greatBreath.ability, origen: `${greatBreath.name} de ${row.name}`, build, publish });
-      } else publish(build());
-      return outcome;
-    }));
+    const outcomes = await groupSaves(campaignId, targets, {
+      ability: greatBreath.ability, dc: greatBreath.dc, name: greatBreath.name, source: row.name,
+    });
     // Mientras se tiraba, el DM ha podido cerrar el encuentro.
     if (!combatIsActive(campaignId)) return;
 
     if (inSight) {
       const dragon = primordial(row);
-      const [dx, dy] = [[0, 1], [1, 0], [0, -1], [-1, 0]][dragon.facing];
-      const origin = { x: token.x + dx * 10, y: token.y + dy * 10 };
+      const { dx, dy, ...origin } = snoutOf(token, dragon);
       io.to(roomName(campaignId)).emit('combate:efecto', {
         casterId: null, floorId: token.floor_id, origin,
         aim: { x: origin.x + dx * greatBreath.squares, y: origin.y + dy * greatBreath.squares },
@@ -1620,22 +1964,7 @@ export function setupSockets(io) {
         element: greatBreath.type, projectile: false, areaType: 'cone', impact: null, spellName: greatBreath.name,
       });
     }
-    if (outcomes.length) {
-      const damage = buildServerDamageRoll({
-        components: [{ dice: greatBreath.dice, type: greatBreath.type, magical: false }],
-        label: `Daño de ${greatBreath.name}`, actorName: row.name,
-      });
-      postRollMessage(campaignId, damage.roll, { hidden: !inSight });
-      for (const { target, saved, hidden } of outcomes) {
-        // Los PG han podido cambiar durante la salvación.
-        const fresh = resolveCombatDamageTarget(campaignId, target.kind === 'personaje'
-          ? { kind: 'personaje', id: target.character.id } : { kind: 'marcador', id: target.token.id });
-        if (fresh.error) continue;
-        const components = saved ? halfDamage(damage.components) : damage.components.map((component) => ({ ...component }));
-        const applied = applyCombatDamage(campaignId, fresh, { ...damage, components }, { save: saved ? 'half' : null });
-        postSystemMessage(campaignId, applied.body, { hidden });
-      }
-    }
+    hurtGroup(campaignId, outcomes, { dice: greatBreath.dice, type: greatBreath.type, name: greatBreath.name, source: row.name, hidden: !inSight });
     touchMap(mapId);
     notifyCampaignMap(campaignId);
   }
@@ -1715,6 +2044,7 @@ export function setupSockets(io) {
   }
 
   function broadcastCombat(campaignId) {
+    settleFlight(campaignId);
     // Un jefe que acaba de entrar en el tracker a la vista se presenta (Fase 4d)
     presentBossesLater(campaignId);
     const room = io.sockets.adapter.rooms.get(roomName(campaignId));
@@ -2488,6 +2818,9 @@ export function setupSockets(io) {
     socket.on('combat:boss-action', ({ campaignId, combatantId, type, actionId }, cb) => {
       const membership = getMembership(campaignId, user.id);
       if (membership?.role !== 'dm') return cb?.({ error: 'Solo el DM controla las acciones de jefe' });
+      if (type === 'legendary' && dragonScene(campaignId, combatantId)) {
+        return cb?.(performManeuver(campaignId, combatantId, actionId, () => useBossAction(campaignId, combatantId, type, actionId)));
+      }
       const result = useBossAction(campaignId, combatantId, type, actionId);
       if (!result.ok) return cb?.(result);
       const boss = db.prepare('SELECT name FROM combatants WHERE id = ?').get(combatantId);
@@ -2528,7 +2861,6 @@ export function setupSockets(io) {
 
       const result = rollInitiativeFor(campaignId, combatantId);
       if (!result.ok) return cb?.(result);
-      if (resource === 'reaccion') clearOpportunitiesForAttacker(row.id);
       broadcastCombat(campaignId);
       narrateInitiativeRolls(campaignId, [result]);
       cb?.({ ok: true, total: result.total });
@@ -2569,6 +2901,7 @@ export function setupSockets(io) {
         );
         rolls.push({ name: c.name, kind: 'pj', ...detail });
       }
+      scaleDragonsForParty(campaignId);
       ensureTurnStarted(campaignId);
       broadcastCombat(campaignId);
       narrateInitiativeRolls(campaignId, rolls);
@@ -2651,6 +2984,8 @@ export function setupSockets(io) {
         if (Object.keys(patch).length) {
           const sets = Object.keys(patch).map((k) => `${k} = ?`).join(', ');
           db.prepare(`UPDATE combatants SET ${sets} WHERE id = ?`).run(...Object.values(patch), row.id);
+          const phase = advancePhase(row.id);
+          if (phase) postSystemMessage(campaignId, `${row.name} entra en ${phase.name}. ${phase.note}`, { hidden: !enemyInSight(row.map_token_id) });
         }
         if (Number.isInteger(patch.hp_current)) nextHpForVisual = patch.hp_current;
       }
@@ -2707,6 +3042,10 @@ export function setupSockets(io) {
     function advanceTurn(campaignId) {
       resetDamage(campaignId);
       const table = db.prepare('SELECT combat_round, combat_turn_id FROM game_tables WHERE campaign_id = ?').get(campaignId);
+      if (table?.combat_turn_id && endDragonTurn(table.combat_turn_id)) {
+        const { name, map_token_id: tokenId } = db.prepare('SELECT name, map_token_id FROM combatants WHERE id = ?').get(table.combat_turn_id);
+        postSystemMessage(campaignId, `${name} se recompone de la caída.`, { hidden: !enemyInSight(tokenId) });
+      }
       const endExpirations = table?.combat_turn_id
         ? tickConditionsForTurn(campaignId, table.combat_turn_id, 'end')
         : [];
@@ -2779,7 +3118,7 @@ export function setupSockets(io) {
         .prepare(
           `SELECT character.id, character.name,
                   character.hp_current AS hpCurrent, character.hp_max AS hpMax,
-                  token.x, token.y, token.room_id AS roomId, room.floor_id AS floorId
+                  token.x, token.y, token.altitude, token.room_id AS roomId, room.floor_id AS floorId
            FROM characters character
            JOIN map_character_tokens token
              ON token.character_id = character.id AND token.map_id = ?
@@ -2789,26 +3128,33 @@ export function setupSockets(io) {
         )
         .all(mapId, campaignId, attacker.floor_id);
 
+      // Solo estorba lo que está a su altura.
+      const altitude = attacker.altitude;
+      const reach = combatant.primordial_parts ? bodyHeight : 0;
+      const blocks = (token) => token.altitude >= altitude && token.altitude <= altitude + reach;
       const occupied = new Set();
       for (const token of db
         .prepare(
-          `SELECT token.x, token.y FROM map_tokens token
+          `SELECT token.x, token.y, token.altitude FROM map_tokens token
            JOIN map_rooms room ON room.id = token.room_id
            JOIN map_floors floor ON floor.id = room.floor_id
            WHERE floor.map_id = ? AND room.floor_id = ?`
         )
         .all(mapId, attacker.floor_id)) {
-        occupied.add(`${token.x},${token.y}`);
+        if (blocks(token)) occupied.add(`${token.x},${token.y}`);
       }
       for (const token of db
         .prepare(
-          `SELECT token.x, token.y FROM map_character_tokens token
+          `SELECT token.x, token.y, token.altitude FROM map_character_tokens token
            JOIN map_rooms room ON room.id = token.room_id
            WHERE token.map_id = ? AND room.floor_id = ?`
         )
         .all(mapId, attacker.floor_id)) {
-        occupied.add(`${token.x},${token.y}`);
+        if (blocks(token)) occupied.add(`${token.x},${token.y}`);
       }
+
+      const walkable = buildWalkableGrid(rooms, map?.fluid_effects);
+      if (altitude > 0) for (const key of walkable.keys()) walkable.set(key, 1);
 
       return {
         map,
@@ -2818,10 +3164,40 @@ export function setupSockets(io) {
         doors,
         targets,
         occupied,
-        walkable: buildWalkableGrid(rooms, map?.fluid_effects),
+        walkable,
         walls: buildWallSet(rooms, doors),
-        elevation: buildElevationMap(rooms),
+        elevation: altitude > 0 ? null : buildElevationMap(rooms),
       };
+    }
+
+    // Antes de decidir, el director ajusta la altura: el dragón se posa si puede
+    // y cualquier otro volador se pone al nivel de su PJ más cercano.
+    function aiAltitude(campaignId, combatant, context) {
+      const fly = Math.floor(flySpeedOf(combatant) / 5) - combatant.moved_squares;
+      if (fly <= 0) return false;
+      const { attacker } = context;
+      const nearest = [...context.targets].sort((a, b) => gridDistance(attacker, a) - gridDistance(attacker, b))[0];
+      const wanted = combatant.primordial_parts ? 0 : nearest?.altitude ?? 0;
+      if (wanted === attacker.altitude || Math.abs(wanted - attacker.altitude) > fly) return false;
+      return Boolean(shiftAltitude(campaignId, { kind: 'marcador', id: attacker.id, token: attacker, combatant,
+        hp: combatant.hp_current ?? 1 }, wanted).ok);
+    }
+
+    // Vuelo corto por encima de los PJ hasta un sitio donde quepa posado.
+    function dragonLeap(context, dragon, combatant) {
+      const { altitude } = context.attacker;
+      const cruise = Math.max(altitude, 3);
+      const climb = cruise - altitude + cruise;
+      const budget = Math.floor(dragon.flySpeed / 5) - combatant.moved_squares - climb;
+      if (budget <= 0) return null;
+      const bodies = floorBodies(combatant.campaign_id, context.mapId, context.attacker.floor_id)
+        .filter((body) => !(body.kind === 'marcador' && body.id === context.attacker.id));
+      const taken = (from) => new Set(bodies.filter((body) => body.altitude >= from && body.altitude <= from + bodyHeight)
+        .map((body) => `${body.x},${body.y}`));
+      const leap = decideDragonTurn({ ...context, attacker: { ...context.attacker, altitude: cruise },
+        occupied: taken(cruise), landing: taken(0) }, dragon, budget);
+      if (!leap?.path.length || !(leap.attack || altitude > 0)) return null;
+      return { ...leap, moveCost: leap.moveCost + climb, cruise };
     }
 
     function moveEnemyWithAi(campaignId, combatant, context, decision) {
@@ -2833,7 +3209,7 @@ export function setupSockets(io) {
           destination.y >= candidate.y && destination.y < candidate.y + candidate.height
       );
       if (!room) return { ok: false, error: 'La IA no encuentra una sala de destino válida' };
-      const spend = trySpendEnemyMovement(campaignId, context.attacker.id, decision.moveCost);
+      const spend = trySpendEnemyMovement(campaignId, context.attacker.id, decision.moveCost, { flying: Boolean(decision.cruise) });
       if (!spend.ok) return spend;
 
       db.prepare('UPDATE map_tokens SET room_id = ?, x = ?, y = ? WHERE id = ?').run(
@@ -2842,6 +3218,7 @@ export function setupSockets(io) {
         destination.y,
         context.attacker.id
       );
+      if (decision.cruise) storeAltitude('marcador', context.attacker, 0);
       if (decision.facing != null) {
         db.prepare("UPDATE combatants SET primordial_parts=json_set(primordial_parts, '$.facing', ?) WHERE id=?")
           .run(decision.facing, combatant.id);
@@ -2857,20 +3234,22 @@ export function setupSockets(io) {
         mapId: context.mapId,
         targetKind: 'marcador',
         targetId: context.attacker.id,
-        positions,
+        positions: decision.cruise ? positions.slice(-1) : positions,
       });
       resolveHazardMovement({
         campaignId,
         mapId: context.mapId,
         targetKind: 'marcador',
         targetId: context.attacker.id,
-        positions,
+        positions: decision.cruise ? positions.slice(-1) : positions,
       });
       touchMap(context.mapId);
       notifyCampaignMap(campaignId);
       postSystemMessage(
         campaignId,
-        decision.facing != null && decision.facing !== primordial(combatant)?.facing
+        decision.cruise
+          ? `${combatant.name} alza el vuelo y se posa junto a ${decision.target.name}.`
+          : decision.facing != null && decision.facing !== primordial(combatant)?.facing
           ? `${combatant.name} gira hacia ${decision.target.name}.`
           : `${combatant.name} avanza ${decision.moveCost} ${decision.moveCost === 1 ? 'casilla' : 'casillas'} hacia ${decision.target.name}.`
       );
@@ -2882,7 +3261,11 @@ export function setupSockets(io) {
             moverName: combatant.name,
             moverCombatant: db.prepare('SELECT * FROM combatants WHERE id = ?').get(combatant.id),
             floorId: context.attacker.floor_id,
-            path: [{ x: context.attacker.x, y: context.attacker.y }, ...positions],
+            path: decision.cruise
+              ? [{ x: context.attacker.x, y: context.attacker.y, altitude: context.attacker.altitude },
+                  ...positions.map((position) => ({ ...position, altitude: decision.cruise })),
+                  { ...positions.at(-1), altitude: 0 }]
+              : [{ x: context.attacker.x, y: context.attacker.y }, ...positions],
           })
         : [];
       if (provoked.length) broadcastCombat(campaignId);
@@ -2953,7 +3336,7 @@ export function setupSockets(io) {
           campaignId,
           tokenId,
           { kind: 'personaje', id: target.id },
-          { geometry: normalized.geometry, origins: actionData.action.origins, facing: primordial(currentCombatant)?.facing }
+          { geometry: normalized.geometry, origins: actionData.action.origins, body: primordial(currentCombatant) }
         );
         if (resolved.error) break;
         const effects = attackEffectsFor(currentCombatant, resolved, {
@@ -3041,13 +3424,18 @@ export function setupSockets(io) {
     // aplica.
     async function runEnemyAiTurn(campaignId, startingRow, { pacer, keepActing }) {
       let combatant = startingRow;
-      if (breathInFlight.has(Number(campaignId))) {
-        await breathInFlight.get(Number(campaignId));
+      if (effectsInFlight.has(Number(campaignId))) {
+        await effectsInFlight.get(Number(campaignId));
         if (!keepActing()) return { acted: false, reason: 'cancelado durante el gran aliento' };
         combatant = db.prepare('SELECT * FROM combatants WHERE id = ?').get(startingRow.id);
       }
-      const context = enemyTurnContext(campaignId, combatant);
+      let context = enemyTurnContext(campaignId, combatant);
       if (!context) return { acted: false, reason: 'sin mapa' };
+      const startedAloft = context.attacker.altitude > 0;
+      if (context.targets.length && aiAltitude(campaignId, combatant, context)) {
+        combatant = db.prepare('SELECT * FROM combatants WHERE id = ?').get(combatant.id);
+        context = enemyTurnContext(campaignId, combatant);
+      }
       if (!context.targets.length) {
         postSystemMessage(campaignId, `${combatant.name} no encuentra ningún PJ consciente al que atacar.`);
         return { acted: false, reason: 'sin objetivos' };
@@ -3059,11 +3447,11 @@ export function setupSockets(io) {
         return { acted: false, reason: 'sin estadísticas' };
       }
       const overrides = jsonValue(combatant.overrides, {});
-      const speedFeet = dragon?.speed ?? (Number.isInteger(overrides.speed)
+      const speedFeet = context.attacker.altitude > 0 ? flySpeedOf(combatant) : dragon?.speed ?? (Number.isInteger(overrides.speed)
         ? overrides.speed
         : monsterSpeedFeet(combatant.monster_index) ?? 30);
       const maxMove = Math.max(0, Math.floor(speedFeet / 5) - (combatant.moved_squares ?? 0));
-      const decision = footprint(dragon?.facing) ? decideDragonTurn(
+      let decision = bodyPose(dragon) ? decideDragonTurn(
         { ...context, attacker: { ...context.attacker, actionUsed: combatant.action_used } }, dragon, maxMove) : decideEnemyTurn({
         attacker: context.attacker,
         targets: context.targets,
@@ -3077,6 +3465,9 @@ export function setupSockets(io) {
         occupied: context.occupied,
         maxMove,
       });
+      if (bodyPose(dragon) && dragon.flySpeed && (context.attacker.altitude > 0 || !(decision?.attack || decision?.breath))) {
+        decision = dragonLeap(context, dragon, combatant) ?? decision;
+      }
       if (!decision) return { acted: false, reason: 'sin jugada' };
 
       // Primer tiempo: se avisa de quién actúa ANTES de que se mueva nada, para
@@ -3116,6 +3507,18 @@ export function setupSockets(io) {
         return { acted: movement.moved, reason: 'derrotado durante el movimiento' };
       }
       if (decision.breath) return { acted: Boolean(prepareBreath(campaignId, combatant.id).ok) };
+      if (bodyPose(dragon)) {
+        // Una maniobra sale a cuenta contra varios PJ. El territorial la usa siempre.
+        const scene = dragonScene(campaignId, combatant.id);
+        const maneuver = scene && chooseManeuver(scene.token, scene.body, scene.creatures, {
+          attackDamage: decision.attack?.expectedDamage ?? 0, bias: maneuverBias(scene.body),
+          minFoes: scene.body.personality === 'territorial' ? 1 : 2,
+        });
+        if (maneuver && performManeuver(campaignId, combatant.id, maneuver, () => trySpendActionForCombatant(campaignId, combatant.id)).ok) {
+          await effectsInFlight.get(Number(campaignId));
+          return { acted: true };
+        }
+      }
       const attacks = await performEnemyAiAttacks(
         campaignId,
         combatant,
@@ -3125,6 +3528,12 @@ export function setupSockets(io) {
         decision.target,
         { pacer, keepActing }
       );
+      // En Devastación, contra un grupo, alterna un turno en el aire y otro en tierra.
+      const last = keepActing() && dragonScene(campaignId, combatant.id);
+      if (last && last.row.hp_current > 0 && last.body.phase === 2 && last.body.group > 1 && !startedAloft &&
+          last.token.altitude === 0 && last.body.flySpeed) {
+        shiftAltitude(campaignId, { kind: 'marcador', id: last.token.id, token: last.token, combatant: last.row, hp: last.row.hp_current }, 2);
+      }
       return { acted: movement.moved || attacks.attacks > 0 };
     }
 
@@ -3189,6 +3598,7 @@ export function setupSockets(io) {
               await pacer.wait('antesDeCerrar');
               if (keepActing()) {
                 const advanced = advanceTurn(key);
+                legendaryByAi(key, active.id);
                 emitConditionExpirations(key, advanced.expiredConditions);
                 if (advanced.fluidChanged) notifyCampaignMap(key);
               }
@@ -3216,8 +3626,10 @@ export function setupSockets(io) {
     // tracker, anuncia expiraciones, refresca el mapa cuando haga falta y
     // deja preparada la IA si el siguiente combatiente es suyo.
     function advanceAndPublishTurn(campaignId, { mapChanged = false } = {}) {
+      const ended = db.prepare('SELECT combat_turn_id FROM game_tables WHERE campaign_id = ?').get(campaignId)?.combat_turn_id;
       const result = advanceTurn(campaignId);
       if (result.error) return result;
+      legendaryByAi(campaignId, ended);
       broadcastCombat(campaignId);
       emitConditionExpirations(campaignId, result.expiredConditions);
       if (mapChanged || result.fluidChanged) notifyCampaignMap(campaignId);
@@ -3283,6 +3695,65 @@ export function setupSockets(io) {
       cb?.(prepareBreath(campaignId, combatantId));
     });
 
+    socket.on('combat:dragon-maneuver', ({ campaignId, combatantId, maneuver } = {}, cb) => {
+      if (getMembership(campaignId, user.id)?.role !== 'dm') return cb?.({ error: 'Solo el DM controla a los enemigos' });
+      if (!Object.hasOwn(maneuvers, maneuver) || !maneuvers[maneuver].action) return cb?.({ error: 'Maniobra no válida' });
+      cb?.(performManeuver(campaignId, combatantId, maneuver, () => trySpendActionForCombatant(campaignId, combatantId)));
+    });
+
+    // Ajustes del encuentro. Con `preview` solo devuelve qué ocuparía.
+    socket.on('combat:dragon-config', ({ campaignId, combatantId, size, group, personality, preview = false } = {}, cb) => {
+      if (getMembership(campaignId, user.id)?.role !== 'dm') return cb?.({ error: 'Solo el DM configura a los enemigos' });
+      const scene = dragonScene(campaignId, combatantId);
+      if (!scene) return cb?.({ error: 'Este enemigo no es un Primordial del tablero' });
+      const { body, token, row, mapId } = scene;
+      if (size !== undefined && size !== body.size) {
+        const pose = bodyPose({ ...body, size });
+        if (!Object.hasOwn(dragonSizes, size)) return cb?.({ error: 'Tamaño no válido' });
+        const fits = dragonFitsAt(db.prepare('SELECT * FROM maps WHERE id = ?').get(mapId), token, { ...body, size });
+        if (preview) return cb?.({ ok: true, fits, cells: pose.all.map(({ x, y }) => ({ x: token.x + x, y: token.y + y })) });
+        if (body.breath?.cells) return cb?.({ error: 'No puede cambiar de tamaño mientras prepara el gran aliento' });
+        if (!fits) return cb?.({ error: 'Con ese tamaño no cabe donde está' });
+      }
+      if (preview) return cb?.({ ok: true, fits: true, cells: [] });
+      const result = configureDragon(row.id, { size, group, personality });
+      if (result.error) return cb?.(result);
+      syncBossResources(row.id);
+      touchMap(mapId);
+      notifyCampaignMap(campaignId);
+      broadcastCombat(campaignId);
+      cb?.({ ok: true });
+    });
+
+    socket.on('combat:altitude', ({ campaignId, characterId, tokenId, altitude } = {}, cb) => {
+      const membership = getMembership(campaignId, user.id);
+      const isDm = membership?.role === 'dm';
+      const kind = characterId != null ? 'personaje' : 'marcador';
+      const resolved = membership && resolveCombatDamageTarget(campaignId, { kind, id: characterId ?? tokenId });
+      if (!resolved || resolved.error) return cb?.({ error: 'Esa ficha no está en el tablero' });
+      if (!isDm && resolved.character?.user_id !== user.id) return cb?.({ error: 'Solo puedes mover tu propio personaje' });
+      const combatant = resolved.combatant ?? db
+        .prepare("SELECT * FROM combatants WHERE campaign_id = ? AND kind = 'pj' AND character_id = ?").get(campaignId, characterId ?? null);
+      const result = shiftAltitude(campaignId, { kind, id: characterId ?? resolved.token.id, token: resolved.token, combatant,
+        hp: resolved.character?.hp_current ?? combatant?.hp_current ?? 1 }, altitude, { free: isDm && kind === 'personaje' });
+      if (result.error) return cb?.({ error: result.error });
+      cb?.({ ok: true, altitude: result.altitude });
+      if (kind === 'personaje') reactToMovement(campaignId, result.provoked);
+    });
+
+    // Objetos mágicos, transformaciones y demás fuentes que decide el DM.
+    socket.on('combat:grant-flight', ({ campaignId, combatantId, feet } = {}, cb) => {
+      if (getMembership(campaignId, user.id)?.role !== 'dm') return cb?.({ error: 'Solo el DM concede el vuelo' });
+      const row = db.prepare('SELECT * FROM combatants WHERE id = ? AND campaign_id = ?').get(combatantId, campaignId);
+      if (!row || row.primordial_parts) return cb?.({ error: 'Combatiente no válido' });
+      if (!Number.isInteger(feet) || feet < 0 || feet > 120 || feet % 5) return cb?.({ error: 'La velocidad debe ser un múltiplo de 5 entre 0 y 120 pies' });
+      grantFlight(row.id, feet);
+      postSystemMessage(campaignId, feet ? `${row.name} puede volar ${feet} pies.` : `${row.name} deja de poder volar.`,
+        { hidden: row.kind !== 'pj' && !enemyInSight(row.map_token_id) });
+      broadcastCombat(campaignId);
+      cb?.({ ok: true });
+    });
+
     // Marca a mano un recurso del turno como gastado: la acción adicional
     // (solo en tu turno) o la reacción (una por ronda). Las oportunidades y
     // los conjuros también la consumen solos, pero el control manual se conserva.
@@ -3308,6 +3779,7 @@ export function setupSockets(io) {
             ? tryUseBonusAction(campaignId, row.id)
             : { ok: false, error: 'Recurso no válido' };
       if (!result.ok) return cb?.(result);
+      if (resource === 'reaccion') clearOpportunitiesForAttacker(row.id);
 
       const note = insertMessage({
         campaignId,
@@ -3806,7 +4278,9 @@ export function setupSockets(io) {
         if (!Number.isInteger(aim?.x) || !Number.isInteger(aim?.y)) {
           return cb?.({ error: 'Elige un centro o una dirección para el conjuro' });
         }
-        aimCell = { x: aim.x, y: aim.y };
+        // La altura del centro la elige quien lanza al apuntar a una criatura.
+        aimCell = { x: aim.x, y: aim.y,
+          altitude: Number.isInteger(aim.altitude) ? Math.max(0, Math.min(maxAltitude, aim.altitude)) : 0 };
         const rooms = db.prepare('SELECT * FROM map_rooms WHERE floor_id = ?').all(attackerToken.floor_id);
         const liesOnFloor = rooms.some(
           (room) =>
@@ -3823,7 +4297,7 @@ export function setupSockets(io) {
         });
         const aimCheck = spellAimValidation(
           data,
-          { x: attackerToken.x, y: attackerToken.y },
+          { x: attackerToken.x, y: attackerToken.y, altitude: attackerToken.altitude },
           aimCell,
           sight
         );
@@ -3836,17 +4310,21 @@ export function setupSockets(io) {
         });
         targets = spellAreaTargets(campaignId, attackerToken, areaCells, {
           isDm: membership.role === 'dm',
+          height: aimCheck.range === 0 ? attackerToken.altitude : aimCell.altitude,
+          size: area.size,
         });
       } else {
         if (target?.part != null && !data.attack_type) return cb?.({ error: 'Solo puedes apuntar con una tirada de ataque' });
-        targetForAttack = resolveCombatTarget(campaignId, character, target);
+        targetForAttack = spellIndex === 'fly' && target?.kind === 'personaje' && Number(target.id) === character.id
+          ? resolveCombatDamageTarget(campaignId, target)
+          : resolveCombatTarget(campaignId, character, target);
         if (targetForAttack.error) return cb?.({ error: targetForAttack.error });
-        aimCell = { x: targetForAttack.token.x, y: targetForAttack.token.y };
+        aimCell = targetForAttack.token;
         const rooms = db.prepare('SELECT * FROM map_rooms WHERE floor_id = ?').all(attackerToken.floor_id);
         const doors = db.prepare('SELECT * FROM map_doors WHERE map_id = ?').all(mapId);
         const aimCheck = spellAimValidation(
           data,
-          { x: attackerToken.x, y: attackerToken.y },
+          attackerToken,
           aimCell,
           hasLineOfSight({
             rooms,
@@ -3869,10 +4347,7 @@ export function setupSockets(io) {
         attackEffects = attackEffectsFor(attackerCombatant, {
           ...targetForAttack,
           attackerToken,
-          distance: Math.max(
-            Math.abs(targetForAttack.token.x - attackerToken.x),
-            Math.abs(targetForAttack.token.y - attackerToken.y)
-          ),
+          distance: gridDistance(attackerToken, targetForAttack.token),
           longRange: false,
         }, { melee: attackType === 'melee', manualAdvantage: 'none' });
         if (attackEffects.blocked) {
@@ -4013,7 +4488,7 @@ export function setupSockets(io) {
         casterId: character.id,
         floorId: attackerToken.floor_id,
         origin: { x: attackerToken.x, y: attackerToken.y },
-        aim: aimCell,
+        aim: { x: aimCell.x, y: aimCell.y },
         cells: areaCells.slice(0, 400),
         element: data.damage?.damage_type?.index ?? null,
         projectile: !area,
@@ -4052,7 +4527,7 @@ export function setupSockets(io) {
             campaignId,
             outcome.target,
             { ...damageRoll, components },
-            { source: 'spell', critical: outcome.critical, save: outcome.saved ? 'half' : null }
+            { source: 'spell', critical: outcome.critical, save: outcome.saved ? 'half' : null, by: character.id }
           );
           const note = insertMessage({ campaignId, userId: user.id, type: 'system', body: applied.body });
           io.to(roomName(campaignId)).emit('chat:new', note);
@@ -4079,6 +4554,14 @@ export function setupSockets(io) {
 
       if (data.concentration && attackerCombatant) {
         setConcentration(campaignId, attackerCombatant.id, data.name);
+      }
+      // SRD: 60 pies de vuelo durante 10 minutos, mientras dure la concentración.
+      if (spellIndex === 'fly' && attackerCombatant) {
+        for (const target of targets) {
+          const flyer = target.combatant ?? db.prepare("SELECT * FROM combatants WHERE campaign_id = ? AND kind = 'pj' AND character_id = ?")
+            .get(campaignId, target.character?.id);
+          if (flyer) grantFlight(flyer.id, 60, { rounds: 100, casterId: attackerCombatant.id });
+        }
       }
       const castNote = insertMessage({
         campaignId,
@@ -4281,7 +4764,7 @@ export function setupSockets(io) {
             ? Math.max(baseGeometry.normalRange ?? 1, baseGeometry.longRange)
             : baseGeometry.longRange,
       };
-      const resolved = resolveCombatTargetFromMarker(campaignId, tokenId, target, { geometry, origins: actionData?.action.origins, facing: data?.facing });
+      const resolved = resolveCombatTargetFromMarker(campaignId, tokenId, target, { geometry, origins: actionData?.action.origins, body: primordial(attackerCombatant) });
       if (resolved.error) return cb?.({ error: resolved.error });
       const effects = attackEffectsFor(attackerCombatant, resolved, { melee, manualAdvantage });
       const modeCheck = validateAttackMode(roll, effects);

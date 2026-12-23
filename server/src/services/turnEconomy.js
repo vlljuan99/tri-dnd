@@ -1,5 +1,7 @@
 import { primordial } from './primordial.js';
 import { resetBreath } from './dragonBreathState.js';
+import { scaleDragonsForParty } from './dragonState.js';
+import { altitudeOf, flySpeedOf } from './flight.js';
 import { db } from '../db.js';
 import { fireRoundEvents } from './events.js';
 import {
@@ -222,6 +224,7 @@ export function activateTurnMode(campaignId, { rerollAll = true, deferPj = null 
   db.prepare('DELETE FROM opportunity_attacks WHERE campaign_id = ?').run(campaignId);
   db.prepare('UPDATE game_tables SET combat_active = 1 WHERE campaign_id = ?').run(campaignId);
   resetBreath(campaignId);
+  scaleDragonsForParty(campaignId);
   db.prepare(
     `UPDATE combatants SET moved_squares = 0, action_used = 0, bonus_used = 0,
      dashed = 0, stance = NULL, reaction_used_round = NULL, death_save_round = NULL,
@@ -310,6 +313,8 @@ export function ensureCombatantForCharacter(campaignId, characterId, { firstTurn
     character.hp_current <= 0 ? DEATH_STATES.DYING : DEATH_STATES.NORMAL
   );
 
+  scaleDragonsForParty(campaignId);
+
   // Los escenarios preparados sin DM conceden la apertura al aventurero. La
   // iniciativa se conserva y seguirá ordenando los turnos posteriores; solo
   // evitamos que la IA actúe antes de que el jugador haya podido hacer nada.
@@ -361,8 +366,9 @@ function checkTurn(campaignId, characterId) {
 
 // Gasta movimiento del turno: casillas ya recorridas + las nuevas, contra el
 // presupuesto de la velocidad (en casillas de 5 pies). Se puede llamar varias
-// veces en el mismo turno (repartido antes/después de actuar).
-export function trySpendMovement(campaignId, characterId, squares) {
+// veces en el mismo turno (repartido antes/después de actuar). Con dos modos de
+// moverse, el SRD descuenta lo ya recorrido de la velocidad que se usa ahora.
+export function trySpendMovement(campaignId, characterId, squares, { flying = false } = {}) {
   const check = checkTurn(campaignId, characterId);
   if (!check.ok) return check;
   if (check.combatant && conditionsPreventMovement(check.combatant.conditions)) {
@@ -372,7 +378,8 @@ export function trySpendMovement(campaignId, characterId, squares) {
 
   const character = db.prepare('SELECT speed FROM characters WHERE id = ?').get(characterId);
   // Correr (Dash) dobla el presupuesto de movimiento del turno
-  const budget = Math.floor((character?.speed ?? 30) / 5) * (check.combatant.dashed ? 2 : 1);
+  const speed = flying || altitudeOf(check.combatant) > 0 ? flySpeedOf(check.combatant) : character?.speed ?? 30;
+  const budget = Math.floor(speed / 5) * (check.combatant.dashed ? 2 : 1);
   const nextTotal = check.combatant.moved_squares + squares;
   if (nextTotal > budget) {
     const left = Math.max(0, budget - check.combatant.moved_squares);
@@ -403,7 +410,7 @@ export function trySpendAction(campaignId, characterId) {
 // monstruo del compendio SRD en vez de characters.speed. Si el marcador aún
 // no tiene combatiente (no ha entrado al tracker) no hay economía que
 // aplicar: se mueve libre, como cualquier objeto/aliado del editor.
-export function trySpendEnemyMovement(campaignId, mapTokenId, squares) {
+export function trySpendEnemyMovement(campaignId, mapTokenId, squares, { flying = false } = {}) {
   const combatant = db
     .prepare("SELECT * FROM combatants WHERE campaign_id = ? AND map_token_id = ? AND kind = 'enemigo'")
     .get(campaignId, mapTokenId);
@@ -430,7 +437,7 @@ export function trySpendEnemyMovement(campaignId, mapTokenId, squares) {
   // La velocidad de la variante por instancia (miniboss, Fase 17) manda
   // sobre la del monstruo del compendio para el presupuesto de movimiento.
   const overrides = JSON.parse(combatant.overrides || '{}');
-  const speedFeet = primordial(combatant)?.speed ?? (Number.isInteger(overrides.speed)
+  const speedFeet = flying || altitudeOf(combatant) > 0 ? flySpeedOf(combatant) : primordial(combatant)?.speed ?? (Number.isInteger(overrides.speed)
     ? overrides.speed
     : monsterSpeedFeet(combatant.monster_index) ?? 30);
   // Correr (Dash) dobla el presupuesto también para un enemigo del DM
@@ -620,10 +627,14 @@ export function tickConditionsForTurn(campaignId, combatantId, timing) {
 // saber qué se acaba de caer, no solo que "algo" se cayó.
 export function setConcentration(campaignId, combatantId, spell) {
   const row = db
-    .prepare('SELECT id FROM combatants WHERE id = ? AND campaign_id = ?')
+    .prepare('SELECT id, concentration_spell FROM combatants WHERE id = ? AND campaign_id = ?')
     .get(combatantId, campaignId);
   if (!row) return { ok: false, error: 'Combatiente no encontrado' };
   const clean = typeof spell === 'string' && spell.trim() ? spell.trim().slice(0, 60) : null;
+  // Concentrarse en otra cosa termina el vuelo que mantenía.
+  if (clean !== row.concentration_spell) {
+    db.prepare('UPDATE combatants SET fly_speed = NULL, fly_rounds = NULL, fly_caster_id = NULL WHERE fly_caster_id = ?').run(row.id);
+  }
   db.prepare('UPDATE combatants SET concentration_spell = ? WHERE id = ?').run(clean, combatantId);
   return { ok: true, spell: clean };
 }

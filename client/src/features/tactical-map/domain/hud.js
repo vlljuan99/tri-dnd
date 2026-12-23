@@ -52,7 +52,7 @@ export function spellAvailability(castingTime, { character, combatant, control, 
 // Las dos usan aquí el mismo origen local de la planta visible.
 export function previewSpell(map, origin, selection) {
   const { data, aim, area } = selection;
-  const from = { x: origin.col, y: origin.row };
+  const from = { x: origin.col, y: origin.row, altitude: origin.altitude };
   const sight = hasBoardLineOfSight(map, origin, { col: aim.x, row: aim.y });
   const validation = spellAimValidation(data, from, aim, sight);
   const cells = area ? spellAreaCells({ origin: from, aim, area, self: spellRangeSquares(data) === 0 }) : [];
@@ -62,14 +62,14 @@ export function previewSpell(map, origin, selection) {
 export function spellTargets(map, origin, selection, affectedCells, validAim = true) {
   if (!origin || !selection?.data) return null;
   const states = new Map();
-  const from = { x: origin.col, y: origin.row };
+  const from = { x: origin.col, y: origin.row, altitude: origin.altitude };
   const self = spellRangeSquares(selection.data) === 0;
   const footprint = new Set(affectedCells.map(({ col, row }) => `${col},${row}`));
   const checkSight = selection.area && (selection.aim || self) ? null : sightFrom(map, origin);
   for (const token of map.tokens) {
     if (!token.visible || token.kind !== 'enemigo') continue;
     const cell = worldToGrid(token.position, map.gridSize);
-    const aim = { x: cell.col, y: cell.row };
+    const aim = { x: cell.col, y: cell.row, altitude: token.altitude };
     // Para áreas ya apuntadas importa quién queda dentro, no la
     // distancia del lanzador a una criatura en el borde de la plantilla.
     if (!checkSight) {

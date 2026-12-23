@@ -1,4 +1,5 @@
 import { spellAreaCells } from './spellAreas.js';
+import { snoutReach } from './dragonFootprint.js';
 import { lineOfSightFor } from './vision.js';
 
 // Gran aliento del Primordial (reglas acordadas en #163). Se prepara gastando
@@ -23,9 +24,14 @@ export function interruptBreath(wounds) {
 
 // Sale del hocico en la dirección en la que mira el cuerpo. Para apuntar a
 // otro lado hay que girar. Las paredes y las puertas cerradas lo cortan.
-export function breathCells(at, facing, rooms, doors) {
+export function snoutOf(at, { facing, size }) {
   const [dx, dy] = [[0, 1], [1, 0], [0, -1], [-1, 0]][facing];
-  const origin = { x: at.x + dx * 10, y: at.y + dy * 10 };
+  const reach = snoutReach(size);
+  return { x: at.x + dx * reach, y: at.y + dy * reach, dx, dy };
+}
+
+export function breathCells(at, body, rooms, doors) {
+  const { dx, dy, ...origin } = snoutOf(at, body);
   const visible = lineOfSightFor(rooms, doors);
   return spellAreaCells({
     origin, aim: { x: origin.x + dx, y: origin.y + dy }, area: { type: 'cone', size: greatBreath.squares },

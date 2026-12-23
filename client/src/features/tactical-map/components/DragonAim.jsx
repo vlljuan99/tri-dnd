@@ -26,6 +26,8 @@ export default function DragonAim({ anatomy, value, onChange, locked, targets })
         })}
       </div>
       <p aria-live="polite" className="mt-1 text-amber-200">{selected?.effect} · {anatomy.exposed ? 'Cabeza expuesta' : 'Dos patas caídas exponen la cabeza'}</p>
+      {anatomy.phase && <p className="text-bone/80">Fase {anatomy.phase.id} · {anatomy.phase.name}</p>}
+      {anatomy.stunned && <p className="text-emerald-200">Ha caído: es más fácil acertarle hasta que se levante.</p>}
       {anatomy.breath?.cells && <p className="text-orange-300">Prepara su gran aliento. Inutiliza la cabeza para interrumpirlo.</p>}
       <p className="text-bone/70">Ataques disponibles · {anatomy.attacks.join(', ')}</p>
     </fieldset>

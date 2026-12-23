@@ -5,7 +5,9 @@
 - [x] [Primera entrega visual #174](https://github.com/vlljuan99/tri-dnd/issues/174). Figura articulada de obsidiana y magma, exposición en el Salón y tres escalas locales de tablero. [Capturas, instrucciones y mediciones](docs/MINIATURA-3D.md).
 - [x] [Primer duelo contra el Primordial](docs/MINIATURA-3D.md#la-caldera-del-primordial). Escaramuza en solitario con nueve zonas, heridas persistentes en el encuentro y ataques y movimiento condicionados por las partes disponibles.
 - [x] [Huella articulada en el duelo](docs/MINIATURA-3D.md#huella-articulada). Casillas reales por parte, distancia y visión por zona, giro, paso bajo las alas y ataques de oportunidad del dragón.
-- [ ] [Encuentro completo #167](https://github.com/vlljuan99/tri-dnd/issues/167). La partida con DM ya se puede montar y dirigir a mano, y el gran aliento preparado se puede interrumpir. Pendientes perfil de PG para grupo, tamaño configurable, vuelo, maniobras de empujar y aplastar, acciones legendarias, fases y personalidad de la IA.
+- [x] [Encuentro completo #167](https://github.com/vlljuan99/tri-dnd/issues/167) · 23-dic-2026. Partida con DM y grupo, [vida según los jugadores](docs/MINIATURA-3D.md#vida-para-grupo), gran aliento interrumpible, [maniobras y acciones legendarias](docs/MINIATURA-3D.md#maniobras-y-acciones-legendarias), [fases](docs/MINIATURA-3D.md#fases) y personalidad de la IA. El DM elige el tamaño viendo antes la huella. Las cifras son de prueba.
+- [x] [Vuelo real #172](https://github.com/vlljuan99/tri-dnd/issues/172) · 23-dic-2026. [Un solo sistema](docs/MINIATURA-3D.md#vuelo) para PJ y criaturas, con distancias en tres dimensiones, aterrizaje y caída.
+- [ ] Siguen abiertos el daño al escenario #157 y las variantes de dragón #173.
 
 > **17-dic-2026.** El [índice de GitHub](https://github.com/vlljuan99/tri-dnd/issues/15) organiza las tareas abiertas, dependencias y propuestas pendientes de decisión. Para colaborar consulta [CONTRIBUTING.md](CONTRIBUTING.md). Las casillas históricas reflejan el estado al escribir cada fase.
 >

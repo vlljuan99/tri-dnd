@@ -1387,10 +1387,10 @@ campaignsRouter.post('/:id/puertas/:doorId/abrir', (req, res) => {
     const toFloor = db.prepare('SELECT floor_id FROM map_rooms WHERE id = ?').get(door.to_room_id);
     const nearFrom =
       charToken.floor_id === fromFloor.floor_id &&
-      Math.max(Math.abs(door.from_x - charToken.x), Math.abs(door.from_y - charToken.y)) <= 1;
+      Math.max(Math.abs(door.from_x - charToken.x), Math.abs(door.from_y - charToken.y), charToken.altitude) <= 1;
     const nearTo =
       charToken.floor_id === toFloor.floor_id &&
-      Math.max(Math.abs(door.to_x - charToken.x), Math.abs(door.to_y - charToken.y)) <= 1;
+      Math.max(Math.abs(door.to_x - charToken.x), Math.abs(door.to_y - charToken.y), charToken.altitude) <= 1;
     if (!nearFrom && !nearTo) {
       return res.status(400).json({ error: 'Tienes que estar al lado de la puerta' });
     }
@@ -1486,7 +1486,7 @@ campaignsRouter.post('/:id/marcadores/:tokenId/saquear', (req, res) => {
   if (!charToken) return res.status(400).json({ error: 'Tu personaje no está en el tablero' });
   const adjacent =
     charToken.floor_id === token.floor_id &&
-    Math.max(Math.abs(token.x - charToken.x), Math.abs(token.y - charToken.y)) <= 1;
+    Math.max(Math.abs(token.x - charToken.x), Math.abs(token.y - charToken.y), charToken.altitude) <= 1;
   if (!adjacent) return res.status(400).json({ error: 'Tienes que estar al lado del botín' });
 
   // La transferencia entera (leer el cofre, escribir la ficha, vaciar el
@@ -1559,7 +1559,7 @@ campaignsRouter.post('/:id/marcadores/:tokenId/interactuar', (req, res) => {
 
   const adjacent =
     charToken.floor_id === token.floor_id &&
-    Math.max(Math.abs(token.x - charToken.x), Math.abs(token.y - charToken.y)) <= 1;
+    Math.max(Math.abs(token.x - charToken.x), Math.abs(token.y - charToken.y), charToken.altitude) <= 1;
   if (!adjacent) return res.status(400).json({ error: 'Tienes que estar al lado' });
 
   const actionSpend = trySpendAction(req.params.id, character.id);

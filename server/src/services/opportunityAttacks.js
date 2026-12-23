@@ -3,7 +3,7 @@ import { conditionsPreventActions, parseConditions } from './combatRules.js';
 import { gridDistance, monsterAttackGeometry, weaponGeometry } from './combatGeometry.js';
 import { lineOfSightFor } from './vision.js';
 import { primordial } from './primordial.js';
-import { footprint, zoneCells } from './dragonFootprint.js';
+import { bodyHeight, bodyPose, zoneCells } from './dragonFootprint.js';
 import { abilityModifier, proficiencyBonus } from '../rules/abilities.js';
 import { isProficientWithWeapon } from '../rules/proficiency.js';
 
@@ -186,7 +186,11 @@ function opportunityCandidates({
   const rooms = db.prepare('SELECT * FROM map_rooms WHERE floor_id = ?').all(floorId);
   const doors = db.prepare('SELECT * FROM map_doors WHERE map_id = ?').all(mapId);
   const visible = lineOfSightFor(rooms, doors);
-  const body = footprint(primordial(moverCombatant)?.facing);
+  const body = bodyPose(primordial(moverCombatant));
+  const level = moverKind === 'personaje'
+    ? db.prepare('SELECT altitude FROM map_character_tokens WHERE map_id = ? AND character_id = ?').get(mapId, moverCharacterId)?.altitude
+    : db.prepare('SELECT altitude FROM map_tokens WHERE id = ?').get(moverCombatant?.map_token_id)?.altitude;
+  const route = path.map((point) => ({ altitude: level ?? 0, ...point, ...(body && { tall: bodyHeight }) }));
   const candidates = [];
 
   for (const { combatant, character, token } of attackerRows(campaignId, moverKind, floorId, mapId)) {
@@ -197,7 +201,7 @@ function opportunityCandidates({
     const options = combatant.kind === 'pj'
       ? characterOpportunityOptions(character)
       : monsterOpportunityOptions(combatant);
-    const pose = footprint(primordial(combatant)?.facing);
+    const pose = bodyPose(primordial(combatant));
     const eligible = [];
     let step = Infinity;
     for (const option of options) {
@@ -206,11 +210,11 @@ function opportunityCandidates({
         ? origins.flatMap((part) => zoneCells(token, pose, part))
         // Si quien se mueve es el dragón, medir hasta cualquiera de sus casillas
         // equivale a desplazar al atacante en sentido contrario.
-        : (body?.all ?? [{ x: 0, y: 0 }]).map((cell) => ({ x: token.x - cell.x, y: token.y - cell.y }));
+        : (body?.all ?? [{ x: 0, y: 0 }]).map((cell) => ({ x: token.x - cell.x, y: token.y - cell.y, altitude: token.altitude }));
       const sees = body
         ? (cell, point) => visible(token, { x: point.x + token.x - cell.x, y: point.y + token.y - cell.y })
         : visible;
-      const crossing = reachCrossing(path, from, option.reach, sees);
+      const crossing = reachCrossing(route, from, option.reach, sees);
       if (!crossing) continue;
       eligible.push({ ...attack, triggerDistance: crossing.distance });
       step = Math.min(step, crossing.step);

@@ -1,5 +1,14 @@
 import { worldToGrid } from './grid.js';
 import { sightFrom } from './vision.js';
+import { placeOf, spaceDistance } from './flight.js';
+
+// Altura del cuerpo en casillas, como en server/src/services/dragonFootprint.js.
+export const bodyHeight = 2;
+
+/** ¿Comparte altura con el cuerpo? Si no, se pasa por debajo o por encima. */
+export function atBodyHeight(altitude, dragon) {
+  return altitude >= dragon && altitude <= dragon + bodyHeight;
+}
 
 export function zoneForBone(name) {
   if (/^(jaw|head|neck)/.test(name)) return 'head';
@@ -20,7 +29,7 @@ export function dragonCells(token, anatomy, gridSize) {
   for (const [part, offsets] of Object.entries(anatomy.zones)) {
     for (const [dx,dy] of offsets) {
       const col = anchor.col+dx, row = anchor.row+dy;
-      cells.set(col+','+row, { col, row, part, solid: !part.endsWith('Wing') });
+      cells.set(col+','+row, { col, row, part, solid: !part.endsWith('Wing'), altitude: token.altitude ?? 0, tall: bodyHeight });
     }
   }
   return cells;
@@ -31,10 +40,9 @@ export function dragonCells(token, anatomy, gridSize) {
 // paredes las comprueba el servidor al confirmar.
 export function dragonAnchors(map, token, cells, walkable) {
   const center = worldToGrid(token.position, map.gridSize);
-  const occupied = new Set(map.tokens.filter((other) => other !== token).map((other) => {
-    const cell = worldToGrid(other.position, map.gridSize);
-    return cell.col+','+cell.row;
-  }));
+  const occupied = new Set(map.tokens.map((other) => ({ other, cell: placeOf(other, map.gridSize) }))
+    .filter(({ other, cell }) => other !== token && atBodyHeight(cell.altitude, token.altitude ?? 0))
+    .map(({ cell }) => cell.col+','+cell.row));
   const body = [...cells.values()];
   const anchors = new Map([[center.col+','+center.row, 1]]);
   for (let dx = -12; dx <= 12; dx++) {
@@ -55,7 +63,7 @@ export function originDistance(map, cells, origins, target) {
   let best = null;
   for (const cell of cells.values()) {
     if (!origins.includes(cell.part)) continue;
-    const distance = Math.max(Math.abs(target.col-cell.col), Math.abs(target.row-cell.row));
+    const distance = spaceDistance(target, cell);
     if ((best == null || distance < best) && visible(cell)) best = distance;
   }
   return best;
@@ -66,7 +74,7 @@ export function closestZones(map, cells, from) {
   const visible = sightFrom(map, from);
   const result = {};
   for (const cell of cells.values()) {
-    const distance = Math.max(Math.abs(from.col-cell.col), Math.abs(from.row-cell.row));
+    const distance = spaceDistance(from, cell);
     if (distance >= (result[cell.part]?.distance ?? Infinity) || !visible(cell)) continue;
     result[cell.part] = { ...cell, distance };
   }

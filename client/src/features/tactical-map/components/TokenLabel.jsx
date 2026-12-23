@@ -35,7 +35,7 @@ export function LabelSprite({ text, position, scale, fontSize, color }) {
   useEffect(() => () => texture.dispose(), [texture]);
 
   return (
-    <sprite position={position} scale={scale}>
+    <sprite position={position} scale={scale} renderOrder={5}>
       <spriteMaterial map={texture} transparent depthTest={false} depthWrite={false} toneMapped={false} />
     </sprite>
   );
