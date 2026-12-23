@@ -121,7 +121,7 @@ test('el DM ajusta al Primordial, lo hace volar y el jugador pasa por debajo', a
 });
 
 test('la mesa lee por qué se interrumpe un ataque y qué ha perdido el dragón', async ({ browser }) => {
-  test.setTimeout(120000);
+  test.setTimeout(180000);
   const dmContext = await browser.newContext({ viewport: { width: 1280, height: 720 }, reducedMotion: 'reduce' });
   const playerContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const db = new Database(path.join(os.tmpdir(), 'tridnd-e2e-data', 'tri-dnd.db'), { fileMustExist: true });
@@ -147,34 +147,43 @@ test('la mesa lee por qué se interrumpe un ataque y qué ha perdido el dragón'
     db.prepare('UPDATE game_tables SET combat_active=1, combat_turn_id=? WHERE campaign_id=?').run(id, campaignId);
     await page.reload();
     const phone = await playerContext.newPage();
+    for (const view of [page, phone]) view.setDefaultTimeout(30000);
     await phone.goto(`/campanas/${campaignId}`);
     // En el teléfono, además, con retratos en vez de miniaturas.
     await phone.evaluate(() => localStorage.setItem('tridnd.figuras', 'off'));
     await phone.reload();
-    await expect(phone.getByText('Estás en la zona del gran aliento')).toBeVisible();
+    await expect(phone.getByText('Estás en la zona del gran aliento')).toBeVisible({ timeout: 30000 });
     await page.locator('.hud-order').getByRole('button', { name: /Dragón primordial/ }).first().click();
     const controls = page.getByRole('group', { name: 'Girar al dragón' });
     await expect(controls.getByRole('button', { name: /Pisotón/ })).toContainText('Solo desde el suelo');
     await expect(controls.getByRole('button', { name: /Pisotón/ })).toBeDisabled();
 
     socket = await openDmSocket(await sessionCookie(dmContext), campaignId);
+    // El cartel dura seis segundos: se espera desde antes y se lee de una vez,
+    // para no perderlo en un equipo lento.
+    const seen = Promise.all([page, phone].map(async (view) => (await view.waitForFunction(() => {
+      const notice = [...document.querySelectorAll('[role=status]')].find((node) => node.textContent.includes('Ataque interrumpido'));
+      return notice && {
+        text: notice.textContent,
+        gap: notice.getBoundingClientRect().top - document.querySelector('.hud-order').getBoundingClientRect().bottom,
+        warned: /prepara su gran aliento|zona del gran aliento/.test(document.body.innerText),
+      };
+    }, null, { timeout: 30000 })).jsonValue()));
     db.prepare("UPDATE combatants SET primordial_parts=json_set(primordial_parts,'$.leftWing',0) WHERE id=?").run(id);
     await socket.timeout(5000).emitWithAck('combat:update', { campaignId, combatantId: id, name: 'Dragón primordial' });
-    for (const view of [page, phone]) {
-      const notice = view.getByRole('status').filter({ hasText: 'Ataque interrumpido' });
-      await expect(notice).toContainText('El dragón se ha estrellado');
-      await expect(view.getByText(/prepara su gran aliento|zona del gran aliento/)).toHaveCount(0);
+    const notices = await seen;
+    for (const notice of notices) {
+      expect(notice.text).toContain('El dragón se ha estrellado');
+      expect(notice.warned).toBe(false);
     }
-    const box = await phone.getByRole('status').filter({ hasText: 'Ataque interrumpido' }).boundingBox();
-    const order = await phone.locator('.hud-order').boundingBox();
-    expect(box.y).toBeGreaterThanOrEqual(order.y + order.height);
+    expect(notices[1].gap).toBeGreaterThanOrEqual(0);
     await phone.screenshot({ path: 'artifacts/titan-interrupted-390.png' });
     await expect(controls.getByRole('button', { name: /Empellón/ })).toContainText('Caído hasta acabar su próximo turno');
     await page.screenshot({ path: 'artifacts/titan-interrupted.png' });
     await expect(page.getByRole('status').filter({ hasText: 'Ataque interrumpido' })).toHaveCount(0, { timeout: 9000 });
     // Recargar no lo repite.
     await phone.reload();
-    await expect(phone.getByRole('button', { name: /Apuntar al Primordial/ })).toBeVisible();
+    await expect(phone.getByRole('button', { name: /Apuntar al Primordial/ })).toBeVisible({ timeout: 30000 });
     await expect(phone.getByText('Ataque interrumpido')).toHaveCount(0);
   } finally {
     socket?.disconnect();
