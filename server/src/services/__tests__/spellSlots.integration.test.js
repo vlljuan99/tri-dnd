@@ -10,11 +10,13 @@ const spells = [
   { index: 'magic-missile', name: 'Proyectil mágico', level: 1, range: '120 feet', damage: { damage_type: { index: 'force' }, damage_at_slot_level: { 1: '3d4 + 3', 2: '4d4 + 4' } } },
   { index: 'fire-bolt', name: 'Descarga de fuego', level: 0, range: '120 feet', attack_type: 'ranged', damage: { damage_type: { index: 'fire' }, damage_at_character_level: { 1: '1d10' } } },
   { index: 'cure-wounds', name: 'Curar heridas', level: 1, range: 'Touch', heal_at_slot_level: { 1: '1d8 + MOD', 2: '2d8 + MOD' } },
+  { index: 'chromatic-orb', name: 'Orbe', level: 1, range: '90 feet', attack_type: 'ranged', damage: { damage_type: { index: 'cold' }, damage_at_slot_level: { 1: '3d8' } } },
+  { index: 'burning-hands', name: 'Onda', level: 1, range: '60 feet', area_of_effect: { type: 'sphere', size: 20 }, dc: { dc_type: { index: 'dex' }, dc_success: 'half' }, damage: { damage_type: { index: 'thunder' }, damage_at_slot_level: { 1: '2d8' } } },
   { index: 'eyebite', name: 'Mirada penetrante', level: 6, range: 'Self' },
 ];
 const levels = [
   ['wizard', 2, [3]], ['cleric', 3, [4, 2]], ['warlock', 2, [2]], ['warlock', 3, [0, 2]],
-  ['warlock', 11, [0, 0, 0, 0, 3], { mystic_arcanum_level_6: 1 }], ['paladin', 1, []],
+  ['warlock', 11, [0, 0, 0, 0, 3], { mystic_arcanum_level_6: 1 }], ['paladin', 1, []], ['fighter', 2, null],
 ];
 
 async function setup(run) {
@@ -30,7 +32,7 @@ async function setup(run) {
     }
     for (const [name, level, slots, specific = {}] of levels) {
       db.prepare(`INSERT INTO class_levels (class_index, level, prof_bonus, ability_score_bonuses, spell_slots, class_specific) VALUES (?, ?, 2, 0, ?, ?)`)
-        .run(name, level, JSON.stringify(Array.from({ length: 9 }, (_, i) => slots[i] ?? 0)), JSON.stringify(specific));
+        .run(name, level, JSON.stringify(slots ? Array.from({ length: 9 }, (_, i) => slots[i] ?? 0) : []), JSON.stringify(specific));
     }
     const create = (name, classIndex, level) => Number(db.prepare(`INSERT INTO characters (user_id,campaign_id,name,level,class_index,hp_max,hp_current,ac,status,kind,abilities,spells)
       SELECT id,?,?,?,?,20,20,12,'complete','pj','{"int":16,"wis":16}',? FROM users WHERE username='jugadora'`)
@@ -75,8 +77,9 @@ test('la ficha gasta espacios, escala la tirada y respeta los descansos', { time
   await rest('corto');
   assert.deepEqual([used(mage), used(warlock)], [{ 1: 3 }, {}]);
   assert.match(last(), /espacios de pacto: Vex\./);
+  await cast(warlock, 'magic-missile');
   await rest('largo');
-  assert.deepEqual(used(mage), {});
+  assert.deepEqual([used(mage), used(warlock)], [{}, {}]);
 
   // El espacio que se gasta es el elegido, y la curación crece con él.
   const cleric = create('Bera', 'cleric', 3);
@@ -100,6 +103,9 @@ test('pacto, arcanos, clases sin espacios y fichas sin límite', { timeout: 4000
   assert.equal((await cast(elder, 'eyebite')).body.slotLevel, 6);
   assert.equal((await cast(elder, 'eyebite')).status, 400);
 
+  // Una clase sin magia no tiene tabla de espacios, y su ficha antigua sigue abriéndose.
+  const fighter = create('Gor', 'fighter', 2);
+  assert.equal((await asPlayer('GET', `/characters/${fighter}`)).body.character.spell_slots, null);
   assert.equal((await cast(create('Pal', 'paladin', 1), 'cure-wounds')).body.error, 'No tienes espacios de nivel 1');
   const custom = create('Zia', 'custom:7', 2);
   assert.equal((await cast(custom, 'magic-missile')).body.remaining, null);
@@ -138,4 +144,44 @@ test('el tablero gasta igual, y solo el DM corrige a mano', { timeout: 40000 }, 
   assert.deepEqual(used(mage), { 1: 1 });
   assert.equal((await asDm('GET', `/characters/${mage}`)).body.canAdjustSlots, true);
   assert.equal((await asPlayer('GET', `/characters/${mage}`)).body.canAdjustSlots, false);
+}));
+
+test('fallar, abarcar a varios o lanzar dos veces a la vez gasta lo justo', { timeout: 40000 }, () => setup(async ({ server, db, campaignId, create, player, asDm, cast, used }) => {
+  const mage = create('Elda', 'wizard', 2);
+  const allies = [create('Bruno', 'fighter', 2), create('Cira', 'fighter', 2)];
+  db.prepare('UPDATE users SET auto_rolls=1').run();
+  await asDm('GET', `/campaigns/${campaignId}/mapa-activo`);
+  db.prepare('UPDATE game_tables SET combat_active=0 WHERE campaign_id=?').run(campaignId);
+  const place = db.prepare('UPDATE map_character_tokens SET x=?, y=? WHERE character_id=?');
+  place.run(24, 29, mage);
+  allies.forEach((id, i) => place.run(23 + i, 24, id));
+  const dragon = db.prepare('SELECT id, map_token_id FROM combatants WHERE campaign_id=? AND primordial_parts IS NOT NULL').get(campaignId);
+  const socket = await connectSocket(server, player);
+  await joinRoom(socket, campaignId);
+  const board = (spellIndex, extra) => emitAck(socket, 'combate:lanzar-conjuro', { campaignId, characterId: mage, spellIndex, slotLevel: 1, ...extra });
+  const target = { kind: 'marcador', id: dragon.map_token_id };
+
+  // Contra CA 99 solo acierta un 20 natural: se repite hasta ver un fallo.
+  db.prepare('UPDATE combatants SET ac=99, hp_current=900, hp_max=900 WHERE id=?').run(dragon.id);
+  let outcome;
+  for (let i = 0; i < 6 && outcome?.hit !== false; i++) {
+    db.prepare("UPDATE characters SET spells=json_remove(spells,'$.slotsUsed') WHERE id=?").run(mage);
+    db.prepare('UPDATE combatants SET hp_current=900 WHERE id=?').run(dragon.id);
+    [outcome] = (await board('chromatic-orb', { target })).outcomes;
+  }
+  assert.equal(outcome.hit, false);
+  assert.deepEqual(used(mage), { 1: 1 });
+  assert.equal(db.prepare('SELECT hp_current FROM combatants WHERE id=?').get(dragon.id).hp_current, 900);
+
+  const area = await board('burning-hands', { aim: { x: 24, y: 23 } });
+  assert.ok(area.outcomes.length >= 3, JSON.stringify(area.outcomes));
+  assert.deepEqual(used(mage), { 1: 2 });
+
+  // Ficha y tablero compiten por el último: solo uno se lo lleva.
+  const race = await Promise.allSettled([
+    board('magic-missile', { target }), board('magic-missile', { target }),
+    cast(mage, 'magic-missile', 1).then((response) => { if (response.status !== 200) throw new Error(response.body.error); }),
+  ]);
+  assert.equal(race.filter(({ status }) => status === 'fulfilled').length, 1);
+  assert.deepEqual(used(mage), { 1: 3 });
 }));
