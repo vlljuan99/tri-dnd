@@ -1,5 +1,6 @@
 import { db } from '../db.js';
 import { isConditionImmune, parseConditions } from './combatRules.js';
+import { primordialMonster } from './primordial.js';
 import { abilityModifier, concentrationDC, proficiencyBonus } from './concentration.js';
 import {
   absorbTemporaryHitPoints,
@@ -112,7 +113,8 @@ export function environmentalSavingThrowBonus(target, ability) {
     const proficient = jsonValue(target.character.save_proficiencies, []).includes(ability);
     return abilityModifier(abilities[ability] ?? 10) + (proficient ? proficiencyBonus(target.character.level) : 0);
   }
-  const data = monsterData(target.combatant?.monster_index ?? target.token.monster_index);
+  const data = target.combatant?.primordial_parts
+    ? primordialMonster : monsterData(target.combatant?.monster_index ?? target.token.monster_index);
   const explicit = (data?.proficiencies ?? []).find(
     (entry) => entry.proficiency?.index === `saving-throw-${ability}`
   );
@@ -138,7 +140,8 @@ export function environmentalSaveAdvantage(target, ability) {
 function damageProfile(target) {
   const data = target.kind === 'personaje'
     ? characterRaceData(target.character)
-    : monsterData(target.combatant?.monster_index ?? target.token.monster_index);
+    : target.combatant?.primordial_parts
+      ? primordialMonster : monsterData(target.combatant?.monster_index ?? target.token.monster_index);
   return {
     resistances: data?.damage_resistances ?? [],
     vulnerabilities: data?.damage_vulnerabilities ?? [],

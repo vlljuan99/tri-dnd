@@ -620,6 +620,34 @@ export function tickConditionsForTurn(campaignId, combatantId, timing) {
   return result.expired.map((condition) => ({ combatantId: row.id, name: row.name, condition }));
 }
 
+// Quita la condición de un conjuro. Si un fluido mantiene la misma, sigue.
+export function endSpellCondition(row, timer) {
+  const conditions = jsonList(row.conditions);
+  const kept = jsonList(row.fluid_conditions).includes(timer.condition);
+  db.prepare('UPDATE combatants SET conditions = ?, condition_timers = ? WHERE id = ?').run(
+    JSON.stringify(kept ? conditions : conditions.filter((entry) => entry !== timer.condition)),
+    JSON.stringify(normalizeConditionTimers(row.condition_timers).filter((entry) => entry.condition !== timer.condition)),
+    row.id
+  );
+  return { combatantId: row.id, name: row.name, condition: timer.condition };
+}
+
+/** Termina las condiciones cuyo lanzador ya no se concentra. `casterId` fuerza las suyas. */
+export function dropUnsustainedConditions(campaignId, casterId = null) {
+  const ended = [];
+  const rows = db.prepare("SELECT * FROM combatants WHERE campaign_id = ? AND condition_timers LIKE '%casterId%'").all(campaignId);
+  for (const { id } of rows) {
+    const read = () => db.prepare('SELECT * FROM combatants WHERE id = ?').get(id);
+    for (const timer of normalizeConditionTimers(read().condition_timers)) {
+      const caster = timer.spell?.casterId;
+      if (!caster) continue;
+      const held = db.prepare('SELECT 1 FROM combatants WHERE id = ? AND concentration_spell = ?').get(caster, timer.spell.name);
+      if (!held || caster === casterId) ended.push(endSpellCondition(read(), timer));
+    }
+  }
+  return ended;
+}
+
 // --- Concentración ---------------------------------------------------------
 
 // Marca (o levanta, con spell = null) la concentración de un combatiente. Se

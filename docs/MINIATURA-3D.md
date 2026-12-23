@@ -112,6 +112,16 @@ Un único sistema para PJ, PNJ, monstruos y jefes. La altura va de 0 a 60 pies, 
 
 El dragón que pierde un ala en el aire **planea sin daño** si conserva la otra, está a 20 pies o menos y su huella está libre. Si no, **se estrella**: sufre 1d6 por cada 10 pies, se interrumpe el aliento y queda caído hasta el final de su siguiente turno, con −2 a la CA en todas las zonas y sin vuelo ni maniobras. Quien esté debajo, de cualquier bando, pasa a la casilla libre más próxima y hace una salvación de Destreza CD 15. Sufre 4d6 y queda derribado, o la mitad y en pie si la supera.
 
+### Conjuros
+
+Defensas homebrew, cifras de prueba: salvaciones de Fuerza y Constitución +8, Sabiduría +5, Destreza +2 y el resto +0. Es inmune al fuego, también al de la lava.
+
+- **Apuntar:** solo los conjuros con tirada de ataque eligen zona. Los de área o salvación dañan los PG generales, aunque alcancen solo un ala.
+- **Varios rayos:** *Rayo abrasador* y *Explosión sobrenatural* tiran todos sus rayos contra el objetivo elegido. Si el primero inutiliza la zona, los demás van al torso.
+- **Paralizarlo:** *Inmovilizar monstruo* lo derriba si vuela. Repite la salvación al final de su turno y queda libre si quien lo lanzó pierde la concentración.
+
+Los rayos y las condiciones valen para cualquier criatura. El servidor pone la condición al fallar *Inmovilizar persona* e *Inmovilizar monstruo*, *Ceguera/Sordera* (siempre ceguera), *Explosión solar*, *Enredar*, *Tentáculos negros*, *Miedo* y *Grasa*. Las demás las sigue poniendo el DM, y también libera él a quien escape con una acción.
+
 ### Personalidad de la IA
 
 La IA enemiga sigue apagada por defecto con DM. Recuerda el daño que le hace cada PJ y se adapta a las partes que le quedan.

@@ -3,6 +3,13 @@ import { breathReady, greatBreath, interruptBreath } from './dragonBreath.js';
 
 // Homebrew exclusivo del encuentro. Los PG del torso son los del combatiente.
 export const primordialStats = { hp: 95, ac: 15, speed: 30 };
+// Salvaciones e inmunidad, con la forma de una ficha del SRD. Cifras de prueba.
+export const primordialMonster = {
+  type: 'dragon',
+  damage_immunities: ['fire'],
+  proficiencies: Object.entries({ str: 8, dex: 2, con: 8, wis: 5 })
+    .map(([ability, value]) => ({ value, proficiency: { index: 'saving-throw-' + ability } })),
+};
 
 // Cada PJ a partir del primero añade tres cuartos de los PG del duelo, tanto al
 // cuerpo como a cada parte. La CA y los ataques no cambian.

@@ -88,6 +88,13 @@ export function isMassiveDamage({ previousHp, hpMax, hitPointDamage }) {
   return remainingDamage >= maximum;
 }
 
+// Una condición de conjuro recuerda quién la sostiene y cómo librarse de ella.
+function spellSource(spell) {
+  if (typeof spell?.name !== 'string') return null;
+  const save = ['str', 'dex', 'con', 'int', 'wis', 'cha'].includes(spell.save?.ability) && Number.isInteger(spell.save.dc);
+  return { spell: { name: spell.name, casterId: Number(spell.casterId) || null, ...(save && { save: spell.save }) } };
+}
+
 export function normalizeConditionTimers(value) {
   let parsed = value;
   if (typeof value === 'string') {
@@ -105,18 +112,19 @@ export function normalizeConditionTimers(value) {
     const remaining = Math.round(Number(entry?.remaining));
     const timing = CONDITION_TIMINGS.includes(entry?.timing) ? entry.timing : null;
     if (!condition || !Number.isInteger(remaining) || remaining < 1 || remaining > 99 || !timing) continue;
-    byCondition.set(condition, { condition, remaining, timing });
+    byCondition.set(condition, { condition, remaining, timing, ...spellSource(entry.spell) });
   }
   return [...byCondition.values()];
 }
 
-export function conditionTimer(condition, { duration, timing } = {}) {
+export function conditionTimer(condition, { duration, timing, spell } = {}) {
   const remaining = Math.round(Number(duration));
   if (!Number.isInteger(remaining) || remaining < 1 || remaining > 99) return null;
   return {
     condition,
     remaining,
     timing: CONDITION_TIMINGS.includes(timing) ? timing : 'end',
+    ...spellSource(spell),
   };
 }
 

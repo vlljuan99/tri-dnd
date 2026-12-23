@@ -15,7 +15,8 @@ import {
   airborneTokens, altitudeOf, dropUnsustainedFlight, floorBodies, flySpeedOf, grantFlight, maxAltitude,
   occupiedAt, roomAtAltitude, staysAloft, storeAltitude, tickFlight,
 } from './services/flight.js';
-import { primordial, strikePart, anatomyView } from './services/primordial.js';
+import { primordial, primordialMonster, strikePart, anatomyView } from './services/primordial.js';
+import { spellCondition } from './services/spellConditions.js';
 import jwt from 'jsonwebtoken';
 import { parseCookie } from 'cookie';
 import { db } from './db.js';
@@ -85,6 +86,8 @@ import {
   consumeHelp,
   toggleCondition,
   tickConditionsForTurn,
+  dropUnsustainedConditions,
+  endSpellCondition,
   startDeathSaves,
   resetDeathSaves,
   recordDamageAtZero,
@@ -136,6 +139,8 @@ import {
   spellArea,
   spellAreaCells,
   spellDamageNotation,
+  spellDamageParts,
+  spellRays,
 } from './services/spellAreas.js';
 import { buildElevationMap, buildWalkableGrid } from './services/pathfinding.js';
 import { buildWallSet } from './services/walls.js';
@@ -306,7 +311,7 @@ function baseCombatantView(row, { isDm, round }) {
     conditions,
     // La velocidad de vuelo de un enemigo es información del DM.
     flySpeed: isDm || row.kind === 'pj' ? flySpeedOf(row) : undefined,
-    timedConditions: normalizeConditionTimers(row.condition_timers),
+    timedConditions: normalizeConditionTimers(row.condition_timers).map(({ spell, ...timer }) => timer),
     deathSaveRolled: row.death_save_round === round,
     // Qué hechizo concentra (null = ninguno). Público: la mesa entera ve al
     // mago apretando los dientes, y el grupo decide a quién protege.
@@ -685,6 +690,11 @@ function resolveCombatDamageTarget(campaignId, target) {
   return { error: 'Objetivo no válido' };
 }
 
+// El Primordial no tiene ficha en el compendio y usa la suya.
+function creatureData({ combatant, token }) {
+  return combatant?.primordial_parts ? primordialMonster : monsterData(combatant?.monster_index ?? token?.monster_index);
+}
+
 function monsterData(monsterIndex) {
   if (!monsterIndex) return null;
   const entry = db
@@ -697,6 +707,8 @@ function monsterData(monsterIndex) {
     return null;
   }
 }
+
+const SAVE_LABELS = { str: 'FUE', dex: 'DES', con: 'CON', int: 'INT', wis: 'SAB', cha: 'CAR' };
 
 const SPELLCASTING_FALLBACK = {
   bard: 'cha', cleric: 'wis', druid: 'wis', paladin: 'cha', ranger: 'wis',
@@ -777,7 +789,7 @@ function savingThrowBonus(resolved, ability) {
     const proficient = jsonValue(resolved.character.save_proficiencies, []).includes(ability);
     return abilityModifier(abilities[ability] ?? 10) + (proficient ? proficiencyBonus(resolved.character.level) : 0);
   }
-  const data = monsterData(resolved.combatant?.monster_index ?? resolved.token.monster_index);
+  const data = creatureData(resolved);
   const explicit = (data?.proficiencies ?? []).find(
     (entry) => entry.proficiency?.index === `saving-throw-${ability}`
   );
@@ -801,15 +813,16 @@ function savingThrowAdvantage(resolved, combatant, ability, { magical = true } =
 }
 
 function spellDamageComponents(data, character, slotLevel, critical = false) {
-  const rawNotation = spellDamageNotation(data, character.level, slotLevel);
   const abilities = jsonValue(character.abilities, {});
   const castingModifier = abilityModifier(abilities[spellcastingAbilityFor(character)] ?? 10);
-  const notation = typeof rawNotation === 'string'
-    ? rawNotation.replace(/\+\s*MOD\b/i, castingModifier >= 0 ? `+ ${castingModifier}` : `- ${Math.abs(castingModifier)}`)
-    : rawNotation;
-  if (!parseDiceNotation(notation)) return null;
+  const components = spellDamageParts(data, character.level, slotLevel).map(({ dice, type }) => ({
+    dice: dice.replace(/\+\s*MOD\b/i, castingModifier >= 0 ? `+ ${castingModifier}` : `- ${Math.abs(castingModifier)}`),
+    type,
+    magical: true,
+  }));
+  if (!components.length || !components.every(({ dice }) => parseDiceNotation(dice))) return null;
   return buildServerDamageRoll({
-    components: [{ dice: notation, type: data.damage?.damage_type?.index ?? null, magical: true }],
+    components,
     crit: critical,
     label: `Daño de ${data.name ?? 'conjuro'}`,
     actorName: character.name,
@@ -1040,7 +1053,7 @@ function targetDamageProfile(resolved) {
   const data =
     resolved.kind === 'personaje'
       ? characterRaceData(resolved.character)
-      : monsterData(resolved.combatant?.monster_index ?? resolved.token?.monster_index);
+      : creatureData(resolved);
   const conditions = parseConditions(resolved.combatant?.conditions);
   return {
     resistances: data?.damage_resistances ?? [],
@@ -1596,20 +1609,20 @@ export function setupSockets(io) {
 
   // Salvaciones de todo un grupo contra el mismo efecto. Cada PJ tira la suya;
   // el resto las tira el servidor. Las de FUE y DES fallan solas sin poder moverse.
-  function groupSaves(campaignId, targets, { ability, dc, name, source }) {
+  function groupSaves(campaignId, targets, { ability, dc, name, source, magical = false }) {
     return Promise.all(targets.map(async (target) => {
       const isPj = target.kind === 'personaje';
       const combatant = target.combatant ?? (isPj
         ? db.prepare("SELECT * FROM combatants WHERE campaign_id = ? AND kind = 'pj' AND character_id = ?").get(campaignId, target.character.id)
         : null);
-      const helpless = (isPj && target.character.hp_current <= 0) || parseConditions(combatant?.conditions)
-        .some((condition) => ['paralizado', 'aturdido', 'inconsciente', 'petrificado'].includes(condition));
+      const helpless = ['str', 'dex'].includes(ability) && ((isPj && target.character.hp_current <= 0) || parseConditions(combatant?.conditions)
+        .some((condition) => ['paralizado', 'aturdido', 'inconsciente', 'petrificado'].includes(condition)));
       const hidden = !isPj && !enemyInSight(target.token.id);
-      const label = `Salvación de ${ability === 'str' ? 'FUE' : 'DES'} contra ${name}`;
+      const label = `Salvación de ${SAVE_LABELS[ability]} contra ${name}`;
       const outcome = { target, hidden, saved: false };
       const build = () => buildServerD20Roll({
         bonus: savingThrowBonus({ ...target, combatant }, ability),
-        advantage: savingThrowAdvantage(target, combatant, ability, { magical: false }),
+        advantage: savingThrowAdvantage(target, combatant, ability, { magical }),
         label, actorName: target.name,
       });
       const publish = (roll) => {
@@ -1624,6 +1637,24 @@ export function setupSockets(io) {
       } else publish(build());
       return outcome;
     }));
+  }
+
+  // Al acabar su turno, el afectado repite la salvación del conjuro.
+  function repeatSpellSaves(campaignId, combatantId) {
+    const read = () => db.prepare('SELECT * FROM combatants WHERE id = ?').get(combatantId);
+    for (const timer of normalizeConditionTimers(read()?.condition_timers).filter((entry) => entry.spell?.save)) {
+      trackEffect(campaignId, async () => {
+        const row = read();
+        const target = row && resolveCombatDamageTarget(campaignId,
+          row.character_id ? { kind: 'personaje', id: row.character_id } : { kind: 'marcador', id: row.map_token_id });
+        if (!target || target.error) return;
+        const [outcome] = await groupSaves(campaignId, [target], { ...timer.spell.save, name: timer.spell.name, source: 'un conjuro', magical: true });
+        const after = read();
+        const active = normalizeConditionTimers(after?.condition_timers)
+          .find((entry) => entry.condition === timer.condition && entry.spell?.name === timer.spell.name);
+        if (outcome.saved && active) emitConditionExpirations(campaignId, [endSpellCondition(after, active)]);
+      });
+    }
   }
 
   // Un solo daño para todos, la mitad para quien salva. `after` añade el
@@ -1832,6 +1863,7 @@ export function setupSockets(io) {
     settling.add(key);
     try {
       dropUnsustainedFlight(key);
+      emitConditionExpirations(key, dropUnsustainedConditions(key));
       for (const entry of airborneTokens(key)) {
         if (!entry.combatant) storeAltitude(entry.kind, entry.token, 0);
         else if (staysAloft(entry.combatant, entry.hp)) continue;
@@ -3061,6 +3093,7 @@ export function setupSockets(io) {
       const endExpirations = table?.combat_turn_id
         ? tickConditionsForTurn(campaignId, table.combat_turn_id, 'end')
         : [];
+      if (table?.combat_turn_id) repeatSpellSaves(campaignId, table.combat_turn_id);
       const fluidResult = table?.combat_turn_id
         ? resolveFluidTurnEnd(campaignId, table.combat_turn_id)
         : { changed: false };
@@ -4386,186 +4419,220 @@ export function setupSockets(io) {
       }
       if (!resourceSpend.ok) return cb?.({ error: resourceSpend.error });
 
-      const outcomes = [];
-      let damageRoll = null;
-      let spellAttackCritical = false;
-      let impact = null;
-
-      if (attackType && targetForAttack) {
-        pendingDamage.delete(damageKey(campaignId, `pj:${character.id}`));
-        const attackRoll = buildServerD20Roll({
-          bonus: profile.attackBonus,
-          advantage: attackEffects.advantage,
-          label: `${data.name} — ataque de conjuro`,
-          actorName: character.name,
-        });
-        consumeHelpIfUsed(attackerCombatant, attackEffects);
-        const naturalCrit = attackRoll.crit;
-        const hit = naturalCrit || (!attackRoll.fumble && attackRoll.total >= targetForAttack.ac);
-        spellAttackCritical = hit && (naturalCrit || attackEffects.autoCrit);
-        const shared = rollWithOutcome(
-          spellAttackCritical && !naturalCrit ? { ...attackRoll, crit: true, forcedCrit: true } : attackRoll,
-          attackOutcome({
-            hit,
-            crit: spellAttackCritical,
-            fumble: attackRoll.fumble,
-            targetName: targetForAttack.name,
-            ac: targetForAttack.ac,
-            effects: attackEffects,
-          })
-        );
-        const message = insertMessage({ campaignId, userId: user.id, type: 'roll', body: JSON.stringify(shared) });
-        io.to(roomName(campaignId)).emit('chat:new', message);
-        outcomes.push({ target: targetForAttack, hit, saved: null, critical: spellAttackCritical });
-        // Un solo vuelo. El impacto se presenta al llegar el conjuro, no
-        // como un segundo proyectil de arma que sale a la vez.
-        impact = {
-          type: hit ? 'hit' : 'miss',
-          ...combatVisualTarget(targetForAttack),
-          from: { characterId: character.id },
-          critical: spellAttackCritical,
-          strong: spellAttackCritical,
-          spell: true,
-        };
-      } else {
-        const pendingSaves = [];
-        for (const resolved of targets) {
-          const saveAbility = data.dc?.dc_type?.index ?? null;
-          if (!saveAbility) {
-            outcomes.push({ target: resolved, hit: true, saved: null, critical: false });
-            continue;
-          }
-          const targetCombatant = resolved.combatant ?? (
-            resolved.kind === 'personaje'
-              ? db
-                  .prepare("SELECT * FROM combatants WHERE campaign_id = ? AND kind = 'pj' AND character_id = ?")
-                  .get(campaignId, resolved.character.id)
-              : null
-          );
-          const conditions = parseConditions(targetCombatant?.conditions);
-          const automaticFailure =
-            ['str', 'dex'].includes(saveAbility) &&
-            conditions.some((condition) => ['paralizado', 'aturdido', 'inconsciente'].includes(condition));
-          const saveBonus = savingThrowBonus({ ...resolved, combatant: targetCombatant }, saveAbility);
-          const saveAdvantage = savingThrowAdvantage(resolved, targetCombatant, saveAbility);
-          const saveLabel = `Salvación de ${saveAbility.toUpperCase()} contra ${data.name}`;
-          const entry = {
-            target: { ...resolved, combatant: targetCombatant },
-            hit: true,
-            saved: false,
-            critical: false,
-          };
-          outcomes.push(entry);
-          const buildSave = () =>
-            buildServerD20Roll({ bonus: saveBonus, advantage: saveAdvantage, label: saveLabel, actorName: resolved.name });
-          // La salvación de un PJ la firma su jugador: es él quien ha pulsado
-          const saveAuthor = resolved.kind === 'personaje' ? resolved.character.user_id ?? user.id : user.id;
-          const publishSave = (saveRoll) => {
-            entry.saved = !automaticFailure && saveRoll.total >= profile.saveDc;
-            const sharedSave = rollWithOutcome(
-              { ...saveRoll, kind: 'save', crit: false, fumble: false },
-              saveOutcome({ saved: entry.saved, dc: profile.saveDc, targetName: resolved.name })
-            );
-            const saveMessage = insertMessage({
-              campaignId,
-              userId: saveAuthor,
-              type: 'roll',
-              body: JSON.stringify(sharedSave),
-            });
-            io.to(roomName(campaignId)).emit('chat:new', saveMessage);
-          };
-          if (resolved.kind === 'personaje') {
-            pendingSaves.push(
-              requestCharacterRoll({
-                campaignId,
-                character: resolved.character,
-                tipo: 'salvacion',
-                etiqueta: saveLabel,
-                caracteristica: saveAbility,
-                origen: `${data.name} de ${character.name}`,
-                build: buildSave,
-                publish: publishSave,
-              })
-            );
-          } else {
-            publishSave(buildSave());
-          }
-        }
-        if (pendingSaves.length) await Promise.all(pendingSaves);
-      }
-
-      // Va detrás del d20 o de las salvaciones y ANTES de la tirada de
-      // daño. Cada pantalla lo sincroniza con su propio ritmo de dados.
-      io.to(roomName(campaignId)).emit('combate:efecto', {
-        casterId: character.id,
-        floorId: attackerToken.floor_id,
-        origin: { x: attackerToken.x, y: attackerToken.y },
-        aim: { x: aimCell.x, y: aimCell.y },
-        cells: areaCells.slice(0, 400),
-        element: data.damage?.damage_type?.index ?? null,
-        projectile: !area,
-        areaType: area?.type ?? null,
-        impact,
-        spellName: data.name,
-      });
-
-      const hasDamage = Boolean(spellDamageNotation(data, character.level, requestedSlot));
-      if (hasDamage && (!attackType || outcomes[0]?.hit)) {
-        damageRoll = spellDamageComponents(data, character, requestedSlot, spellAttackCritical);
-        if (damageRoll) {
-          const damageMessage = insertMessage({
-            campaignId,
-            userId: user.id,
-            type: 'roll',
-            body: JSON.stringify(damageRoll.roll),
-          });
-          io.to(roomName(campaignId)).emit('chat:new', damageMessage);
-        }
-      }
-
       const publicOutcomes = [];
+      const affected = [];
       let finisherAsked = false;
-      for (const outcome of outcomes) {
-        let detail = null;
-        const avoidsDamage = outcome.saved && data.dc?.dc_success !== 'half';
-        if (damageRoll && avoidsDamage) {
-          notifyCombatVisual(campaignId, damageVisual(outcome.target, null, { save: 'avoid' }));
+      let caster = attackerCombatant;
+      const rays = attackType && targetForAttack ? spellRays(data, character.level, requestedSlot) : 1;
+      for (let ray = 0; ray < rays; ray += 1) {
+        const shown = rays > 1 ? { ...data, name: `${data.name} (${ray + 1} de ${rays})` } : data;
+        if (ray) {
+          // El rayo anterior pudo derrotarlo o inutilizar la zona. En ese caso
+          // los que quedan van al torso.
+          let next = resolveCombatTarget(campaignId, character, target);
+          if (next.error && target.part) next = resolveCombatTarget(campaignId, character, { ...target, part: 'torso' });
+          if (next.error || (next.combatant ?? next.character)?.hp_current === 0) break;
+          targetForAttack = next;
+          caster = caster && db.prepare('SELECT * FROM combatants WHERE id = ?').get(caster.id);
+          attackEffects = attackEffectsFor(caster, {
+            ...next, attackerToken, distance: gridDistance(attackerToken, next.token), longRange: false,
+          }, { melee: attackType === 'melee', manualAdvantage: 'none' });
         }
-        if (damageRoll && outcome.hit && !avoidsDamage) {
-          const components = outcome.saved
-            ? halfDamage(damageRoll.components)
-            : damageRoll.components.map((component) => ({ ...component }));
-          const applied = applyCombatDamage(
-            campaignId,
-            outcome.target,
-            { ...damageRoll, components },
-            { source: 'spell', critical: outcome.critical, save: outcome.saved ? 'half' : null, by: character.id }
+        const outcomes = [];
+        let damageRoll = null;
+        let spellAttackCritical = false;
+        let impact = null;
+
+        if (attackType && targetForAttack) {
+          pendingDamage.delete(damageKey(campaignId, `pj:${character.id}`));
+          const attackRoll = buildServerD20Roll({
+            bonus: profile.attackBonus,
+            advantage: attackEffects.advantage,
+            label: `${shown.name} — ataque de conjuro`,
+            actorName: character.name,
+          });
+          consumeHelpIfUsed(caster, attackEffects);
+          const naturalCrit = attackRoll.crit;
+          const hit = naturalCrit || (!attackRoll.fumble && attackRoll.total >= targetForAttack.ac);
+          spellAttackCritical = hit && (naturalCrit || attackEffects.autoCrit);
+          const shared = rollWithOutcome(
+            spellAttackCritical && !naturalCrit ? { ...attackRoll, crit: true, forcedCrit: true } : attackRoll,
+            attackOutcome({
+              hit,
+              crit: spellAttackCritical,
+              fumble: attackRoll.fumble,
+              targetName: targetForAttack.name,
+              ac: targetForAttack.ac,
+              effects: attackEffects,
+            })
           );
-          const note = insertMessage({ campaignId, userId: user.id, type: 'system', body: applied.body });
-          io.to(roomName(campaignId)).emit('chat:new', note);
-          if (applied.detail.defeated && outcome.target.kind === 'marcador') {
-            recordFinalBlow(campaignId, { by: character.name, target: outcome.target.name });
+          const message = insertMessage({ campaignId, userId: user.id, type: 'roll', body: JSON.stringify(shared) });
+          io.to(roomName(campaignId)).emit('chat:new', message);
+          outcomes.push({ target: targetForAttack, hit, saved: null, critical: spellAttackCritical });
+          // Un solo vuelo. El impacto se presenta al llegar el conjuro, no
+          // como un segundo proyectil de arma que sale a la vez.
+          impact = {
+            type: hit ? 'hit' : 'miss',
+            ...combatVisualTarget(targetForAttack),
+            from: { characterId: character.id },
+            critical: spellAttackCritical,
+            strong: spellAttackCritical,
+            spell: true,
+          };
+        } else {
+          const pendingSaves = [];
+          for (const resolved of targets) {
+            const saveAbility = data.dc?.dc_type?.index ?? null;
+            if (!saveAbility) {
+              outcomes.push({ target: resolved, hit: true, saved: null, critical: false });
+              continue;
+            }
+            const targetCombatant = resolved.combatant ?? (
+              resolved.kind === 'personaje'
+                ? db
+                    .prepare("SELECT * FROM combatants WHERE campaign_id = ? AND kind = 'pj' AND character_id = ?")
+                    .get(campaignId, resolved.character.id)
+                : null
+            );
+            const conditions = parseConditions(targetCombatant?.conditions);
+            const automaticFailure =
+              ['str', 'dex'].includes(saveAbility) &&
+              conditions.some((condition) => ['paralizado', 'aturdido', 'inconsciente'].includes(condition));
+            const saveBonus = savingThrowBonus({ ...resolved, combatant: targetCombatant }, saveAbility);
+            const saveAdvantage = savingThrowAdvantage(resolved, targetCombatant, saveAbility);
+            const saveLabel = `Salvación de ${SAVE_LABELS[saveAbility] ?? saveAbility.toUpperCase()} contra ${data.name}`;
+            const entry = {
+              target: { ...resolved, combatant: targetCombatant },
+              hit: true,
+              saved: false,
+              critical: false,
+            };
+            outcomes.push(entry);
+            const buildSave = () =>
+              buildServerD20Roll({ bonus: saveBonus, advantage: saveAdvantage, label: saveLabel, actorName: resolved.name });
+            // La salvación de un PJ la firma su jugador: es él quien ha pulsado
+            const saveAuthor = resolved.kind === 'personaje' ? resolved.character.user_id ?? user.id : user.id;
+            const publishSave = (saveRoll) => {
+              entry.saved = !automaticFailure && saveRoll.total >= profile.saveDc;
+              const sharedSave = rollWithOutcome(
+                { ...saveRoll, kind: 'save', crit: false, fumble: false },
+                saveOutcome({ saved: entry.saved, dc: profile.saveDc, targetName: resolved.name })
+              );
+              const saveMessage = insertMessage({
+                campaignId,
+                userId: saveAuthor,
+                type: 'roll',
+                body: JSON.stringify(sharedSave),
+              });
+              io.to(roomName(campaignId)).emit('chat:new', saveMessage);
+            };
+            if (resolved.kind === 'personaje') {
+              pendingSaves.push(
+                requestCharacterRoll({
+                  campaignId,
+                  character: resolved.character,
+                  tipo: 'salvacion',
+                  etiqueta: saveLabel,
+                  caracteristica: saveAbility,
+                  origen: `${data.name} de ${character.name}`,
+                  build: buildSave,
+                  publish: publishSave,
+                })
+              );
+            } else {
+              publishSave(buildSave());
+            }
           }
-          if (applied.detail.defeated && outcome.target.kind === 'marcador' && !finisherAsked) {
-            finisherAsked = true;
-            requestFinisher(campaignId, user.id, outcome.target.name);
+          if (pendingSaves.length) await Promise.all(pendingSaves);
+        }
+
+        // Va detrás del d20 o de las salvaciones y ANTES de la tirada de
+        // daño. Cada pantalla lo sincroniza con su propio ritmo de dados.
+        io.to(roomName(campaignId)).emit('combate:efecto', {
+          casterId: character.id,
+          floorId: attackerToken.floor_id,
+          origin: { x: attackerToken.x, y: attackerToken.y },
+          aim: { x: aimCell.x, y: aimCell.y },
+          cells: areaCells.slice(0, 400),
+          element: data.damage?.damage_type?.index ?? null,
+          projectile: !area,
+          areaType: area?.type ?? null,
+          impact,
+          spellName: data.name,
+        });
+
+        const hasDamage = Boolean(spellDamageNotation(data, character.level, requestedSlot));
+        if (hasDamage && (!attackType || outcomes[0]?.hit)) {
+          damageRoll = spellDamageComponents(shown, character, requestedSlot, spellAttackCritical);
+          if (damageRoll) {
+            const damageMessage = insertMessage({
+              campaignId,
+              userId: user.id,
+              type: 'roll',
+              body: JSON.stringify(damageRoll.roll),
+            });
+            io.to(roomName(campaignId)).emit('chat:new', damageMessage);
           }
-          detail = damageDetailForViewer(applied.detail, {
-            enemy: outcome.target.kind === 'marcador',
-            isDm: membership.role === 'dm',
+        }
+
+        for (const outcome of outcomes) {
+          let detail = null;
+          const avoidsDamage = outcome.saved && data.dc?.dc_success !== 'half';
+          if (damageRoll && avoidsDamage) {
+            notifyCombatVisual(campaignId, damageVisual(outcome.target, null, { save: 'avoid' }));
+          }
+          if (damageRoll && outcome.hit && !avoidsDamage) {
+            const components = outcome.saved
+              ? halfDamage(damageRoll.components)
+              : damageRoll.components.map((component) => ({ ...component }));
+            const applied = applyCombatDamage(
+              campaignId,
+              outcome.target,
+              { ...damageRoll, components },
+              { source: 'spell', critical: outcome.critical, save: outcome.saved ? 'half' : null, by: character.id }
+            );
+            const note = insertMessage({ campaignId, userId: user.id, type: 'system', body: applied.body });
+            io.to(roomName(campaignId)).emit('chat:new', note);
+            if (applied.detail.defeated && outcome.target.kind === 'marcador') {
+              recordFinalBlow(campaignId, { by: character.name, target: outcome.target.name });
+            }
+            if (applied.detail.defeated && outcome.target.kind === 'marcador' && !finisherAsked) {
+              finisherAsked = true;
+              requestFinisher(campaignId, user.id, outcome.target.name);
+            }
+            detail = damageDetailForViewer(applied.detail, {
+              enemy: outcome.target.kind === 'marcador',
+              isDm: membership.role === 'dm',
+            });
+          }
+          publicOutcomes.push({
+            name: outcome.target.name,
+            hit: outcome.hit,
+            saved: outcome.saved,
+            critical: outcome.critical,
+            damage: detail,
           });
         }
-        publicOutcomes.push({
-          name: outcome.target.name,
-          hit: outcome.hit,
-          saved: outcome.saved,
-          critical: outcome.critical,
-          damage: detail,
-        });
+        affected.push(...outcomes.filter((outcome) => outcome.saved === false));
       }
 
+      // Volver a lanzar un conjuro de concentración suelta a quien sostenía.
+      if (data.concentration && attackerCombatant) {
+        emitConditionExpirations(campaignId, dropUnsustainedConditions(campaignId, attackerCombatant.id));
+      }
       if (data.concentration && attackerCombatant) {
         setConcentration(campaignId, attackerCombatant.id, data.name);
+      }
+      for (const outcome of affected) {
+        const row = outcome.target.combatant && db.prepare('SELECT * FROM combatants WHERE id = ?').get(outcome.target.combatant.id);
+        const effect = row && row.hp_current !== 0 && spellCondition(data, {
+          dc: profile.saveDc,
+          casterId: attackerCombatant?.id,
+          creatureType: outcome.target.kind === 'personaje' ? 'humanoid' : creatureData(outcome.target)?.type,
+        });
+        if (!effect || parseConditions(row.conditions).includes(effect.condition)) continue;
+        const result = effect.immune ? { ok: false } : toggleCondition(campaignId, row.id, effect.condition, effect.options);
+        if (!result.ok) postSystemMessage(campaignId, `${data.name} no afecta a ${row.name}.`, { hidden: row.map_token_id != null && !enemyInSight(row.map_token_id) });
       }
       // SRD: 60 pies de vuelo durante 10 minutos, mientras dure la concentración.
       if (spellIndex === 'fly' && attackerCombatant) {

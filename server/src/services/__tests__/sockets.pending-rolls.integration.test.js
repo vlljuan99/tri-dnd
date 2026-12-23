@@ -398,7 +398,7 @@ test('un conjuro de área espera las salvaciones de los PJ y se resuelve una sol
       assert.equal(impact.value, outcome.damage.damage);
     }
     const rolls = messages.filter((message) => message.type === 'roll');
-    const saves = rolls.filter((message) => /Salvación de DEX contra Bola de prueba/.test(message.body.label));
+    const saves = rolls.filter((message) => /Salvación de DES contra Bola de prueba/.test(message.body.label));
     const names = saves.map((message) => message.body.actorName);
     assert.ok(names.includes('Bruno') && names.includes('Cira'));
     assert.equal(names.filter((name) => !['Bruno', 'Cira'].includes(name)).length, 1, 'y la del bandido');

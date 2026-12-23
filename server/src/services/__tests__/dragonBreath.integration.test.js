@@ -92,7 +92,7 @@ test('preparar, descargar, interrumpir y recargar con DM, dos jugadores y recone
     assert.equal(hp(1), 150, 'fuera de la zona no hay daño');
     assert.equal(dragon().hp_current, 166, 'vida para dos jugadores, sin daño propio');
     assert.equal(dragon().action_used, 0, 'descargar no gasta la acción del turno');
-    assert.equal(effects.length, 1);
+    await until(() => effects.length === 1);
     assert.deepEqual(await view(one), { name: 'Gran aliento', ready: false, cells: null });
     await assert.rejects(prepare(boss), /recargando/);
     const after = hp(0);
