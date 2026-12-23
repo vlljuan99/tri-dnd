@@ -12,7 +12,7 @@ import {
   touchMap,
 } from '../services/mapLibrary.js';
 import {
-  notifyCampaignMap,
+  notifyCampaignMap, notifyCharacter,
   notifyCombat,
   notifyCombatStarted,
   postSystemMessage,
@@ -297,7 +297,8 @@ campaignsRouter.post('/', (req, res) => {
         // anterior: el PJ entra recuperado aunque su ficha estuviera a 0 PG.
         db.prepare(
           `UPDATE characters
-              SET hp_current = hp_max, hp_temp = 0, updated_at = datetime('now')
+              SET hp_current = hp_max, hp_temp = 0,
+                  spells = json_set(spells, '$.slotsUsed', json('{}')), updated_at = datetime('now')
             WHERE id = ?`
         ).run(soloCharacter.id);
         const map = getMap(id, seeded.mapId);
@@ -677,8 +678,9 @@ campaignsRouter.post('/:id/descanso', (req, res) => {
     row.id,
     tipo === 'largo'
       ? `El grupo hace un descanso largo${recuperados ? `: ${recuperados} ficha${recuperados === 1 ? '' : 's'} al máximo` : ''}.`
-      : 'El grupo hace un descanso corto.'
+      : `El grupo hace un descanso corto.${result.pactRestored.length ? ` Recuperan sus espacios de pacto: ${result.pactRestored.join(', ')}.` : ''}`
   );
+  for (const { id } of db.prepare("SELECT id FROM characters WHERE campaign_id = ? AND kind = 'pj'").all(row.id)) notifyCharacter(row.id, id);
   notifyCampaignMap(row.id);
   notifyCombat(row.id);
   // El contador de jornadas lo pinta el mapa de mundo cuando la campaña lo

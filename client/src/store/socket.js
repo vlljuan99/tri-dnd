@@ -73,6 +73,8 @@ export const useRoom = create((set, get) => ({
   // para que quien esté en la mesa vea el aviso sin recargar.
   grantedLevel: null,
   grantedLevelVersion: 0,
+  // Fichas cuyos recursos han cambiado en el servidor: { [id]: versión }.
+  resourceVersions: {},
   // Fase 4c: tiradas que esperan a que alguien pulse «Tirar». El jugador
   // recibe solo las suyas; el DM, todas (su panel de pendientes).
   pendingRolls: [],
@@ -225,6 +227,9 @@ export const useRoom = create((set, get) => ({
     socket.on('campana:nivel', ({ grantedLevel }) =>
       set((state) => ({ grantedLevel, grantedLevelVersion: state.grantedLevelVersion + 1 }))
     );
+    socket.on('personaje:recursos', ({ characterId }) => set(({ resourceVersions: versions }) => ({
+      resourceVersions: { ...versions, [characterId]: (versions[characterId] ?? 0) + 1 },
+    })));
     socket.on('combat:started', () => set((s) => ({ combatAlert: s.combatAlert + 1, recentEffects: [] })));
     // Tiradas pendientes (Fase 4c). El aviso no pasa por la cola de dados: es
     // una petición de gesto, no un resultado, y llega antes que cualquier dado.

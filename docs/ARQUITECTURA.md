@@ -215,9 +215,9 @@ y espacios de conjuro, condiciones, concentración, salvaciones de muerte, acci�
 acción adicional / reacción, movimiento y recursos por turno.
 
 - **Hoy**: la economía de turno está resuelta (`turnEconomy.js`), y las condiciones y la
-  concentración también. **No existen los descansos ni los dados de golpe**, y los
-  espacios de conjuro (`characters.spells.slots`) están en el modelo pero **nadie los
-  consume**.
+  concentración también. Los descansos y los dados de golpe existen (`rest.js`) y los
+  espacios de conjuro se gastan en el servidor (`spellSlots.js`). Faltan los recursos de
+  clase, los rituales y lanzar curaciones desde el tablero.
 
 ### 4.9 Reloj de campaña (capacidad opcional)
 El DM elige **al crear la campaña** si quiere reloj, y puede cambiarlo después sin romper

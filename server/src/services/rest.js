@@ -10,6 +10,7 @@
 // y ninguna regla lo consulta.
 import { db } from '../db.js';
 import { classLevel } from './classProgression.js';
+import { restorePactSlots } from './spellSlots.js';
 import { hitDieForClass } from './leveling.js';
 import { abilityModifier } from '../rules/abilities.js';
 import {
@@ -79,7 +80,7 @@ export function spendHitDice(characterId, rolls) {
 
 /**
  * Descanso de todo el grupo. El corto no cura solo (para eso están los dados
- * de golpe, que gasta cada jugador); el largo devuelve PG al máximo, la mitad
+ * de golpe, que gasta cada jugador) y devuelve los espacios de pacto; el largo devuelve PG al máximo, la mitad
  * de los dados de golpe y los espacios de conjuro.
  *
  * Con el reloj encendido avanza 1 h o 8 h y cruza de día cuando toca; apagado,
@@ -94,6 +95,9 @@ export function restCampaign(campaignId, type) {
     const characters = db
       .prepare("SELECT * FROM characters WHERE campaign_id = ? AND kind = 'pj'").all(campaignId);
     const restored = [];
+    // Del descanso corto solo vuelve la magia de pacto del brujo.
+    const pactRestored = type === 'corto'
+      ? characters.filter((character) => restorePactSlots(character)).map(({ name }) => name) : [];
     if (type === 'largo') {
       const update = db.prepare(
         `UPDATE characters SET hp_current = hp_max, hp_temp = 0, hit_dice_spent = ?, spells = ?,
@@ -106,8 +110,7 @@ export function restCampaign(campaignId, type) {
         const slots = spellSlotsFor(character.class_index, character.level);
         if (slots) spells.slots = slots;
         // Los espacios gastados vuelven enteros: es justo lo que devuelve un
-        // descanso largo. `slotsUsed` queda a cero aunque hoy nadie lo gaste
-        // todavía, para que el día que se consuman esto ya sea correcto.
+        // descanso largo.
         spells.slotsUsed = {};
         update.run(spent, JSON.stringify(spells), character.id);
         restored.push({
@@ -134,7 +137,7 @@ export function restCampaign(campaignId, type) {
       };
     }
 
-    return { ok: true, error: null, type, restored, clock };
+    return { ok: true, error: null, type, restored, pactRestored, clock };
   })();
 }
 

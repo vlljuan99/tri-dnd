@@ -58,6 +58,10 @@ Las tareas «en paralelo» del final no son de código y no bloquean nada.
 
 ## Fase 1 — Consumo de espacios de conjuro
 
+> **Implementada en local el 24-dic-2026.** La ficha tiene ahora un botón «Lanzar», que gasta el
+> espacio. «Ataque» y «Daño» tiran después sin volver a gastar. Los arcanos místicos del brujo
+> cuentan como un uso aparte por nivel, para que pueda lanzar conjuros de nivel 6 a 9.
+
 **Objetivo**: lanzar un conjuro gasta un espacio, el sistema lo lleva solo y el jugador lo
 ve claro, como en un videojuego.
 

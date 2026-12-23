@@ -114,6 +114,12 @@ export function notifyCampaignLevel(campaignId, grantedLevel) {
   ioRef?.to(`campaign:${campaignId}`).emit('campana:nivel', { grantedLevel });
 }
 
+// Han cambiado los recursos de una ficha (espacios de conjuro). Solo viaja el
+// id: cada cliente vuelve a pedir la ficha con sus permisos.
+export function notifyCharacter(campaignId, characterId) {
+  ioRef?.to(`campaign:${campaignId}`).emit('personaje:recursos', { characterId });
+}
+
 // Eventos visuales efímeros: nunca contienen estadísticas privadas, solo el
 // objetivo público y el número ya narrado en mesa.
 export function notifyCombatVisual(campaignId, visual) {

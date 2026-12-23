@@ -7,7 +7,8 @@ import {
   spellAttackBonus,
   spellSaveDC,
 } from '../../../lib/dnd.js';
-import { castSpellRoll } from '../../../lib/spellcasting.js';
+import SpellCast from '../../../components/SpellCast.jsx';
+import SpellSlots from '../../../components/SpellSlots.jsx';
 import { wearingUnproficientArmor } from '../../../lib/proficiency.js';
 import { useDice } from '../../../store/dice.js';
 import { hayTiradaPropia, useReveal } from '../../../store/reveal.js';
@@ -54,11 +55,6 @@ export default function CharacterQuickView({
 
   function onRoll(roll) {
     if (roll) submitRoll(roll);
-  }
-
-  async function castSpell(spell, mode) {
-    const roll = await castSpellRoll(char, spell, mode);
-    onRoll(roll);
   }
 
   const weapons =
@@ -159,9 +155,10 @@ export default function CharacterQuickView({
                   <StatTooltip stat="ataque-conjuro">Ataque</StatTooltip> {formatModifier(spellAttackBonus(char))} ·{' '}
                   <StatTooltip stat="cd-conjuro">CD</StatTooltip> {spellSaveDC(char)}
                 </p>
+                <div className="mb-2"><SpellSlots slots={char.spell_slots} /></div>
                 <ul className="space-y-1.5">
                   {preparedSpells.map((spell) => (
-                    <li key={spell.index} className="flex items-center justify-between gap-2 rounded-sm border border-bone/10 px-2 py-1.5">
+                    <li key={spell.index} className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-bone/10 px-2 py-1.5">
                       <span className="min-w-0 truncate text-sm">
                         {spell.name}
                         <span className="ml-1.5 text-xs text-bone/40">
@@ -169,37 +166,24 @@ export default function CharacterQuickView({
                           {spell.school && ` · ${SCHOOL_NAMES[spell.school] ?? spell.school}`}
                         </span>
                       </span>
-                      <span className="flex shrink-0 gap-1">
+                      <span className="ml-auto flex flex-wrap items-center justify-end gap-1">
                         {combatActive && aimable.has(spell) && (
                           <button
                             type="button" disabled={Boolean(loadingSpell)}
                             onClick={() => {
-                              const { reason } = spellAvailability(spell.castingTime, { character: char, combatant, control, combatActive });
+                              const { reason } = spellAvailability(spell.castingTime, { character: char, combatant, control, combatActive }, spell.level);
                               if (missing || reason) setLoadError(missing || reason);
-                              else choose(spell);
+                              else choose(spell, char);
                             }}
                             className="rounded-sm border border-violet-300/50 px-3 py-2 text-xs text-violet-200 hover:bg-violet-300/10 disabled:opacity-50"
                           >
                             {loadingSpell === spell.index ? 'Preparando…' : 'Apuntar'}
                           </button>
                         )}
-                        {!combatActive && spell.attackType && (
-                          <button
-                            onClick={() => castSpell(spell, 'attack')}
-                            disabled={armorPenalty}
-                            className="rounded-sm border border-gold/40 px-2 py-0.5 text-xs text-gold hover:bg-gold/10 disabled:opacity-30"
-                          >
-                            Ataque
-                          </button>
-                        )}
-                        {!combatActive && spell.hasDamage && (
-                          <button
-                            onClick={() => castSpell(spell, 'damage')}
-                            disabled={armorPenalty}
-                            className="rounded-sm border border-bone/30 px-2 py-0.5 text-xs hover:bg-bone/10 disabled:opacity-30"
-                          >
-                            Daño
-                          </button>
+                        {!combatActive && (
+                          <SpellCast char={char} spell={spell} onRoll={onRoll}
+                            blocked={armorPenalty ? 'Llevas armadura sin competencia.' : null}
+                            onSlots={(slots) => setChar((current) => ({ ...current, spell_slots: slots }))} />
                         )}
                       </span>
                     </li>

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../../api.js';
+import { useRoom } from '../../../store/socket.js';
 import { weaponSlots } from '../domain/weaponSlots.js';
 
 // Ficha del personaje con sus armas listas para usar. El alcance de un arma no
@@ -44,13 +45,16 @@ export function useCharacterWeapons(characterId) {
   const [reloadToken, setReloadToken] = useState(0);
   const reload = useCallback(() => setReloadToken((n) => n + 1), []);
 
+  const resourceVersion = useRoom((s) => s.resourceVersions[characterId] ?? 0);
+
   useEffect(() => {
     if (!characterId) {
       setCharacter(null);
       return undefined;
     }
     let cancelled = false;
-    setCharacter(null);
+    // Al refrescar la misma ficha se conserva la anterior: el panel no parpadea.
+    setCharacter((current) => (current?.id === characterId ? current : null));
     setError('');
     api(`/characters/${characterId}`)
       .then(({ character: loaded }) => withWeaponRanges(loaded))
@@ -63,7 +67,7 @@ export function useCharacterWeapons(characterId) {
     return () => {
       cancelled = true;
     };
-  }, [characterId, reloadToken]);
+  }, [characterId, reloadToken, resourceVersion]);
 
   return { character, weapons: character ? weaponSlots(character) : [], error, reload };
 }

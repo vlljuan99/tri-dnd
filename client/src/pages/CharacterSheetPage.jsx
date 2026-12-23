@@ -16,12 +16,13 @@ import {
   spellcastingAbility,
 } from '../lib/dnd.js';
 import { rollAttack, rollDie } from '../lib/dice.js';
-import { castSpellRoll } from '../lib/spellcasting.js';
 import { armorPenaltyAppliesTo, wearingUnproficientArmor } from '../lib/proficiency.js';
 import { uploadCharacterAvatar, generateCharacterAvatar, removeCharacterAvatar } from '../lib/characterAvatar.js';
 import { useCharacter } from '../hooks/useCharacter.js';
 import { useDice } from '../store/dice.js';
 import { useRoom } from '../store/socket.js';
+import SpellCast from '../components/SpellCast.jsx';
+import SpellSlots from '../components/SpellSlots.jsx';
 import SrdPicker from '../components/SrdPicker.jsx';
 import RollCard from '../components/RollCard.jsx';
 import WeaponRow from '../components/WeaponRow.jsx';
@@ -123,7 +124,8 @@ function NumberField({ label, value, onChange, min = 0, max = 999, disabled, mon
 
 export default function CharacterSheetPage() {
   const { id } = useParams();
-  const { char, editable, saveState, error, patch, leveling, rest, reload } = useCharacter(id);
+  const { char, editable, saveState, error, patch, leveling, rest, reload, flush, canAdjustSlots, setSpellSlots } = useCharacter(id);
+  const [slotNotice, setSlotNotice] = useState('');
   const [classes, setClasses] = useState([]);
   const [races, setRaces] = useState([]);
   const [classDetails, setClassDetails] = useState({});
@@ -491,9 +493,13 @@ export default function CharacterSheetPage() {
     });
   }
 
-  async function castSpell(spell, mode) {
-    const roll = await castSpellRoll(rulesChar, spell, mode);
-    if (roll) onRoll(roll);
+  async function adjustSlots(level, used) {
+    setSlotNotice('');
+    try {
+      setSpellSlots((await api(`/characters/${id}/espacios`, { method: 'PUT', body: { level, used } })).spellSlots);
+    } catch (e) {
+      setSlotNotice(e.message || 'No se pudieron ajustar los espacios.');
+    }
   }
 
   const saveLabels = { saved: 'Guardado ✓', pending: 'Cambios sin guardar…', saving: 'Guardando…', error: 'Error al guardar' };
@@ -1084,6 +1090,14 @@ export default function CharacterSheetPage() {
             No puedes lanzar conjuros mientras lleves armadura o escudo sin competencia.
           </p>
         )}
+        {char.kind !== 'boss' && (char.spell_slots?.length || canCastSpells) && (
+          <div className="mb-3">
+            <h3 className="mb-1 text-xs uppercase tracking-wider text-bone/50">Espacios de conjuro</h3>
+            {char.spell_slots?.length ? <SpellSlots slots={char.spell_slots} onAdjust={canAdjustSlots ? adjustSlots : null} />
+              : <p className="text-xs text-bone/60">{char.spell_slots ? 'Tu clase aún no tiene espacios a este nivel.' : 'Esta clase lanza sin límite de espacios.'}</p>}
+            {slotNotice && <p role="alert" className="mt-1 text-xs text-red-200">{slotNotice}</p>}
+          </div>
+        )}
         {(char.spells.known ?? []).length === 0 ? (
           <p className="text-sm text-bone/50">Sin hechizos conocidos.</p>
         ) : (
@@ -1092,7 +1106,7 @@ export default function CharacterSheetPage() {
               .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name))
               .map((spell) => (
                 <li key={spell.index} className="rounded-sm border border-bone/10 px-2 py-1.5">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <input
                       type="checkbox"
                       checked={preparedSet.has(spell.index)}
@@ -1101,30 +1115,17 @@ export default function CharacterSheetPage() {
                       title="Preparado"
                       className="accent-gold"
                     />
-                    <span className="flex-1 text-sm">
+                    <span className="min-w-36 flex-1 text-sm">
                       {spell.name}
                       <span className="ml-2 text-xs text-bone/40">
                         {spell.level === 0 ? 'truco' : `nv. ${spell.level}`}
                         {spell.school && ` · ${SCHOOL_NAMES[spell.school] ?? spell.school}`}
                       </span>
                     </span>
-                    {spell.attackType && (
-                      <button
-                        onClick={() => castSpell(spell, 'attack')}
-                        disabled={armorPenalty}
-                        className="rounded-sm border border-gold/40 px-2 py-0.5 text-xs text-gold hover:bg-gold/10 disabled:opacity-30"
-                      >
-                        Ataque
-                      </button>
-                    )}
-                    {spell.hasDamage && (
-                      <button
-                        onClick={() => castSpell(spell, 'damage')}
-                        disabled={armorPenalty}
-                        className="rounded-sm border border-bone/30 px-2 py-0.5 text-xs hover:bg-bone/10 disabled:opacity-30"
-                      >
-                        Daño
-                      </button>
+                    {(editable || Number(spell.level) === 0) && (
+                      <SpellCast char={rulesChar} spell={spell} onRoll={onRoll} beforeCast={flush} onSlots={setSpellSlots}
+                        blocked={armorPenalty ? 'Llevas armadura sin competencia.'
+                          : Number(spell.level) > 0 && !preparedSet.has(spell.index) ? 'Márcalo como preparado para lanzarlo.' : null} />
                     )}
                     {spell.dc && !spell.hasDamage && (
                       <span className="font-mono text-xs text-bone/50">

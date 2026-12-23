@@ -42,3 +42,27 @@ export async function castSpellRoll(char, spell, mode) {
     return null; // sin conexión al compendio
   }
 }
+
+/** Pide al servidor que gaste el espacio. Falla con el motivo si no se puede. */
+export function castWithSlot(characterId, spellIndex, slotLevel) {
+  return api(`/characters/${characterId}/lanzar`, { method: 'POST', body: { spellIndex, slotLevel } });
+}
+
+/** Tira los dados que devolvió el lanzamiento («2d8», «4d6 + 3»), o null si es una cifra fija. */
+export function spellRollFrom(char, spell, { roll, slotLevel }) {
+  const parts = (roll?.dice ?? []).map((notation) => {
+    const match = /^(\d+d\d+)(?:\s*([+-])\s*(\d+))?$/.exec(notation.trim());
+    return match && rollDamage(match[1], { modifier: match[3] ? Number(match[2] + match[3]) : 0 });
+  });
+  if (!parts.length || parts.some((part) => !part)) return null;
+  const higher = slotLevel > Number(spell.level) ? ` (espacio de nivel ${slotLevel})` : '';
+  return {
+    ...parts[0],
+    label: `${spell.name} — ${roll.kind === 'curacion' ? 'curación' : 'daño'}${higher}`,
+    actorName: char.name,
+    formula: parts.map((part) => part.formula).join(' + '),
+    groups: parts.flatMap((part) => part.groups),
+    modifier: parts.reduce((sum, part) => sum + part.modifier, 0),
+    total: parts.reduce((sum, part) => sum + part.total, 0),
+  };
+}

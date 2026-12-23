@@ -1,4 +1,5 @@
 import { availableSlotsFor } from '../../../lib/equipment.js';
+import { slotReason } from '../../../lib/spellSlots.js';
 import { wearingUnproficientArmor } from '../../../lib/proficiency.js';
 import { spellRangeSquares } from './combatGeometry.js';
 import { spellAimValidation, spellAreaCells } from './spellAreas.js';
@@ -26,12 +27,14 @@ export function boardSpells(character) {
 
 // Espejo de la elección del recurso en sockets.js. Una reacción no
 // necesita que sea tu turno y gastar la acción no agota la adicional.
-export function spellAvailability(castingTime, { character, combatant, control, combatActive }) {
+export function spellAvailability(castingTime, { character, combatant, control, combatActive }, spellLevel = 0) {
   const cost = /bonus action|acci[oó]n adicional/i.test(castingTime) ? 'Adicional'
     : /reaction|reacci[oó]n/i.test(castingTime) ? 'Reacción' : 'Acción';
   if (wearingUnproficientArmor(character)) {
     return { cost, reason: 'No tienes competencia con la armadura o el escudo equipados.' };
   }
+  const slot = slotReason(character?.spell_slots, spellLevel);
+  if (slot) return { cost, reason: slot };
   const action = control?.act;
   if (['inconsciente', 'condiciones'].includes(action?.reason)) return { cost, reason: action.message };
   if (!combatActive) return { cost: 'Libre', reason: null };

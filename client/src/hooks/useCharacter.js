@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
+import { useRoom } from '../store/socket.js';
 
 /**
  * Carga una ficha de personaje y gestiona su autoguardado con debounce.
@@ -9,6 +10,7 @@ import { api } from '../api.js';
 export function useCharacter(id) {
   const [char, setChar] = useState(null);
   const [editable, setEditable] = useState(false);
+  const [canAdjustSlots, setCanAdjustSlots] = useState(false);
   // Estado de nivel (Fase D): hasta dónde ha concedido la campaña, qué
   // ganaría al subir y el histórico. Solo llega en la ficha propia.
   const [leveling, setLeveling] = useState(null);
@@ -19,13 +21,15 @@ export function useCharacter(id) {
 
   const pendingRef = useRef({});
   const timerRef = useRef(null);
+  const savingRef = useRef(Promise.resolve());
 
   const reload = useCallback(
     () =>
       api(`/characters/${id}`)
-        .then(({ character, editable, leveling, rest: restState }) => {
+        .then(({ character, editable, canAdjustSlots: adjust, leveling, rest: restState }) => {
           setChar(character);
           setEditable(editable);
+          setCanAdjustSlots(Boolean(adjust));
           setLeveling(leveling ?? null);
           setRest(restState ?? null);
           return character;
@@ -38,7 +42,22 @@ export function useCharacter(id) {
     reload();
   }, [reload]);
 
-  async function flush() {
+  // Un conjuro, un descanso o el DM han cambiado los espacios desde fuera. Se
+  // toma solo ese dato para no pisar lo que se esté editando.
+  const resourceVersion = useRoom((s) => s.resourceVersions[id] ?? 0);
+  const setSpellSlots = useCallback((slots) => setChar((c) => c && { ...c, spell_slots: slots }), []);
+  useEffect(() => {
+    if (!resourceVersion) return;
+    api(`/characters/${id}`).then(({ character }) => setSpellSlots(character.spell_slots)).catch(() => {});
+  }, [id, resourceVersion, setSpellSlots]);
+
+  // Lanzar un conjuro recién preparado espera a que el servidor lo sepa.
+  function flush() {
+    savingRef.current = savingRef.current.then(save);
+    return savingRef.current;
+  }
+
+  async function save() {
     const body = pendingRef.current;
     pendingRef.current = {};
     if (Object.keys(body).length === 0) return;
@@ -60,5 +79,5 @@ export function useCharacter(id) {
     timerRef.current = setTimeout(flush, 800);
   }
 
-  return { char, editable, saveState, error, patch, leveling, rest, reload };
+  return { char, editable, saveState, error, patch, leveling, rest, reload, flush, canAdjustSlots, setSpellSlots };
 }

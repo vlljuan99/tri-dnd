@@ -7,10 +7,13 @@ import { requireAuth } from '../auth.js';
 import { AVATAR_UPLOADS_DIR } from '../config.js';
 import { extensionForMimeType } from '../utils/uploads.js';
 import { generateAvatarImage } from '../services/avatarImageGeneration.js';
-import { notifyCampaignMap, notifyCombat, notifyCombatVisual, postSystemMessage } from '../services/liveMap.js';
+import { notifyCampaignMap, notifyCharacter, notifyCombat, notifyCombatVisual, postSystemMessage } from '../services/liveMap.js';
 import { resetDeathSaves, startDeathSaves } from '../services/turnEconomy.js';
 import { DEATH_STATES } from '../services/combatLifecycle.js';
 import { computeArmorClass, validateInventory } from '../rules/equipment.js';
+import { wearingUnproficientArmor } from '../rules/proficiency.js';
+import { spellDataForCharacter, spellRoll } from '../services/characterSpells.js';
+import { adjustSlots, castNarration, chooseSlot, slotState, spendSlot } from '../services/spellSlots.js';
 import { combatProficienciesForClass } from '../services/classProficiencies.js';
 import {
   canLevelUp,
@@ -44,6 +47,8 @@ const DM_CATEGORIES = new Set(['enemigo', 'jefe', 'pnj']);
 function serialize(row) {
   const c = { ...row, visual: tableMiniature(row) };
   for (const f of JSON_FIELDS) c[f] = JSON.parse(row[f]);
+  // Calculado: null significa que esta ficha lanza sin límite de espacios.
+  c.spell_slots = slotState(row);
   return c;
 }
 
@@ -58,6 +63,13 @@ function getOwned(req, res) {
     return null;
   }
   return row;
+}
+
+// Solo quien dirige la mesa corrige espacios a mano. En solitario no hay DM.
+function slotAdjuster(row, userId) {
+  return row.kind === 'pj' && row.campaign_id && db
+    .prepare('SELECT 1 FROM campaigns WHERE id = ? AND dm_user_id = ? AND solo_mode = 0')
+    .get(row.campaign_id, userId);
 }
 
 charactersRouter.get('/', (req, res) => {
@@ -105,6 +117,7 @@ charactersRouter.get('/:id', (req, res) => {
   res.json({
     character: serialize(row),
     editable: own,
+    canAdjustSlots: Boolean(slotAdjuster(row, req.user.id)),
     leveling: own && row.kind === 'pj'
       ? {
           grantedLevel: grantedLevelFor(row),
@@ -133,6 +146,47 @@ charactersRouter.post('/:id/dados-de-golpe', (req, res) => {
     notifyCombat(updated.campaign_id);
   }
   res.json({ character: serialize(updated), healed: result.healed, hitDice: result.hitDice });
+});
+
+// Lanzar desde la ficha: el servidor gasta el espacio y devuelve los dados ya
+// escalados a ese nivel. La tirada la hace después quien lanza.
+charactersRouter.post('/:id/lanzar', (req, res) => {
+  const row = getOwned(req, res);
+  if (!row) return;
+  if (wearingUnproficientArmor({
+    kind: row.kind, inventory: JSON.parse(row.inventory || '[]'), armor_proficiencies: JSON.parse(row.armor_proficiencies || '[]'),
+  })) {
+    return res.status(400).json({ error: 'Llevas armadura sin competencia: no puedes lanzar conjuros mientras la lleves.' });
+  }
+  const spell = spellDataForCharacter(row, req.body?.spellIndex);
+  if (spell.error) return res.status(400).json({ error: spell.error });
+  const data = { ...spell.data, name: spell.known.name ?? spell.data.name };
+  const slot = chooseSlot(row, Number(data.level) || 0, req.body?.slotLevel);
+  if (slot.error) return res.status(400).json({ error: slot.error });
+
+  const remaining = spendSlot(row.id, slot.level);
+  if (row.campaign_id && slot.level > 0) {
+    postSystemMessage(row.campaign_id, castNarration(row.name, data, slot.level, remaining), { hidden: row.kind === 'boss', userId: req.user.id });
+    notifyCharacter(row.campaign_id, row.id);
+  }
+  res.json({
+    slotLevel: slot.level,
+    remaining,
+    spellSlots: slotState(db.prepare('SELECT * FROM characters WHERE id = ?').get(row.id)),
+    roll: spellRoll(data, row, slot.level),
+  });
+});
+
+// Corrección manual del DM, siempre con aviso en la mesa.
+charactersRouter.put('/:id/espacios', (req, res) => {
+  const row = db.prepare('SELECT * FROM characters WHERE id = ?').get(req.params.id);
+  if (!row) return res.status(404).json({ error: 'Personaje no encontrado' });
+  if (!slotAdjuster(row, req.user.id)) return res.status(403).json({ error: 'Solo el DM ajusta los espacios de conjuro' });
+  const result = adjustSlots(row, req.body?.level, req.body?.used);
+  if (result.error) return res.status(400).json({ error: result.error });
+  postSystemMessage(row.campaign_id, `El DM ajusta los espacios de ${row.name}: nivel ${result.level}, quedan ${result.total - result.used} de ${result.total}.`, { userId: req.user.id });
+  notifyCharacter(row.campaign_id, row.id);
+  res.json({ spellSlots: slotState(db.prepare('SELECT * FROM characters WHERE id = ?').get(row.id)) });
 });
 
 // Subir de nivel (Fase D): solo hasta donde el DM haya concedido, y con los
@@ -373,6 +427,13 @@ charactersRouter.put('/:id', (req, res) => {
       updates.push('level = ?');
       values.push(startingLevel);
     }
+  }
+
+  // Los espacios gastados son del servidor: la ficha guarda el grimorio entero
+  // y su copia puede ir por detrás de lo lanzado en la mesa.
+  if (row.kind !== 'boss' && plainUpdates.spells) {
+    const { slots, slotsUsed } = JSON.parse(row.spells || '{}');
+    values[updates.indexOf('spells = ?')] = JSON.stringify({ ...plainUpdates.spells, slots, slotsUsed });
   }
 
   // CA derivada (Fase A): cualquier cambio que pueda afectarla se recalcula

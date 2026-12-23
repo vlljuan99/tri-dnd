@@ -1,5 +1,7 @@
 import { boardSpells, spellAvailability } from '../domain/hud.js';
 import { maxAltitude } from '../domain/flight.js';
+import SpellSlots from '../../../components/SpellSlots.jsx';
+import { slotLevels } from '../../../lib/spellSlots.js';
 import DragonAim from './DragonAim.jsx';
 import HudSlot, { useSlotKeys } from './HudSlot.jsx';
 import { useBoardSpell } from '../hooks/useBoardSpell.js';
@@ -26,9 +28,9 @@ export default function SpellPanel({
   const { choose, loadingSpell, loadError, setLoadError } = useBoardSpell(campaignId, onSelect);
   const keys = useSlotKeys(!selection);
   const available = boardSpells(character);
-  const slots = Object.entries(character?.spells?.slots ?? {}).filter(([, count]) => count > 0);
   const context = { character, combatant, control, combatActive };
-  const casting = selection && spellAvailability(selection.data.casting_time, context);
+  const casting = selection && spellAvailability(selection.data.casting_time, context, selection.spell.level);
+  const levels = selection ? slotLevels(character?.spell_slots, selection.spell.level) : [];
 
   return (
     <div ref={keys} className={`hud-panel absolute z-30 ${selection ? "hud-context hud-spell-aim left-3" : "hud-context left-1/2 -translate-x-1/2"} w-[22rem] max-w-[calc(100%-1.5rem)] overflow-y-auto rounded-sm border border-violet-300/45 bg-night-900/95 p-3 text-bone shadow-2xl backdrop-blur`}>
@@ -46,34 +48,19 @@ export default function SpellPanel({
       {!selection && (
         <>
           <div className="mt-3 space-y-2">
-            {slots.length > 0 && (
-              <>
-                <p className="text-xs text-bone/70">Espacios de la ficha · Sin descuento automático</p>
-                <div className="flex flex-wrap gap-3">
-                  {slots.map(([level, count]) => {
-                    const total = Math.min(20, Number(count));
-                    const used = Number(character.spells.slotsUsed?.[level]) || 0;
-                    const label = `Nivel ${level} · ${Math.max(0, total - used)} de ${total} espacios`;
-                    return (
-                      <span key={level} className="flex items-center gap-1 text-xs text-violet-200" role="img" aria-label={label} title={label}>
-                        N{level}
-                        {Array.from({ length: total }, (_, i) => <i key={i} className={`size-2 rotate-45 border border-violet-300 ${i >= used ? 'bg-violet-300' : ''}`} />)}
-                      </span>
-                    );
-                  })}
-                </div>
-              </>
-            )}
+            {character && (character.spell_slots
+              ? <SpellSlots slots={character.spell_slots} />
+              : available.some((spell) => Number(spell.level) > 0) && <p className="text-xs text-bone/70">Esta ficha lanza sin límite de espacios.</p>)}
             <div className="hud-pocket">
               {available.map((spell, index) => {
                 const order = index + 1;
-                const { cost, reason } = spellAvailability(spell.castingTime, context);
+                const { cost, reason } = spellAvailability(spell.castingTime, context, spell.level);
                 return (
                   <HudSlot key={spell.index} icon={spell.area ? 'area' : 'conjuros'}
                     label={spell.name} shortcut={order <= 9 ? String(order) : null}
                     hint={`${cost} · Apuntar en el tablero`} tone="spell"
                     reason={loadingSpell ? 'Preparando el conjuro…' : reason}
-                    onNotice={setLoadError} run={() => choose(spell)}>
+                    onNotice={setLoadError} run={() => choose(spell, character)}>
                     <small>{Number(spell.level) === 0 ? 'Truco' : `N${spell.level}`} · {cost}</small>
                   </HudSlot>
                 );
@@ -101,7 +88,7 @@ export default function SpellPanel({
                 : 'Elige una criatura en el tablero.'}
           </p>
           {selection.aim && <div className="mt-1 text-xs text-violet-200" role="status">
-            <p>{casting.cost} · {Number(selection.spell.level) ? 'Espacio N' + selection.slotLevel + ' · descuento manual' : 'Truco'}</p>
+            <p>{casting.cost} · {Number(selection.spell.level) ? `Gasta un espacio de nivel ${selection.slotLevel}` : 'Truco'}</p>
             {trace?.block ? <p className="text-orange-300">{trace.block.label}</p>
               : trace?.cover.length > 0 && <p>Posible cobertura por {trace.cover.join(', ')} · decide el DM</p>}
             {allies?.length > 0 && <p className="font-semibold text-orange-300">Riesgo de fuego amigo · {allies.join(', ')}</p>}
@@ -120,7 +107,7 @@ export default function SpellPanel({
             </label>
           )}
           {selection.aim && (selection.area || selection.target) && <div className="mt-2 flex items-center gap-2">
-            {Number(selection.spell.level) > 0 && (
+            {levels.length > 1 && (
               <label className="flex shrink-0 items-center gap-2 text-sm text-bone/80">
                 Nivel
                 <select
@@ -128,7 +115,7 @@ export default function SpellPanel({
                   onChange={(event) => onSlotLevel(Number(event.target.value))}
                   className="rounded-sm border border-bone/20 bg-night-950 px-2 py-1 text-bone"
                 >
-                  {Array.from({ length: 10 - Number(selection.spell.level) }, (_, index) => Number(selection.spell.level) + index).map((level) => (
+                  {levels.map((level) => (
                     <option key={level} value={level}>{level}</option>
                   ))}
                 </select>
