@@ -116,3 +116,12 @@ test('sin combatiente en el tracker no se bloquea el tablero', () => {
   assert.equal(gate.move.allowed, true);
   assert.equal(gate.budget, 6);
 });
+
+test('con ataques pendientes se sigue atacando aunque la acción esté gastada', () => {
+  const gate = (extra) => turnControl({ combatant: { id: 3, kind: 'enemigo', speed: 30, actionUsed: true, ...extra }, combatActive: true, turnId: 3 });
+  assert.equal(gate({}).attack.reason, 'accion-gastada');
+  assert.equal(gate({ attacksLeft: 1 }).attack.allowed, true);
+  assert.equal(gate({ multiattackState: { planId: 'multi', remaining: [{ actionName: 'Garra', count: 1 }] } }).attack.allowed, true);
+  assert.equal(gate({ multiattackState: { planId: 'multi', remaining: [{ actionName: 'Garra', count: 0 }] } }).attack.allowed, false);
+  assert.equal(gate({ attacksLeft: 1 }).act.allowed, false, 'pero no puede esquivar ni correr');
+});

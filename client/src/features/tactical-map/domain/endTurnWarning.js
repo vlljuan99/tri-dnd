@@ -9,6 +9,7 @@ export function unspentTurnResources({ combatant, remaining = null, canAct = tru
   if (!combatant) return [];
   const left = [];
   if (canAct && !combatant.actionUsed) left.push('la acción');
+  if (canAct && combatant.attacksLeft > 0) left.push(combatant.attacksLeft === 1 ? 'un ataque' : `${combatant.attacksLeft} ataques`);
   if (canAct && !combatant.bonusUsed) left.push('la acción adicional');
   if (Number.isInteger(remaining) && remaining > 0) left.push(`${remaining * 5} pies`);
   return left;
@@ -18,5 +19,5 @@ export function unspentTurnResources({ combatant, remaining = null, canAct = tru
 export function endTurnWarning(left) {
   if (!left?.length) return null;
   const list = left.length === 1 ? left[0] : `${left.slice(0, -1).join(', ')} y ${left.at(-1)}`;
-  return `Te ${left.length === 1 && !left[0].endsWith('pies') ? 'queda' : 'quedan'} ${list}. ¿Terminar turno?`;
+  return `Te ${left.length === 1 && !/pies$|ataques$/.test(left[0]) ? 'queda' : 'quedan'} ${list}. ¿Terminar turno?`;
 }

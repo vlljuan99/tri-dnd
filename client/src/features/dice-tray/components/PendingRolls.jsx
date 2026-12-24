@@ -15,6 +15,7 @@ import { agitarActivado, esSacudida } from '../lib/shake.js';
 const TITULOS = {
   iniciativa: '¡Tira iniciativa!',
   concentracion: '¡Mantén la concentración!',
+  indomable: '¿Usas Indomable?',
 };
 
 function tituloDe(pending) {
@@ -31,7 +32,7 @@ function useRestante(plazo) {
   return Math.max(0, (Number(plazo) || 0) - ahora);
 }
 
-function Cuenta({ plazo, total = 8000 }) {
+function Cuenta({ plazo, opcional, total = 8000 }) {
   const restante = useRestante(plazo);
   const ratio = Math.max(0, Math.min(1, restante / total));
   return (
@@ -39,7 +40,7 @@ function Cuenta({ plazo, total = 8000 }) {
       <div className="h-1 overflow-hidden rounded-full bg-night-950">
         <div className="h-full bg-gold/80 transition-[width] duration-200 ease-linear" style={{ width: `${ratio * 100}%` }} />
       </div>
-      <p className="mt-1 text-[0.65rem] text-bone/45">Se tirará sola en {Math.ceil(restante / 1000)} s</p>
+      <p className="mt-1 text-[0.65rem] text-bone/45">{opcional ? 'Se quedará sin usar en' : 'Se tirará sola en'} {Math.ceil(restante / 1000)} s</p>
     </div>
   );
 }
@@ -84,16 +85,16 @@ function AvisoPropio({ pending, pendientes, onTirar, onSiempreAuto }) {
         disabled={enviando}
         className="mt-3 w-full rounded-sm bg-gold py-2.5 font-display text-lg tracking-[0.2em] text-night-950 shadow-lg shadow-gold/20 transition hover:bg-gold/90 disabled:opacity-60"
       >
-        {enviando ? 'Tirando…' : 'Tirar'}
+        {enviando ? 'Tirando…' : pending.opcional ? 'Repetir la salvación' : 'Tirar'}
       </button>
       {error && <p className="mt-2 text-xs text-blood">{error}</p>}
-      <Cuenta plazo={pending.plazo} />
+      <Cuenta plazo={pending.plazo} opcional={pending.opcional} />
       <button
         type="button"
-        onClick={onSiempreAuto}
+        onClick={pending.opcional ? () => onTirar(pending.id, { rechazar: true }) : onSiempreAuto}
         className="mt-2 text-[0.65rem] text-bone/40 underline decoration-dotted hover:text-bone/70"
       >
-        Tirar siempre automáticamente
+        {pending.opcional ? 'No, guardarlo' : 'Tirar siempre automáticamente'}
       </button>
     </motion.div>
   );
@@ -112,6 +113,7 @@ function FilaPendiente({ pending, onTirar }) {
         <button
           type="button"
           onClick={() => onTirar(pending.id)}
+          hidden={pending.opcional}
           className="rounded-sm border border-gold/40 px-1.5 py-0.5 text-[0.65rem] text-gold hover:bg-gold/10"
         >
           Tirar ya
@@ -184,7 +186,7 @@ export default function PendingRolls() {
       const ahora = Date.now();
       if (ahora - ultima < 1500) return;
       ultima = ahora;
-      if (primeraRef.current) resolvePendingRoll(primeraRef.current.id);
+      if (primeraRef.current && !primeraRef.current.opcional) resolvePendingRoll(primeraRef.current.id);
     }
     window.addEventListener('devicemotion', onMotion);
     return () => window.removeEventListener('devicemotion', onMotion);

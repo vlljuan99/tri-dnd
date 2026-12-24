@@ -22,6 +22,8 @@ test('los espacios se gastan desde la ficha, se ven en el tablero y los corrige 
       VALUES ('e2e-maga', 3, 2, 0, '[2,1,0,0,0,0,0,0,0]', '{}')`).run();
     db.prepare("INSERT OR IGNORE INTO srd_entries (category, idx, name_en, data) VALUES ('spells', 'e2e-dardo', 'Dardo', ?)")
       .run(JSON.stringify({ index: 'e2e-dardo', name: 'Dardo', level: 1, range: '120 feet', casting_time: '1 action', damage: { damage_type: { index: 'force' }, damage_at_slot_level: { 1: '3d4 + 3', 2: '4d4 + 4' } } }));
+    db.prepare("INSERT OR IGNORE INTO srd_entries (category, idx, name_en, data) VALUES ('spells', 'e2e-orbe', 'Orbe', ?)")
+      .run(JSON.stringify({ index: 'e2e-orbe', name: 'Orbe', level: 1, range: '90 feet', attack_type: 'ranged', damage: { damage_type: { index: 'cold' }, damage_at_slot_level: { 1: '3d8' } } }));
     const spells = { known: [{ index: 'e2e-dardo', name: 'Dardo', level: 1, hasDamage: true, castingTime: '1 action' }], prepared: [] };
     const heroId = Number(db.prepare(`INSERT INTO characters (user_id,campaign_id,name,level,class_index,hp_max,hp_current,ac,speed,status,kind,abilities,spells)
       SELECT id,?,'Elda',3,'e2e-maga',20,20,12,30,'complete','pj','{"str":10,"dex":10,"con":10,"int":16,"wis":10,"cha":10}',? FROM users WHERE username=?`)
@@ -33,7 +35,7 @@ test('los espacios se gastan desde la ficha, se ven en el tablero y los corrige 
     const cast = sheet.getByRole('button', { name: 'Lanzar Dardo' });
     await expect(cast).toBeDisabled();
     await expect(sheet.getByRole('img', { name: 'Nivel 1: quedan 2 de 2 espacios' })).toBeVisible();
-    await sheet.getByTitle('Preparado', { exact: true }).check();
+    await sheet.getByRole('checkbox', { name: 'Preparado: Dardo' }).check();
     // Sin esperar al guardado: lanzar lo adelanta.
     await sheet.getByLabel('Espacio para Dardo').selectOption('2');
     await cast.click();
@@ -61,9 +63,25 @@ test('los espacios se gastan desde la ficha, se ven en el tablero y los corrige 
     await expect(sheet.getByRole('button', { name: /Devolver un espacio/ })).toHaveCount(0);
     const dm = await dmContext.newPage();
     await dm.goto(`/personajes/${heroId}`);
+    await dm.getByLabel('Motivo del ajuste').fill('Amuleto');
     await dm.getByRole('button', { name: 'Devolver un espacio de nivel 1' }).click();
     await expect(panel.getByRole('img', { name: 'Nivel 1: quedan 1 de 2 espacios' })).toBeVisible();
     await expect(cast).toBeEnabled();
+    // Un ataque lanzado sobrevive a la recarga y su daño no gasta otra vez.
+    const before = JSON.parse(db.prepare('SELECT spells FROM characters WHERE id=?').get(heroId).spells);
+    before.known.push({ index: 'e2e-orbe', name: 'Orbe', level: 1, attackType: 'ranged', hasDamage: true, castingTime: '1 action' });
+    before.prepared.push('e2e-orbe');
+    db.prepare('UPDATE characters SET spells=? WHERE id=?').run(JSON.stringify(before), heroId);
+    await sheet.reload();
+    await sheet.getByRole('button', { name: 'Lanzar Orbe' }).click();
+    await expect(sheet.getByRole('button', { name: 'Daño', exact: true })).toBeVisible();
+    await sheet.reload();
+    const spent = used();
+    await sheet.getByRole('button', { name: 'Daño', exact: true }).click();
+    await expect(sheet.getByText('Orbe — daño').first()).toBeVisible();
+    expect(used()).toEqual(spent);
+    expect(await sheet.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await sheet.screenshot({ path: test.info().outputPath('ataque.png'), fullPage: true });
     await dm.screenshot({ path: test.info().outputPath('dm.png'), fullPage: true });
   } finally {
     db.close();

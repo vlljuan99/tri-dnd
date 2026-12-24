@@ -56,9 +56,9 @@ export default function SpellPanel({
                 const order = index + 1;
                 const { cost, reason } = spellAvailability(spell.castingTime, context, spell.level);
                 return (
-                  <HudSlot key={spell.index} icon={spell.area ? 'area' : 'conjuros'}
+                  <HudSlot key={spell.index} icon={spell.heals ? 'curar' : spell.area ? 'area' : 'conjuros'}
                     label={spell.name} shortcut={order <= 9 ? String(order) : null}
-                    hint={`${cost} · Apuntar en el tablero`} tone="spell"
+                    hint={`${cost} · ${spell.heals ? 'Curar a tu grupo' : 'Apuntar en el tablero'}`} tone="spell"
                     reason={loadingSpell ? 'Preparando el conjuro…' : reason}
                     onNotice={setLoadError} run={() => choose(spell, character)}>
                     <small>{Number(spell.level) === 0 ? 'Truco' : `N${spell.level}`} · {cost}</small>
@@ -80,12 +80,12 @@ export default function SpellPanel({
             {selection.aim && (selection.area || selection.target)
               ? validation?.ok
                 ? affectedNames.length
-                  ? `Afecta a ${affectedNames.join(', ')}.`
-                  : 'La plantilla no contiene criaturas visibles.'
+                  ? `${selection.spell.heals ? 'Cura' : 'Afecta'} a ${affectedNames.join(', ')}.`
+                  : selection.spell.heals ? 'No hay heridos de tu grupo ahí.' : 'La plantilla no contiene criaturas visibles.'
                 : validation?.error
               : selection.area
                 ? 'Pulsa una casilla para colocar el centro o elegir la dirección.'
-                : 'Elige una criatura en el tablero.'}
+                : selection.spell.heals ? 'Elige a quién curar en el tablero. También puedes ser tú.' : 'Elige una criatura en el tablero.'}
           </p>
           {selection.aim && <div className="mt-1 text-xs text-violet-200" role="status">
             <p>{casting.cost} · {Number(selection.spell.level) ? `Gasta un espacio de nivel ${selection.slotLevel}` : 'Truco'}</p>
@@ -124,7 +124,7 @@ export default function SpellPanel({
             <button
               type="button"
               title={casting.reason || casting.cost}
-              disabled={busy || Boolean(casting.reason) || !selection.aim || !validation?.ok || (!selection.area && !selection.target)}
+              disabled={busy || Boolean(casting.reason) || !selection.aim || !validation?.ok || (selection.spell.heals && !affectedNames.length) || (!selection.area && !selection.target)}
               onClick={onCast}
               className="flex-1 rounded-sm bg-violet-200 px-3 py-2 font-display text-sm text-night-950 hover:bg-violet-100 disabled:opacity-35"
             >

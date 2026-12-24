@@ -17,8 +17,8 @@ import {
 } from './services/flight.js';
 import { primordial, primordialMonster, strikePart, anatomyView } from './services/primordial.js';
 import { spellCondition } from './services/spellConditions.js';
-import { jsonValue, spellDataForCharacter, spellProfile, withCastingModifier } from './services/characterSpells.js';
-import { castNarration, chooseSlot, spendSlot } from './services/spellSlots.js';
+import { jsonValue, spellDataForCharacter, spellProfile, spellRoll, withCastingModifier } from './services/characterSpells.js';
+import { castNarration, chooseSlot, rememberCast, spendSlot } from './services/spellSlots.js';
 import jwt from 'jsonwebtoken';
 import { parseCookie } from 'cookie';
 import { db } from './db.js';
@@ -27,6 +27,7 @@ import { getMembership, countPlayers, isSoloCampaign } from './routes/campaigns.
 import {
   bindCampaignMemberEvicter,
   bindCombatBroadcaster,
+  bindLiveCombatResetter,
   bindChatPoster,
   bindRollPoster,
   postRollMessage,
@@ -40,7 +41,7 @@ import {
   notifyCombatVisual,
   notifyBestiary,
 } from './services/liveMap.js';
-import { getActiveMapId, touchMap } from './services/mapLibrary.js';
+import { getActiveMapId, spawnRoomEnemies, touchMap } from './services/mapLibrary.js';
 import { projectileKind } from './services/projectiles.js';
 import { rollLoot, dropLootMarker, lootMarkerInto } from './services/loot.js';
 import { buildFallDamageRoll, fallDiceForFeet } from './services/fallDamage.js';
@@ -53,6 +54,10 @@ import {
   proficiencyBonus,
   resolveConcentrationSave,
 } from './services/concentration.js';
+import { attackNameEs } from './rules/attackNames.js';
+import { isBoardHealing } from './rules/healing.js';
+import { resourceLeft, resourcesFor, spendResource } from './services/classResources.js';
+import { applyHealing, healingBlock, vitalsOf } from './services/healing.js';
 import { computeFloorVision, hasLineOfSight, lineOfSightFor } from './services/vision.js';
 import {
   gridDistance,
@@ -83,6 +88,8 @@ import {
   trySpendActionForCombatant,
   trySpendEnemyMovement,
   trySpendMovement,
+  tryActionSurge,
+  trySpendAttack,
   tryUseBonusAction,
   tryUseReaction,
   trySpecialAction,
@@ -307,6 +314,9 @@ function baseCombatantView(row, { isDm, round }) {
     mapTokenId: row.map_token_id ?? null,
     movedSquares: row.moved_squares,
     actionUsed: Boolean(row.action_used),
+    // Ataques que le quedan de una acción de Atacar ya empezada.
+    attacksLeft: row.attacks_left,
+    surged: Boolean(row.surged),
     bonusUsed: Boolean(row.bonus_used),
     reactionAvailable: row.reaction_used_round !== round,
     dashed: Boolean(row.dashed),
@@ -477,7 +487,7 @@ function combatStateFor(campaignId, { isDm = false, userId = null } = {}) {
 function validateAttackGeometry(mapId, attacker, resolved, geometry) {
   const distance = gridDistance(attacker, resolved.token);
   if (!geometry) return { ok: true, distance, longRange: false };
-  const range = rangeValidation(distance, geometry);
+  const range = rangeValidation(distance, geometry, { height: verticalGap(attacker, resolved.token) });
   if (!range.ok) return range;
   const rooms = db.prepare('SELECT * FROM map_rooms WHERE floor_id = ?').all(attacker.floor_id);
   const doors = db.prepare('SELECT * FROM map_doors WHERE map_id = ?').all(mapId);
@@ -798,6 +808,20 @@ function spellAreaTargets(campaignId, attackerToken, cells, { isDm, height = 0, 
   return targets;
 }
 
+// Conjuros de curación de grupo: hasta seis compañeros que el lanzador vea,
+// empezando por los más graves. Nunca enemigos, ni quien ya está entero o muerto.
+const MASS_HEAL_LIMIT = 6;
+
+function massHealingTargets(campaignId, attackerToken, candidates) {
+  return candidates
+    .filter((target) => target.kind === 'personaje' || target.token.kind === 'aliado')
+    .filter((target) => !healingBlock(campaignId, target, creatureData(target)?.type))
+    .map((target) => ({ target, vitals: vitalsOf(campaignId, target) }))
+    .sort((a, b) => a.vitals.hp / a.vitals.max - b.vitals.hp / b.vitals.max)
+    .slice(0, MASS_HEAL_LIMIT)
+    .map(({ target }) => target);
+}
+
 function halfDamage(components) {
   return components.map((component) => ({ ...component, amount: Math.floor(component.amount / 2) }));
 }
@@ -921,6 +945,8 @@ function characterWeapon(character, weaponId, { thrown = false } = {}) {
     silvered: Boolean(item.weapon.silvered),
     adamantine: Boolean(item.weapon.adamantine),
     geometry,
+    loading: [...(item.weapon.properties ?? []), ...(equipmentData?.properties ?? [])]
+      .some((property) => (property?.index ?? property) === 'loading'),
   };
 }
 
@@ -1558,6 +1584,7 @@ export function setupSockets(io) {
         postRollMessage(campaignId, rollWithOutcome({ ...roll, kind: 'save', crit: false, fumble: false },
           saveOutcome({ saved: outcome.saved, dc, targetName: target.name })),
         { hidden, userId: isPj ? target.character.user_id : null });
+        return outcome.saved;
       };
       if (isPj && !helpless) {
         await requestCharacterRoll({ campaignId, character: target.character, tipo: 'salvacion', etiqueta: label,
@@ -2097,19 +2124,24 @@ export function setupSockets(io) {
     // esperar ocho segundos a un jugador desconectado solo frena a los demás.
     debeTirarSola: (pending) => {
       const owner = db.prepare('SELECT auto_rolls FROM users WHERE id = ?').get(pending.ownerUserId);
-      if (owner?.auto_rolls) return true;
+      // Una opcional gasta un recurso: se pregunta aunque prefiera tirar solo.
+      if (owner?.auto_rolls && !pending.opcional) return true;
       return !onlineMembers(pending.campaignId).some((member) => Number(member.id) === Number(pending.ownerUserId));
     },
   });
 
   // Pide la tirada al dueño del PJ si lo tiene (y tira al instante si no):
   // devuelve la promesa del servicio. `publicar` recibe la tirada ya hecha.
-  function requestCharacterRoll({ campaignId, character, tipo, etiqueta, build, publish, evaluar = null, cd = null, revelarCd = false, origen = null, grupoId = null, caracteristica = null, habilidad = null }) {
-    return pendingRolls.solicitar({
+  // En una salvación, `publish` devuelve si se supera: si falla, quien tenga
+  // Indomable puede repetirla antes de que el efecto se resuelva.
+  async function requestCharacterRoll({ campaignId, character, tipo, etiqueta, build, publish, evaluar = null, cd = null, revelarCd = false, origen = null, grupoId = null, caracteristica = null, habilidad = null }) {
+    let saved = null;
+    const ownerUserId = character?.kind === 'pj' ? character.user_id ?? null : null;
+    const first = await pendingRolls.solicitar({
       campaignId,
       characterId: character?.id ?? null,
       // Solo se espera al dueño de un PJ; las fichas del DM (jefes, PNJ) tiran solas
-      ownerUserId: character?.kind === 'pj' ? character.user_id ?? null : null,
+      ownerUserId,
       tipo,
       etiqueta,
       nombre: character?.name ?? null,
@@ -2120,9 +2152,24 @@ export function setupSockets(io) {
       origen,
       grupoId,
       tirar: build,
+      alTirar: (roll, meta) => { saved = publish(roll, meta) ?? null; },
+      evaluar,
+    });
+    if (tipo !== 'salvacion' || saved !== false || first.cancelada || !resourceLeft(character.id, 'indomable')) return first;
+    const again = await pendingRolls.solicitar({
+      campaignId, characterId: character.id, ownerUserId, tipo: 'indomable', opcional: true,
+      etiqueta: 'Usar Indomable', nombre: character.name, caracteristica,
+      origen: `Has fallado: ${etiqueta}. Puedes repetirla y quedarte con la nueva tirada.`,
+      tirar: () => {
+        spendResource(character.id, 'indomable');
+        notifyCharacter(campaignId, character.id);
+        postSystemMessage(campaignId, `${character.name} es indomable y repite la salvación.`);
+        return build();
+      },
       alTirar: publish,
       evaluar,
     });
+    return again.roll ? again : first;
   }
 
   // Salvación de concentración: la tirada (bonificador de la ficha si es un
@@ -2344,6 +2391,22 @@ export function setupSockets(io) {
     }
   }
   bindCombatEndedNotifier((campaignId) => setImmediate(() => publishCombatSummary(campaignId, { result: 'victoria' })));
+
+  function cancelEnemyAiTurn(campaignId) {
+    const key = Number(campaignId);
+    const timer = enemyAiTimers.get(key);
+    if (timer) clearTimeout(timer);
+    enemyAiTimers.delete(key);
+    // Cancela también la jugada que ya esté a medias: al subir el contador,
+    // la secuencia en vuelo deja de reconocerse como vigente y se detiene
+    // antes del siguiente tramo.
+    enemyAiEpochs.set(key, (enemyAiEpochs.get(key) ?? 0) + 1);
+  }
+  bindLiveCombatResetter((campaignId) => {
+    cancelEnemyAiTurn(campaignId);
+    pendingRolls.cancelar(campaignId);
+    takeSummary(campaignId);
+  });
 
   // El libro solo apunta durante un combate
   function whileInCombat(campaignId, fn) {
@@ -2994,6 +3057,18 @@ export function setupSockets(io) {
       // Arranque fresco: resetea los recursos de todos y tira iniciativa según
       // lo que haya elegido el DM (por todos, o solo por quien no tenga)
       resetDamage(campaignId);
+      // Si no queda ningún enemigo en pie de este mapa en el tracker, entran los
+      // que están a la vista (los colocados antes de abrir el mapa en la mesa).
+      // Con alguno dentro se respeta la lista del DM, que pudo quitar al resto.
+      const mapId = getActiveMapId(campaignId) ?? 0;
+      const visibleRooms = db.prepare(
+        `SELECT 1 FROM combatants c JOIN map_tokens t ON t.id = c.map_token_id JOIN map_rooms r ON r.id = t.room_id
+          JOIN map_floors f ON f.id = r.floor_id
+         WHERE c.campaign_id = ? AND f.map_id = ? AND c.kind = 'enemigo' AND (c.hp_current IS NULL OR c.hp_current > 0)`
+      ).get(campaignId, mapId) ? [] : db
+        .prepare('SELECT r.id FROM map_rooms r JOIN map_floors f ON f.id = r.floor_id WHERE f.map_id = ? AND r.revealed = 1')
+        .all(mapId);
+      if (spawnRoomEnemies(campaignId, visibleRooms.map(({ id }) => id), { startCombat: false }).added) notifyBestiary(campaignId);
       const { rolls, deferred } = activateTurnMode(campaignId, {
         rerollAll: rerollAll !== false,
         deferPj: deferPjInitiative,
@@ -3324,10 +3399,11 @@ export function setupSockets(io) {
         });
         if (!spend.ok) break;
 
+        const attackLabel = attackNameEs(actionData.name);
         const attackRoll = buildServerD20Roll({
           bonus: normalized.bonus,
           advantage: effects.advantage,
-          label: `${actionData.name} · IA enemiga`,
+          label: attackLabel,
           actorName: currentCombatant.name,
         });
         const naturalCrit = attackRoll.crit;
@@ -3349,8 +3425,8 @@ export function setupSockets(io) {
         postSystemMessage(
           campaignId,
           hit
-            ? `${currentCombatant.name} ataca a ${resolved.name} con ${actionData.name}: impacta${critical ? ' (crítico)' : ''}.`
-            : `${currentCombatant.name} ataca a ${resolved.name} con ${actionData.name}: falla${attackRoll.fumble ? ' (pifia)' : ''}.`
+            ? `${currentCombatant.name} ataca a ${resolved.name} con ${attackLabel}: impacta${critical ? ' (crítico)' : ''}.`
+            : `${currentCombatant.name} ataca a ${resolved.name} con ${attackLabel}: falla${attackRoll.fumble ? ' (pifia)' : ''}.`
         );
 
         if (hit && normalized.damage.length) {
@@ -3363,7 +3439,7 @@ export function setupSockets(io) {
               adamantine: false,
             })),
             crit: critical,
-            label: `Daño de ${actionData.name}`,
+            label: `Daño de ${attackLabel}`,
             actorName: currentCombatant.name,
           });
           publishEnemyRoll(campaignId, damageRoll.roll);
@@ -3510,40 +3586,28 @@ export function setupSockets(io) {
       return { acted: movement.moved || attacks.attacks > 0 };
     }
 
-    function cancelEnemyAiTurn(campaignId) {
-      const key = Number(campaignId);
-      const timer = enemyAiTimers.get(key);
-      if (timer) clearTimeout(timer);
-      enemyAiTimers.delete(key);
-      // Cancela también la jugada que ya esté a medias: al subir el contador,
-      // la secuencia en vuelo deja de reconocerse como vigente y se detiene
-      // antes del siguiente tramo.
-      enemyAiEpochs.set(key, (enemyAiEpochs.get(key) ?? 0) + 1);
-    }
-
     function scheduleEnemyAiTurn(campaignId, delay = 700) {
       const key = Number(campaignId);
       if (!Number.isInteger(key) || enemyAiTimers.has(key) || enemyAiRunning.has(key)) return;
       const table = db
         .prepare('SELECT combat_active, combat_turn_id, enemy_ai_enabled FROM game_tables WHERE campaign_id = ?')
         .get(key);
-      if (!table?.combat_active || !table.enemy_ai_enabled || !table.combat_turn_id) return;
+      if (!table?.combat_active) return;
+      const adventurers = isSoloCampaign(key) ? orderedCombatants(key).filter((combatant) => combatant.kind === 'pj') : [];
+      if (adventurers.length && !adventurers.some(combatantTakesTurn)) {
+        // Sin nadie en pie ni tirando contra la muerte, la aventura ha terminado
+        publishCombatSummary(key, { result: 'derrota' });
+        cancelEnemyAiTurn(key);
+        deactivateTurnMode(key);
+        postSystemMessage(key, 'La aventura termina en derrota. Puedes reintentarla desde el principio.');
+        broadcastCombat(key);
+        return;
+      }
+      if (!table.enemy_ai_enabled || !table.combat_turn_id) return;
       const active = db
         .prepare("SELECT * FROM combatants WHERE id = ? AND campaign_id = ? AND kind = 'enemigo'")
         .get(table.combat_turn_id, key);
       if (!active || (Number.isInteger(active.hp_current) && active.hp_current <= 0)) return;
-      if (
-        isSoloCampaign(key) &&
-        !orderedCombatants(key).some((combatant) => combatant.kind === 'pj' && combatantTakesTurn(combatant))
-      ) {
-        db.prepare('UPDATE game_tables SET enemy_ai_enabled = 0 WHERE campaign_id = ?').run(key);
-        postSystemMessage(
-          key,
-          'La aventura se detiene: no queda ningún aventurero capaz de continuar. Recupera a tu personaje antes de reanudar el director.'
-        );
-        broadcastCombat(key);
-        return;
-      }
 
       enemyAiTimers.set(
         key,
@@ -3798,6 +3862,50 @@ export function setupSockets(io) {
               : 'se destraba';
       const note = insertMessage({ campaignId, userId: user.id, type: 'system', body: `${row.name} ${verb}.` });
       io.to(roomName(campaignId)).emit('chat:new', note);
+      broadcastCombat(campaignId);
+      cb?.({ ok: true });
+    });
+
+    // Recursos de clase que se activan en el turno. Indomable no pasa por aquí:
+    // se ofrece solo al fallar una salvación.
+    socket.on('combate:recurso-clase', ({ campaignId, characterId, resource }, cb) => {
+      const membership = getMembership(campaignId, user.id);
+      const character = membership && db
+        .prepare("SELECT * FROM characters WHERE id = ? AND campaign_id = ? AND kind = 'pj'").get(characterId, campaignId);
+      if (!character) return cb?.({ error: 'Personaje no encontrado en esta campaña' });
+      if (membership.role !== 'dm' && character.user_id !== user.id) return cb?.({ error: 'Ese personaje no es tuyo' });
+      const entry = resourcesFor(character).find(({ key }) => key === resource);
+      if (!entry || resource === 'indomable') return cb?.({ error: 'Tu personaje no tiene ese recurso' });
+      if (!entry.left) return cb?.({ error: `Ya has usado ${entry.label}. Vuelve con un descanso ${entry.rest}.` });
+
+      const target = { kind: 'personaje', name: character.name, character };
+      const active = db.prepare('SELECT combat_active FROM game_tables WHERE campaign_id = ?').get(campaignId)?.combat_active;
+      const combatant = db.prepare("SELECT id FROM combatants WHERE campaign_id = ? AND kind = 'pj' AND character_id = ?").get(campaignId, character.id);
+      if (resource === 'segundo-aliento') {
+        if (character.hp_current <= 0) return cb?.({ error: 'Estás inconsciente y no puedes actuar' });
+        const block = healingBlock(campaignId, target);
+        if (block) return cb?.({ error: block });
+        if (active && combatant) {
+          const spend = tryUseBonusAction(campaignId, combatant.id);
+          if (!spend.ok) return cb?.(spend);
+        }
+      } else {
+        const surge = tryActionSurge(campaignId, character.id);
+        if (!surge.ok) return cb?.(surge);
+      }
+      spendResource(character.id, resource);
+      if (resource === 'segundo-aliento') {
+        const { roll } = buildServerDamageRoll({
+          components: [{ dice: `1d10 + ${character.level}` }], label: entry.label, actorName: character.name,
+        });
+        postRollMessage(campaignId, roll, { userId: user.id });
+        const { healed } = applyHealing(campaignId, target, roll.total);
+        postSystemMessage(campaignId, `${character.name} usa ${entry.label} y recupera ${healed} PG.`);
+        notifyCampaignMap(campaignId);
+      } else {
+        postSystemMessage(campaignId, `${character.name} usa ${entry.label}: tiene otra acción este turno.`);
+      }
+      notifyCharacter(campaignId, character.id);
       broadcastCombat(campaignId);
       cb?.({ ok: true });
     });
@@ -4095,7 +4203,12 @@ export function setupSockets(io) {
       // El resumen sale antes de vaciar el tracker (Fase 4, añadido)
       if (!['victoria', 'derrota', 'neutral'].includes(result)) return cb?.({ error: 'Resultado no válido' });
       publishCombatSummary(campaignId, { result });
-      db.prepare('DELETE FROM combatants WHERE campaign_id = ?').run(campaignId);
+      // Los enemigos derrotados conservan su fila, como tras una victoria: así
+      // el próximo combate no los vuelve a levantar.
+      db.prepare(
+        `DELETE FROM combatants WHERE campaign_id = ?
+          AND NOT (kind = 'enemigo' AND map_token_id IS NOT NULL AND hp_current IS NOT NULL AND hp_current <= 0)`
+      ).run(campaignId);
       db.prepare(
         'UPDATE game_tables SET combat_active = 0, combat_round = 1, combat_turn_id = NULL WHERE campaign_id = ?'
       ).run(campaignId);
@@ -4242,6 +4355,8 @@ export function setupSockets(io) {
       if (!attackerToken) return cb?.({ error: 'Tu personaje no está en el tablero' });
 
       const area = spellArea(data);
+      const healing = isBoardHealing(data, spellIndex);
+      const massHealing = healing && /^mass-/.test(spellIndex);
       let targets = [];
       let targetForAttack = null;
       let aimCell;
@@ -4285,6 +4400,34 @@ export function setupSockets(io) {
           height: aimCheck.range === 0 ? attackerToken.altitude : aimCell.altitude,
           size: area.size,
         });
+        if (healing) targets = massHealingTargets(campaignId, attackerToken, targets);
+      } else if (massHealing) {
+        const rooms = db.prepare('SELECT * FROM map_rooms WHERE floor_id = ?').all(attackerToken.floor_id);
+        const doors = db.prepare('SELECT * FROM map_doors WHERE map_id = ?').all(mapId);
+        const cells = rooms.flatMap((room) => Array.from({ length: room.width * room.height }, (_, n) => (
+          { x: room.x + (n % room.width), y: room.y + Math.floor(n / room.width) }
+        )));
+        aimCell = attackerToken;
+        targets = massHealingTargets(campaignId, attackerToken,
+          spellAreaTargets(campaignId, attackerToken, cells, { isDm: false }).filter(({ token }) =>
+            spellAimValidation(data, attackerToken, token, hasLineOfSight({ rooms, doors, from: attackerToken, to: token })).ok));
+      } else if (healing) {
+        // Curar no es atacar: vale uno mismo y vale quien está inconsciente.
+        const ally = resolveCombatDamageTarget(campaignId, target);
+        if (ally.error) return cb?.({ error: ally.error });
+        if (ally.kind === 'marcador' && (ally.token.kind !== 'aliado' || ally.token.hidden)) {
+          return cb?.({ error: 'Elige a alguien de tu grupo para curarlo' });
+        }
+        if (ally.token.floor_id !== attackerToken.floor_id) return cb?.({ error: 'Está en otra planta' });
+        const block = healingBlock(campaignId, ally, creatureData(ally)?.type);
+        if (block) return cb?.({ error: block });
+        aimCell = ally.token;
+        const rooms = db.prepare('SELECT * FROM map_rooms WHERE floor_id = ?').all(attackerToken.floor_id);
+        const doors = db.prepare('SELECT * FROM map_doors WHERE map_id = ?').all(mapId);
+        const aimCheck = spellAimValidation(data, attackerToken, aimCell,
+          hasLineOfSight({ rooms, doors, from: attackerToken, to: aimCell }));
+        if (!aimCheck.ok) return cb?.({ error: aimCheck.error });
+        targets = [ally];
       } else {
         if (target?.part != null && !data.attack_type) return cb?.({ error: 'Solo puedes apuntar con una tirada de ataque' });
         targetForAttack = spellIndex === 'fly' && target?.kind === 'personaje' && Number(target.id) === character.id
@@ -4308,6 +4451,8 @@ export function setupSockets(io) {
         if (!aimCheck.ok) return cb?.({ error: aimCheck.error });
         targets = [targetForAttack];
       }
+
+      if (healing && !targets.length) return cb?.({ error: 'No hay nadie de tu grupo a quien curar ahí' });
 
       const attackerCombatant = db
         .prepare("SELECT * FROM combatants WHERE campaign_id = ? AND kind = 'pj' AND character_id = ?")
@@ -4348,6 +4493,8 @@ export function setupSockets(io) {
       // Con todo validado y antes de esperar a nadie: el espacio se gasta una
       // vez, acierte o no el conjuro.
       const remainingSlots = spendSlot(character.id, requestedSlot);
+      // Lanzar otro conjuro de nivel cierra el que quedara abierto en la ficha.
+      if (requestedSlot) rememberCast(character.id, null);
       notifyCharacter(campaignId, character.id);
 
       const publicOutcomes = [];
@@ -4456,6 +4603,7 @@ export function setupSockets(io) {
                 body: JSON.stringify(sharedSave),
               });
               io.to(roomName(campaignId)).emit('chat:new', saveMessage);
+              return entry.saved;
             };
             if (resolved.kind === 'personaje') {
               pendingSaves.push(
@@ -4485,8 +4633,8 @@ export function setupSockets(io) {
           origin: { x: attackerToken.x, y: attackerToken.y },
           aim: { x: aimCell.x, y: aimCell.y },
           cells: areaCells.slice(0, 400),
-          element: data.damage?.damage_type?.index ?? null,
-          projectile: !area,
+          element: healing ? 'healing' : data.damage?.damage_type?.index ?? null,
+          projectile: !area && !massHealing && aimCell !== attackerToken && !(aimCell.x === attackerToken.x && aimCell.y === attackerToken.y),
           areaType: area?.type ?? null,
           impact,
           spellName: data.name,
@@ -4504,6 +4652,31 @@ export function setupSockets(io) {
             });
             io.to(roomName(campaignId)).emit('chat:new', damageMessage);
           }
+        }
+
+        if (healing) {
+          const [notation] = spellRoll(data, character, requestedSlot).dice;
+          // «Curar» (70 PG) y «Curación en masa» (700 a repartir) no tiran dados.
+          let amount = Number(notation);
+          if (!Number.isInteger(amount)) {
+            const { roll } = buildServerDamageRoll({
+              components: [{ dice: notation }], label: `Curación de ${data.name}`, actorName: character.name,
+            });
+            amount = roll.total;
+            io.to(roomName(campaignId)).emit('chat:new',
+              insertMessage({ campaignId, userId: user.id, type: 'roll', body: JSON.stringify(roll) }));
+          }
+          for (const outcome of outcomes) {
+            const { healed, revived } = applyHealing(campaignId, outcome.target, amount);
+            if (spellIndex === 'mass-heal') amount -= healed;
+            if (!healed) continue;
+            io.to(roomName(campaignId)).emit('chat:new', insertMessage({
+              campaignId, userId: user.id, type: 'system',
+              body: `${outcome.target.name} recupera ${healed} PG${revived ? ' y vuelve en sí' : ''}.`,
+            }));
+            publicOutcomes.push({ name: outcome.target.name, healed, revived });
+          }
+          break;
         }
 
         for (const outcome of outcomes) {
@@ -4619,7 +4792,7 @@ export function setupSockets(io) {
 
       // Atacar (tirada + daño) es la acción del turno: se gasta aquí, ya
       // validado el objetivo, para no penalizar un intento inválido
-      const actionSpend = trySpendAction(campaignId, checked.character.id);
+      const actionSpend = trySpendAttack(campaignId, checked.character, { loading: weaponData.loading });
       if (!actionSpend.ok) return cb?.({ error: actionSpend.error });
       // La ayuda recibida se gasta con este ataque si le dio ventaja
       consumeHelpIfUsed(attackerCombatant, effects);
@@ -4982,12 +5155,12 @@ export function setupSockets(io) {
 
     // El dueño pulsa «Tirar» (o el DM adelanta una ajena: «Tirar ya»). El
     // servidor tira en ese instante; el cliente nunca manda el número.
-    socket.on('tirada:resolver', ({ campaignId, id }, cb) => {
+    socket.on('tirada:resolver', ({ campaignId, id, rechazar = false }, cb) => {
       const membership = getMembership(campaignId, user.id);
       if (!membership) return cb?.({ error: 'No perteneces a esta campaña' });
       const pending = pendingRolls.listar(campaignId, { isDm: true }).find((item) => item.id === Number(id));
       if (!pending) return cb?.({ error: 'Esa tirada ya no está pendiente' });
-      cb?.(pendingRolls.resolver(id, { userId: user.id, isDm: membership.role === 'dm' }));
+      cb?.(pendingRolls.resolver(id, { userId: user.id, isDm: membership.role === 'dm', rechazar: rechazar === true }));
     });
 
     // «Tirar ya» por todas (o por varias) las pendientes de la mesa: solo el DM.
@@ -5078,7 +5251,9 @@ export function setupSockets(io) {
           evaluar: (roll) => (dc == null ? null : roll.total >= dc),
           publish: (roll) => {
             const success = dc == null ? null : roll.total >= dc;
-            results.push({ name: character.name, total: roll.total, success });
+            const previous = results.findIndex((result) => result.id === character.id);
+            results.splice(previous < 0 ? results.length : previous, previous < 0 ? 0 : 1,
+              { id: character.id, name: character.name, total: roll.total, success });
             const outcome = checkOutcome({
               success,
               dc,
@@ -5093,6 +5268,7 @@ export function setupSockets(io) {
               body: JSON.stringify(rollWithOutcome({ ...roll, kind: 'check' }, outcome)),
             });
             io.to(roomName(campaignId)).emit('chat:new', message);
+            return success;
           },
         });
       });

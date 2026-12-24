@@ -12,8 +12,8 @@ import { resetDeathSaves, startDeathSaves } from '../services/turnEconomy.js';
 import { DEATH_STATES } from '../services/combatLifecycle.js';
 import { computeArmorClass, validateInventory } from '../rules/equipment.js';
 import { wearingUnproficientArmor } from '../rules/proficiency.js';
-import { spellDataForCharacter, spellRoll } from '../services/characterSpells.js';
-import { adjustSlots, castNarration, chooseSlot, slotState, spendSlot } from '../services/spellSlots.js';
+import { lastCast, spellDataForCharacter, spellRoll } from '../services/characterSpells.js';
+import { adjustSlots, castNarration, chooseSlot, rememberCast, slotState, spendSlot } from '../services/spellSlots.js';
 import { combatProficienciesForClass } from '../services/classProficiencies.js';
 import {
   canLevelUp,
@@ -22,6 +22,10 @@ import {
   levelUpCharacter,
   levelUpPreview,
 } from '../services/leveling.js';
+import { classLevel } from '../services/classProgression.js';
+import { spellChoiceLimits } from '../rules/spellChoices.js';
+import { healingSpellIndexes } from '../services/healing.js';
+import { resourcesFor } from '../services/classResources.js';
 import { restStateFor, spendHitDice } from '../services/rest.js';
 
 export const charactersRouter = Router();
@@ -44,11 +48,25 @@ const JSON_FIELDS = [
 const ABILITY_KEYS = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
 const DM_CATEGORIES = new Set(['enemigo', 'jefe', 'pnj']);
 
+function spellResources(row) {
+  return { spell_slots: slotState(row), last_cast: lastCast(row) };
+}
+
+// La mesa tiene que saber qué conjuros curan sin pedir uno a uno el compendio.
+function withHealing(spells) {
+  if (!spells.known?.length) return spells;
+  const healing = healingSpellIndexes();
+  return { ...spells, known: spells.known.map((spell) =>
+    String(spell.index).startsWith('custom:') ? spell : { ...spell, heals: healing.has(spell.index) }) };
+}
+
 function serialize(row) {
   const c = { ...row, visual: tableMiniature(row) };
   for (const f of JSON_FIELDS) c[f] = JSON.parse(row[f]);
+  if (c.kind === 'pj') c.spells = withHealing(c.spells);
   // Calculado: null significa que esta ficha lanza sin límite de espacios.
-  c.spell_slots = slotState(row);
+  Object.assign(c, spellResources(row));
+  c.class_resources = resourcesFor(row);
   return c;
 }
 
@@ -165,6 +183,8 @@ charactersRouter.post('/:id/lanzar', (req, res) => {
   if (slot.error) return res.status(400).json({ error: slot.error });
 
   const remaining = spendSlot(row.id, slot.level);
+  // Un conjuro de ataque queda abierto: su daño se tira después.
+  if (slot.level) rememberCast(row.id, data.attack_type ? { spellIndex: req.body.spellIndex, slotLevel: slot.level } : null);
   if (row.campaign_id && slot.level > 0) {
     postSystemMessage(row.campaign_id, castNarration(row.name, data, slot.level, remaining), { hidden: row.kind === 'boss', userId: req.user.id });
     notifyCharacter(row.campaign_id, row.id);
@@ -172,7 +192,7 @@ charactersRouter.post('/:id/lanzar', (req, res) => {
   res.json({
     slotLevel: slot.level,
     remaining,
-    spellSlots: slotState(db.prepare('SELECT * FROM characters WHERE id = ?').get(row.id)),
+    resources: spellResources(db.prepare('SELECT * FROM characters WHERE id = ?').get(row.id)),
     roll: spellRoll(data, row, slot.level),
   });
 });
@@ -182,11 +202,14 @@ charactersRouter.put('/:id/espacios', (req, res) => {
   const row = db.prepare('SELECT * FROM characters WHERE id = ?').get(req.params.id);
   if (!row) return res.status(404).json({ error: 'Personaje no encontrado' });
   if (!slotAdjuster(row, req.user.id)) return res.status(403).json({ error: 'Solo el DM ajusta los espacios de conjuro' });
+  const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 120) : '';
+  if (!reason) return res.status(400).json({ error: 'Escribe el motivo del ajuste' });
   const result = adjustSlots(row, req.body?.level, req.body?.used);
   if (result.error) return res.status(400).json({ error: result.error });
-  postSystemMessage(row.campaign_id, `El DM ajusta los espacios de ${row.name}: nivel ${result.level}, quedan ${result.total - result.used} de ${result.total}.`, { userId: req.user.id });
+  const author = db.prepare('SELECT display_name FROM users WHERE id = ?').get(req.user.id).display_name;
+  postSystemMessage(row.campaign_id, `${author} ajusta los espacios de ${row.name}: nivel ${result.level}, de ${result.total - result.before} a ${result.total - result.used} de ${result.total}. Motivo: ${reason}`, { userId: req.user.id });
   notifyCharacter(row.campaign_id, row.id);
-  res.json({ spellSlots: slotState(db.prepare('SELECT * FROM characters WHERE id = ?').get(row.id)) });
+  res.json({ resources: spellResources(db.prepare('SELECT * FROM characters WHERE id = ?').get(row.id)) });
 });
 
 // Subir de nivel (Fase D): solo hasta donde el DM haya concedido, y con los
@@ -332,6 +355,34 @@ const UPDATABLE = {
 // Requisitos mínimos para marcar un personaje como completo: identidad y
 // elecciones esenciales ya hechas. No repite el motor de reglas del asistente,
 // solo evita guardar un "completo" a medias por un error de cliente.
+function startingSpellsError(character) {
+  const parse = (value) => (typeof value === 'string' ? JSON.parse(value || '{}') : value ?? {});
+  const known = (parse(character.spells).known ?? []).filter((spell) => !String(spell.index).startsWith('custom:'));
+  const levelRow = classLevel(character.class_index, character.level);
+  if (!known.length || !levelRow) return null;
+  const limits = spellChoiceLimits({
+    classIndex: character.class_index,
+    level: character.level,
+    abilities: parse(character.abilities),
+    levelRow,
+  });
+  if (!limits) return 'Tu clase no lanza conjuros a este nivel';
+  const definition = db.prepare("SELECT name_es, name_en, data FROM srd_entries WHERE category = 'spells' AND idx = ?");
+  const counts = { trucos: 0, conjuros: 0 };
+  for (const { index } of known) {
+    const entry = definition.get(index);
+    if (!entry) return 'Hay un conjuro que no está en el compendio';
+    const { level, classes } = JSON.parse(entry.data);
+    const name = entry.name_es || entry.name_en;
+    if (!classes?.some((option) => option.index === character.class_index)) return `${name} no está en la lista de tu clase`;
+    if (level > limits.maxLevel) return `${name} es de un nivel que todavía no alcanzas`;
+    counts[level ? 'conjuros' : 'trucos'] += 1;
+  }
+  if (counts.trucos > limits.cantrips) return `Tu clase elige ${limits.cantrips} trucos a este nivel`;
+  if (counts.conjuros > limits.spells) return `Tu clase elige ${limits.spells} conjuros a este nivel`;
+  return null;
+}
+
 function canComplete(row, updates) {
   const merged = { ...row, ...updates };
   return (
@@ -391,6 +442,14 @@ charactersRouter.put('/:id', (req, res) => {
     });
   }
 
+  // Conjuros de creación: la ficha no puede terminarse con más de los que su
+  // clase concede a ese nivel, ni con conjuros ajenos. Los de la biblioteca
+  // propia quedan a criterio de la mesa.
+  if (plainUpdates.status === 'complete' && row.status !== 'complete' && row.kind !== 'boss') {
+    const spellError = startingSpellsError({ ...row, ...plainUpdates });
+    if (spellError) return res.status(400).json({ error: spellError });
+  }
+
   // Competencia de armas/armaduras derivada (Fase B): la concede la clase, no
   // el cliente. El asistente las manda para poder pintarlas mientras rellena
   // la ficha, pero aquí se vuelven a resolver desde el compendio; si no, un
@@ -432,8 +491,8 @@ charactersRouter.put('/:id', (req, res) => {
   // Los espacios gastados son del servidor: la ficha guarda el grimorio entero
   // y su copia puede ir por detrás de lo lanzado en la mesa.
   if (row.kind !== 'boss' && plainUpdates.spells) {
-    const { slots, slotsUsed } = JSON.parse(row.spells || '{}');
-    values[updates.indexOf('spells = ?')] = JSON.stringify({ ...plainUpdates.spells, slots, slotsUsed });
+    const { slots, slotsUsed, lastCast: open } = JSON.parse(row.spells || '{}');
+    values[updates.indexOf('spells = ?')] = JSON.stringify({ ...plainUpdates.spells, slots, slotsUsed, lastCast: open });
   }
 
   // CA derivada (Fase A): cualquier cambio que pueda afectarla se recalcula
@@ -475,7 +534,7 @@ charactersRouter.put('/:id', (req, res) => {
   // Curarse o cambiar HP/CA desde la ficha refresca las barras del tablero
   if (
     updated.campaign_id &&
-    ['hp_current', 'hp_max', 'ac', 'name', 'speed', 'darkvision', 'miniature', 'inventory', 'class_index', 'race_index'].some((k) => k in plainUpdates)
+    ['campaign_id', 'hp_current', 'hp_max', 'ac', 'name', 'speed', 'darkvision', 'miniature', 'inventory', 'class_index', 'race_index'].some((k) => k in plainUpdates)
   ) {
     notifyCampaignMap(updated.campaign_id);
   }

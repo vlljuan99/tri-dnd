@@ -84,6 +84,14 @@ export function withCastingModifier(notation, character) {
   return String(notation).replace(/\+\s*MOD\b/i, modifier >= 0 ? `+ ${modifier}` : `- ${Math.abs(modifier)}`);
 }
 
+/** Lanzamiento de la ficha cuyo ataque y daño aún se pueden tirar, o null. */
+export function lastCast(character) {
+  const cast = jsonValue(character.spells, {}).lastCast;
+  if (!cast) return null;
+  const { data, error } = spellDataForCharacter(character, cast.spellIndex);
+  return error ? null : { ...cast, roll: spellRoll(data, character, cast.slotLevel) };
+}
+
 /** Dados de curación o daño con ese espacio, o null si el conjuro no tira ninguno. */
 export function spellRoll(data, character, slotLevel) {
   const heal = data.heal_at_slot_level;

@@ -294,7 +294,7 @@ export function spawnEncounterTransition({
   };
 }
 
-export function spawnRoomEnemies(campaignId, roomIds, { startCombat = true } = {}) {
+export function spawnRoomEnemies(campaignId, roomIds, { startCombat = true, tokenId = null } = {}) {
   if (!roomIds.length) return { added: 0, turnModeActivated: false, encounterStarted: false };
   const placeholders = roomIds.map(() => '?').join(', ');
   const enemies = db
@@ -302,7 +302,8 @@ export function spawnRoomEnemies(campaignId, roomIds, { startCombat = true } = {
       `SELECT * FROM map_tokens WHERE room_id IN (${placeholders})
        AND kind = 'enemigo' AND hidden = 0`
     )
-    .all(...roomIds);
+    .all(...roomIds)
+    .filter((enemy) => tokenId === null || enemy.id === tokenId);
   if (!enemies.length) return { added: 0, turnModeActivated: false, encounterStarted: false };
 
   const tableBefore = db

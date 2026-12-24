@@ -7,6 +7,7 @@ import { AVATAR_UPLOADS_DIR } from '../config.js';
 import { extensionForMimeType } from '../utils/uploads.js';
 import { generateAvatarImage } from '../services/avatarImageGeneration.js';
 import { notifyCampaignMap } from '../services/liveMap.js';
+import { attackNameEs } from '../rules/attackNames.js';
 import { buildMeta, SRD_CATEGORIES, SRD_CATEGORY_KEYS } from '../services/srdShape.js';
 import { searchSrdRows } from '../services/srdSearch.js';
 import {
@@ -172,6 +173,11 @@ function toEntry(row, { full = false } = {}) {
     meta: buildMeta(row.category, data),
   };
   if (full) {
+    if (row.category === 'monsters') {
+      for (const action of data.actions ?? []) {
+        if (Number.isInteger(action.attack_bonus)) action.name_es = attackNameEs(action.name);
+      }
+    }
     entry.data = data;
     entry.descEs = row.desc_es || null;
   }

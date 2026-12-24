@@ -6,16 +6,18 @@ import { validateRaza } from './StepRaza.jsx';
 import { validateCaracteristicas } from './StepCaracteristicas.jsx';
 import { validateCompetencias } from './StepCompetencias.jsx';
 import { validateEquipo } from './StepEquipo.jsx';
+import { validateConjuros } from './StepConjuros.jsx';
 import HelpBlock from './HelpBlock.jsx';
 import StatTooltip from '../StatTooltip.jsx';
 
-export function collectWarnings(char, classDetail, raceDetail = null) {
+export function collectWarnings(char, classDetail, raceDetail = null, spellLimits = null) {
   const warnings = [];
   const stepErrors = [
     validateRaza(char, raceDetail),
     validateClase(char, classDetail),
     validateCaracteristicas(char),
     validateCompetencias(char, classDetail),
+    validateConjuros(char, spellLimits),
     validateIdentidad(char),
   ];
   for (const errs of stepErrors) {
@@ -24,16 +26,16 @@ export function collectWarnings(char, classDetail, raceDetail = null) {
   if (char.inventory.length === 0) {
     warnings.push('El personaje no tiene equipo todavía. Podrás añadirlo después desde la ficha.');
   }
-  if (classDetail?.spellcasting) {
-    warnings.push('Tu clase lanza hechizos: podrás elegir trucos y hechizos conocidos desde la ficha.');
+  if (classDetail?.spellcasting && char.class_index?.startsWith('custom:')) {
+    warnings.push('Tu clase lanza hechizos: elige los trucos y hechizos desde la ficha.');
   }
   const dup = char.skill_proficiencies.filter((v, i, arr) => arr.indexOf(v) !== i);
   if (dup.length > 0) warnings.push('Hay competencias duplicadas en las habilidades elegidas.');
   return warnings;
 }
 
-export default function StepResumen({ char, classDetail, raceDetail, classDisplayName, raceName, campaigns, onFinish, finishing, finishError }) {
-  const warnings = collectWarnings(char, classDetail, raceDetail);
+export default function StepResumen({ char, classDetail, raceDetail, classDisplayName, raceName, campaigns, onFinish, finishing, finishError, spellLimits }) {
+  const warnings = collectWarnings(char, classDetail, raceDetail, spellLimits);
   // Solo bloquean el paso final las advertencias que vienen de datos
   // obligatorios incompletos (identidad, clase, raza, características,
   // competencias); el resto (sin equipo, hechizos pendientes...) son informativas.
@@ -43,6 +45,7 @@ export default function StepResumen({ char, classDetail, raceDetail, classDispla
     validateCaracteristicas(char),
     validateCompetencias(char, classDetail),
     validateEquipo(char, classDetail),
+    validateConjuros(char, spellLimits),
     validateIdentidad(char),
   ].flatMap((e) => Object.values(e));
   const canFinish = requiredErrors.length === 0;
@@ -127,6 +130,13 @@ export default function StepResumen({ char, classDetail, raceDetail, classDispla
         <div>
           <p className="mb-1 text-xs uppercase tracking-wider text-bone/50">Otras competencias</p>
           <p className="text-sm text-bone/70">{char.other_proficiencies.join(', ')}</p>
+        </div>
+      )}
+
+      {char.spells?.known?.length > 0 && (
+        <div>
+          <p className="mb-1 text-xs uppercase tracking-wider text-bone/50">Conjuros</p>
+          <p className="text-sm text-bone/70">{char.spells.known.map((spell) => spell.name).join(', ')}</p>
         </div>
       )}
 

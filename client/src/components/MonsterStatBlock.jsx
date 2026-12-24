@@ -76,7 +76,7 @@ function ActionRow({ action, monsterName, onRoll, overrides = {} }) {
   return (
     <div className="rounded-sm border border-bone/10 bg-night-950/50 p-2">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <span className="font-medium text-bone">{action.name}</span>
+        <span className="font-medium text-bone">{action.name_es ?? action.name}</span>
         {canAttack && (
           <span className="font-mono text-xs text-bone/60">
             {formatModifier(attackBonus)}

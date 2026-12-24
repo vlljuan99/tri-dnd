@@ -28,7 +28,9 @@ export default function TurnResources({ combatant, control }) {
           </span>
         </StatTooltip>
       )}
-      <Chip stat="accion" label="Acción" spent={combatant.actionUsed} />
+      {combatant.attacksLeft > 0
+        ? <Chip stat="accion" label={combatant.attacksLeft === 1 ? 'Queda 1 ataque' : `Quedan ${combatant.attacksLeft} ataques`} />
+        : <Chip stat="accion" label="Acción" spent={combatant.actionUsed} />}
       <Chip stat="adicional" label="Adicional" spent={combatant.bonusUsed} />
       <Chip stat="reaccion" label="Reacción" spent={combatant.reactionAvailable === false} />
     </div>

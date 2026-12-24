@@ -16,6 +16,7 @@ export const ELEMENT_COLORS = {
   radiant: '#ffe9b0',
   slashing: '#d8cfc0',
   thunder: '#8fb6ff',
+  healing: '#94ffb6',
 };
 
 // Violeta arcano: conjuros sin daño tipado (control, ilusión, utilidad…)
@@ -29,6 +30,7 @@ export function elementColor(type) {
 
 /** Tipo de daño de una entrada de conjuro del SRD, o null si no lo tiene. */
 export function spellElement(data) {
+  if (data?.heal_at_slot_level) return 'healing';
   const raw = data?.damage?.damage_type?.index ?? data?.damage?.damage_type?.name;
   if (!raw) return null;
   const key = String(raw).toLowerCase();

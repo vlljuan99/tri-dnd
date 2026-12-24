@@ -74,14 +74,14 @@ export function rangeLabel(geometry) {
  *
  * @returns { state: 'alcance' | 'larga' | 'fuera' | 'sin-vision', label, canAttack }
  */
-export function targetRangeState(distance, geometry, { lineOfSight = true } = {}) {
+export function targetRangeState(distance, geometry, { lineOfSight = true, height = 0 } = {}) {
   if (!Number.isFinite(distance)) return { state: 'fuera', label: 'Sin objetivo', canAttack: false };
   if (!lineOfSight) return { state: 'sin-vision', label: 'Sin línea de visión', canAttack: false };
-  const range = rangeValidation(distance, geometry ?? UNARMED_GEOMETRY);
+  const range = rangeValidation(distance, geometry ?? UNARMED_GEOMETRY, { height });
   if (!range.ok) {
     return {
       state: 'fuera',
-      label: geometry?.ranged ? range.error : `${range.error} · acércate`,
+      label: geometry?.ranged || range.tooHigh ? range.error : `${range.error} · acércate`,
       canAttack: false,
     };
   }

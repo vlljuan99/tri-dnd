@@ -11,6 +11,7 @@ import { canMoveToken } from '../domain/permissions.js';
 import { isOutOfCombat, turnControl } from '../domain/turnControl.js';
 import { CAMERA_KEYS, matchShortcut } from '../domain/shortcuts.js';
 import { targetRangeState, weaponRangeCells } from '../domain/weaponSlots.js';
+import { useMonsterAttacks } from '../hooks/useMonsterAttacks.js';
 import { useCharacterWeapons } from '../hooks/useCharacterWeapons.js';
 import { cellKey } from '../domain/cells.js';
 import { buildBoardWalkable, findBoardPath, reachableWithin, buildBoardElevation } from '../domain/pathfinding.js';
@@ -18,7 +19,7 @@ import { buildBoardWalls } from '../domain/walls.js';
 import { computeBoardVision, hasBoardLineOfSight, sightFrom } from '../domain/vision.js';
 import { spellRangeSquares } from '../domain/combatGeometry.js';
 import { spellArea } from '../domain/spellAreas.js';
-import { previewSpell, spellTargets } from '../domain/hud.js';
+import { canBeHealed, previewSpell, spellTargets } from '../domain/hud.js';
 import {
   FLUID_TYPES,
   fluidEffectSummary,
@@ -161,6 +162,7 @@ export default function TacticalMap({
   clockLabel = '',
   onRest,
   onToggleClock,
+  onRetry = null,
   restBusy = false,
 }) {
   const [selectedTokenId, setSelectedTokenId] = useState(null);
@@ -211,6 +213,10 @@ export default function TacticalMap({
   const [hazardDuration, setHazardDuration] = useState(3);
   const [hazardError, setHazardError] = useState('');
   const [hazardBusy, setHazardBusy] = useState(false);
+  // En táctil, un panel puede aparecer bajo el dedo y recibir el clic del toque
+  // que lo abrió. Un gesto que empieza en el tablero no pulsa botones.
+  const pressedBoard = useRef(false);
+  const spendClassResource = useRoom((s) => s.spendClassResource);
   const [hudNotice, setHudNotice] = useState(null);
   const hudNoticeTimerRef = useRef(null);
   const hudRef = useRef(null);
@@ -297,6 +303,8 @@ export default function TacticalMap({
     selectedToken && combatTarget
       ? spaceDistance(placeOf(selectedToken, map.gridSize), targetCellForAttack)
       : Infinity;
+  const attackHeight = selectedToken && targetCellForAttack
+    ? verticalGap(placeOf(selectedToken, map.gridSize), targetCellForAttack) : 0;
   // Ayudar (Fase 4c): si alguien ayudó al atacante y está a 5 pies del
   // objetivo, el ataque sale con ventaja. Espejo de lo que valida el servidor.
   const attackHelperName = (() => {
@@ -381,12 +389,15 @@ export default function TacticalMap({
 
   useEffect(() => {
     if (!combat.active || !activeToken) return;
+    // En una pantalla estrecha el dragón entero deja tu figura en unos píxeles:
+    // en tu turno mandan las casillas que vas a pulsar.
+    const titan = footprint.size > 0 && !(isOwnCharacterTurn && window.innerWidth < 768);
     setCameraCommand({
       type: 'focus',
       combat: true,
-      titan: footprint.size > 0,
-      x: footprint.size ? dragonToken.position.x : activeToken.position.x,
-      z: footprint.size ? dragonToken.position.z + 5*map.gridSize : activeToken.position.z,
+      titan,
+      x: titan ? dragonToken.position.x : activeToken.position.x,
+      z: titan ? dragonToken.position.z + 5*map.gridSize : activeToken.position.z,
       nonce: `${combat.round}-${combat.turnId}`,
     });
   }, [activeToken?.id, combat.active, combat.round, combat.turnId, footprint.size]);
@@ -477,7 +488,13 @@ export default function TacticalMap({
   // Las armas equipadas viven en el hotbar, no escondidas tras pulsar a un
   // enemigo: se empuña una (clic o tecla 1-4) y el tablero enseña a quién
   // llega. El panel de ataque sigue resolviendo la tirada.
-  const { character: hudCharacter, weapons: hudWeapons, error: hudError, reload: reloadHudCharacter } = useCharacterWeapons(hudCharacterId);
+  const { character: hudCharacter, weapons: heroWeapons, error: hudError, reload: reloadHudCharacter } = useCharacterWeapons(hudCharacterId);
+  // En el turno de un enemigo, el DM tiene sus ataques en la misma barra. El
+  // Primordial no: ataca desde cada parte de su cuerpo, con sus propios mandos.
+  const enemyAttacker = isDm && hudCombatant?.kind === 'enemigo' && !hudCombatant.anatomy ? activeToken : null;
+  const enemyWeapons = useMonsterAttacks(enemyAttacker);
+  const hudWeapons = hudCharacterId ? heroWeapons : enemyWeapons;
+  const attackerToken = hudToken ?? enemyAttacker;
   const helpTargets = combat.combatants.filter((c) =>
     c.id !== hudCombatant?.id && (c.kind === 'pj' || c.kind === 'aliado') && !c.dead);
   const turnKey = `${combat.round}-${combat.turnId}`;
@@ -491,12 +508,12 @@ export default function TacticalMap({
   const aimingWeapon = hudWeapons.find((weapon) => weapon.id === aimingWeaponId) ?? null;
   // Al cambiar de personaje (o quedarte sin esa arma) el apuntado se cae solo.
   useEffect(() => {
-    if (aimingWeaponId && (!hudGate.act.allowed || !hudWeapons.some((weapon) => weapon.id === aimingWeaponId))) {
+    if (aimingWeaponId && (!hudGate.attack.allowed || !hudWeapons.some((weapon) => weapon.id === aimingWeaponId))) {
       setAimingWeaponId(null);
     }
-  }, [aimingWeaponId, hudWeapons, hudGate.act.allowed]);
+  }, [aimingWeaponId, hudWeapons, hudGate.attack.allowed]);
 
-  const aimOrigin = aimingWeapon && hudToken ? placeOf(hudToken, map.gridSize) : null;
+  const aimOrigin = aimingWeapon && attackerToken ? placeOf(attackerToken, map.gridSize) : null;
   // Hasta dónde llega el arma empuñada, con la misma lectura que el alcance de
   // andar pero en su color: contorno del alcance normal y, detrás, el de la
   // distancia larga. Lo recortan los muros y las columnas, así que la sombra
@@ -513,7 +530,7 @@ export default function TacticalMap({
     const states = new Map();
     const checkSight = sightFrom(map, aimOrigin);
     for (const token of map.tokens) {
-      if (!token.visible || token.characterId === hudCharacterId) continue;
+      if (!token.visible || token.id === attackerToken.id) continue;
       if (!token.characterId && token.kind !== 'enemigo' && token.kind !== 'aliado') continue;
       const cell = placeOf(token, map.gridSize);
       const distance = spaceDistance(cell, aimOrigin);
@@ -521,7 +538,7 @@ export default function TacticalMap({
       states.set(token.id, targetRangeState(distance, aimingWeapon.geometry, { lineOfSight }).state);
     }
     return states;
-  }, [aimOrigin?.col, aimOrigin?.row, aimOrigin?.altitude, aimingWeapon, hudCharacterId, map]);
+  }, [aimOrigin?.col, aimOrigin?.row, aimOrigin?.altitude, aimingWeapon, attackerToken?.id, map]);
 
   function closeHudPanels() {
     setInventoryOpen(false);
@@ -542,7 +559,7 @@ export default function TacticalMap({
     closeHudPanels();
     if (weaponId === aimingWeaponId) return;
     setAimingWeaponId(weaponId);
-    if (hudToken) setSelectedTokenId(hudToken.id);
+    if (attackerToken) setSelectedTokenId(attackerToken.id);
   }
 
   // Grid de casillas pisables del tablero (con coste por terreno difícil):
@@ -579,11 +596,13 @@ export default function TacticalMap({
     if (!next) return setSpellCast(null);
     const area = spellArea(next.data);
     const centered = spellRangeSquares(next.data) === 0 && area && !['cone', 'line', 'cube'].includes(area.type);
+    // La curación de grupo sin plantilla elige sola a los heridos a la vista.
+    const party = next.spell.heals && !area && /^mass-/.test(next.spell.index);
     setSpellCast({
       ...next,
-      area,
-      aim: centered && spellOrigin ? { x: spellOrigin.col, y: spellOrigin.row } : null,
-      target: null,
+      area, party,
+      aim: (centered || party) && spellOrigin ? { x: spellOrigin.col, y: spellOrigin.row, altitude: spellOrigin.altitude } : null,
+      target: party ? { kind: 'personaje', id: hudCharacterId } : null,
       targetTokenId: null,
     });
     setSpellOpen(true);
@@ -603,11 +622,17 @@ export default function TacticalMap({
     // El área también tiene altura: fuera de ella se pasa por encima o por debajo.
     const height = { altitude: spellRangeSquares(spellCast.data) === 0 ? spellOrigin.altitude : spellCast.aim.altitude ?? 0 };
     const inHeight = (token, tall = 0) => verticalGap(height, { altitude: token.altitude, tall }) <= (spellCast.area?.size ?? 0);
-    const affected = spellCast.area
+    const wounded = (token) => canBeHealed(token) && !(token.hp >= token.hpMax);
+    const affected = spellCast.party
+      ? map.tokens.filter((token) => token.visible && wounded(token) && previewSpell(map, spellOrigin,
+          { ...spellCast, aim: { x: worldToGrid(token.position, map.gridSize).col, y: worldToGrid(token.position, map.gridSize).row, altitude: token.altitude } }).validation.ok)
+        .sort((a, b) => a.hp / a.hpMax - b.hp / b.hpMax).slice(0, 6)
+      : spellCast.area
       ? map.tokens
           .filter((token) => {
             if (!token.visible) return false;
             if (!token.characterId && token.kind !== 'enemigo' && token.kind !== 'aliado') return false;
+            if (spellCast.spell.heals && !wounded(token)) return false;
             const cell = worldToGrid(token.position, map.gridSize);
             if (token === dragonToken && footprint.size) return inHeight(token, bodyHeight) && [...footprint.keys()].some(key => keys.has(key));
             return inHeight(token) && keys.has(`${cell.col},${cell.row}`);
@@ -615,8 +640,9 @@ export default function TacticalMap({
       : spellCast.target
         ? map.tokens.filter((token) => token.visible && token.id === spellCast.targetTokenId)
         : [];
-    const affectedNames = affected.map((token) => token.name);
-    const allies = affected.filter((token) => token.characterId || token.kind === 'aliado');
+    const heals = spellCast.spell.heals;
+    const affectedNames = affected.map((token) => heals && token.hpMax ? `${token.name} (${token.hp}/${token.hpMax} PG)` : token.name);
+    const allies = heals ? [] : affected.filter((token) => token.characterId || token.kind === 'aliado');
     const trace = shotTrace(map, spellOrigin, { col: spellCast.aim.x, row: spellCast.aim.y });
     return {
       validation,
@@ -916,6 +942,7 @@ export default function TacticalMap({
         .finally(() => setHazardBusy(false));
       return;
     }
+    if (spellCast?.party) return;
     if (spellCast?.data) {
       const cell = worldToGrid(point, map.gridSize);
       setSpellCast((current) => ({
@@ -1007,7 +1034,7 @@ export default function TacticalMap({
     if (part && !spellCast?.area) {
       const zone = dragon.anatomy.parts.find(p => p.id === part);
       if (zone?.state === 'inutilizada') return showHudNotice(zone.name + ' inutilizada');
-      if (!spellCast && hudToken && hudGate.act.allowed) {
+      if (!spellCast && hudToken && hudGate.attack.allowed) {
         setAimPart(part);
         setSelectedTokenId(hudToken.id);
         setMovePreview(null);
@@ -1022,6 +1049,11 @@ export default function TacticalMap({
       const creature = Boolean(
         clicked.characterId || (clicked.serverId && ['enemigo', 'aliado'].includes(clicked.kind))
       );
+      if (spellCast.party) return;
+      if (spellCast.spell.heals && !spellCast.area && !canBeHealed(clicked)) {
+        setSpellError('Elige a alguien de tu grupo para curarlo.');
+        return;
+      }
       if (!spellCast.area && !creature) {
         setSpellError('Ese conjuro necesita una criatura como objetivo.');
         return;
@@ -1111,7 +1143,7 @@ export default function TacticalMap({
     // para quien no acierte a pulsar la ficha en el tablero.
     const enemy = token.characterId
       ? token.characterId !== hudCharacterId
-      : token.kind === 'enemigo' || token.kind === 'aliado';
+      : token.id !== attackerToken?.id && (token.kind === 'enemigo' || token.kind === 'aliado');
     if (aimingWeapon && enemy) {
       setCombatTarget(token);
       setMovePreview(null);
@@ -1260,7 +1292,15 @@ export default function TacticalMap({
   const hasContextActions = canMakeSelectedFall || canShowSelectedVision;
 
   return (
-    <section className="relative min-h-0 flex-1 overflow-hidden bg-night-950">
+    <section className="relative min-h-0 flex-1 overflow-hidden bg-night-950"
+      onPointerDownCapture={(event) => { pressedBoard.current = event.target.tagName === 'CANVAS'; }}
+      onClickCapture={(event) => {
+        // `detail` es 0 con teclado o lector de pantalla, que no pasan por aquí.
+        if (event.detail > 0 && pressedBoard.current && event.target.closest('button,a,select,label,input')) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      }}>
       <CanvasErrorBoundary>
         <TacticalMapCanvas
           map={map}
@@ -1345,7 +1385,7 @@ export default function TacticalMap({
       <BossIntro />
       {/* Fase 4 (añadido): susurro recibido y resumen del combate */}
       <WhisperNote />
-      <CombatSummary />
+      <CombatSummary onRetry={onRetry} />
       {/* Fase 4c: tu turno a las puertas de la muerte, con toda la tensión */}
       {hudCombatant?.dying &&
         !hudCombatant.deathSaveRolled &&
@@ -1576,7 +1616,7 @@ export default function TacticalMap({
           )}
           {dragonToken && hudToken && !combatTarget && !spellOpen && !inventoryOpen && !measureMode && !sheetOpen && (
             <button type="button" className="pointer-events-auto rounded-sm border border-orange-400/50 bg-night-950/95 px-3 py-1.5 text-xs text-gold shadow-xl hover:border-gold"
-              disabled={!hudGate.act.allowed}
+              disabled={!hudGate.attack.allowed}
               onClick={() => {
                 setSelectedTokenId(hudToken.id);
                 setCombatTarget(dragonToken);
@@ -1706,7 +1746,7 @@ export default function TacticalMap({
           target={combatTarget}
           attackerCombatant={selectedCombatant}
           targetCombatant={targetCombatant}
-          distance={attackDistance}
+          distance={attackDistance} height={attackHeight}
           highGround={selectedHasHighGround}
           lineOfSight={attackLineOfSight} trace={aimLine}
           weaponId={aimingWeaponId}
@@ -1730,10 +1770,11 @@ export default function TacticalMap({
           distanceFrom={selectedCombatant?.anatomy?.zones
             ? (origins) => originDistance(map, footprint, origins, placeOf(combatTarget, map.gridSize))
             : null}
-          distance={attackDistance}
+          distance={attackDistance} height={attackHeight}
           highGround={selectedHasHighGround}
           lineOfSight={attackLineOfSight} trace={aimLine}
           helpedBy={attackHelperName}
+          armedId={selectedToken.id === enemyAttacker?.id ? aimingWeaponId : null}
           onClose={() => setCombatTarget(null)}
         />
       )}
@@ -1951,7 +1992,7 @@ export default function TacticalMap({
                 if (!combatTarget) closeHudPanels();
                 showHudNotice(message);
               }}
-              hasToken={Boolean(hudToken)}
+              hasToken={Boolean(attackerToken)}
               shortcutsEnabled={!inventoryOpen && !spellOpen && !sheetOpen && !notesOpen && !helpPickerOpen && !endTurnConfirm && !requestRollOpen}
               panelOpen={spellOpen ? 'spells' : inventoryOpen ? 'inventory' : null}
               token={hudDisplay}
@@ -1995,6 +2036,10 @@ export default function TacticalMap({
                 const resp = await specialAction(hudCombatant.id, kind);
                 if (resp?.error) showHudNotice(resp.error);
               }}
+              onClassResource={async (resource) => {
+                const resp = await spendClassResource(hudCharacterId, resource);
+                if (resp?.error) showHudNotice(resp.error);
+              }}
               // Salvación de muerte de un PJ agonizante mostrado en el HUD
               onDeathSave={rollHudDeathSave}
               // Ficha/Inventario son conceptos de personaje: no existen para un
@@ -2009,7 +2054,7 @@ export default function TacticalMap({
               onAimWeapon={aimWeapon}
               target={
                 combatTarget
-                  ? { name: combatTarget.name, distance: attackDistance, lineOfSight: attackLineOfSight }
+                  ? { name: combatTarget.name, distance: attackDistance, height: attackHeight, lineOfSight: attackLineOfSight }
                   : null
               }
               canSearchTraps={!isDm && Boolean(ownCharacterId) && hudCharacterId === ownCharacterId}

@@ -14,6 +14,7 @@ import { initialCampaignScreen } from '../../../lib/gameContext.js';
 import { GameLoading, SceneFade, Sigil } from '../../main-menu/GameArt.jsx';
 import { rememberTable } from '../../main-menu/menu.js';
 import { play } from '../../../lib/sfx/index.js';
+import { ChooseCharacter, DefeatNotice, LevelUpNotice } from '../components/TableNotices.jsx';
 
 export default function CampaignGamePage() {
   const { id } = useParams();
@@ -45,13 +46,16 @@ export default function CampaignGamePage() {
   const [floorId, setFloorId] = useState(null);
   const [playerView, setPlayerView] = useState(false);
   const combat = useRoom((s) => s.combat);
+  const combatSummary = useRoom((s) => s.combatSummary);
   const isDm = campaign?.role === 'dm';
   const isSolo = Boolean(campaign?.soloMode);
+  const isPlayer = Boolean(campaign) && !isDm && !isSolo;
   const ownCharacterId = campaignCharacters.find((c) => c.user_id === user?.id)?.id ?? null;
   const playerCount = campaignMembers.filter((m) => m.role === 'jugador').length;
   const activeCombatant = combat.active
     ? combat.combatants.find((c) => c.id === combat.turnId) ?? null
     : null;
+  const ownCombatant = combat.combatants.find((c) => c.characterId && c.characterId === ownCharacterId);
   const isMyTurn = Boolean(activeCombatant && ownCharacterId && activeCombatant.characterId === ownCharacterId);
 
   async function toggleDirector() {
@@ -101,6 +105,12 @@ export default function CampaignGamePage() {
     };
   }, [campaignId, user.id]);
 
+  async function loadCharacters() {
+    const { characters, members } = await api(`/campaigns/${campaignId}`);
+    setCampaignCharacters(characters ?? []);
+    setCampaignMembers(members ?? []);
+  }
+
   const {
     map,
     loading: mapLoading,
@@ -149,6 +159,18 @@ export default function CampaignGamePage() {
       setDirectorError(error.message || 'No se pudo descansar.');
     } finally {
       setRestBusy(false);
+    }
+  }
+
+  // Aventura en solitario terminada en derrota: el servidor monta otra vez el
+  // tablero y avisa por socket del mapa y del combate nuevos.
+  async function retry() {
+    try {
+      await api(`/campaigns/${campaignId}/reintentar`, { method: 'POST' });
+      setFloorId(null);
+      return null;
+    } catch (error) {
+      return error.message || 'No se pudo reintentar la aventura.';
     }
   }
 
@@ -398,6 +420,18 @@ export default function CampaignGamePage() {
         </p>
       )}
 
+      {isSolo && !combat.active && !combatSummary && ['stable', 'dead'].includes(ownCombatant?.deathState) && (
+        <DefeatNotice onRetry={retry} />
+      )}
+      {ownCharacterId && !combatSummary && <LevelUpNotice characterId={ownCharacterId} />}
+      {isPlayer && !ownCharacterId && (
+        <ChooseCharacter
+          campaignId={campaignId}
+          startingLevel={campaign.startingLevel}
+          onJoined={loadCharacters}
+        />
+      )}
+
       <SceneFade key={screen} className="flex min-h-0 flex-1 flex-col">
         {renderBody()}
       </SceneFade>
@@ -604,6 +638,7 @@ export default function CampaignGamePage() {
         restBusy={restBusy}
         onRest={rest}
         onToggleClock={toggleClock}
+        onRetry={isSolo ? retry : null}
       />
     );
   }

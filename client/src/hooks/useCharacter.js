@@ -45,11 +45,11 @@ export function useCharacter(id) {
   // Un conjuro, un descanso o el DM han cambiado los espacios desde fuera. Se
   // toma solo ese dato para no pisar lo que se esté editando.
   const resourceVersion = useRoom((s) => s.resourceVersions[id] ?? 0);
-  const setSpellSlots = useCallback((slots) => setChar((c) => c && { ...c, spell_slots: slots }), []);
+  const setResources = useCallback(({ spell_slots, last_cast }) => setChar((c) => c && { ...c, spell_slots, last_cast }), []);
   useEffect(() => {
     if (!resourceVersion) return;
-    api(`/characters/${id}`).then(({ character }) => setSpellSlots(character.spell_slots)).catch(() => {});
-  }, [id, resourceVersion, setSpellSlots]);
+    api(`/characters/${id}`).then(({ character }) => setResources(character)).catch(() => {});
+  }, [id, resourceVersion, setResources]);
 
   // Lanzar un conjuro recién preparado espera a que el servidor lo sepa.
   function flush() {
@@ -79,5 +79,5 @@ export function useCharacter(id) {
     timerRef.current = setTimeout(flush, 800);
   }
 
-  return { char, editable, saveState, error, patch, leveling, rest, reload, flush, canAdjustSlots, setSpellSlots };
+  return { char, editable, saveState, error, patch, leveling, rest, reload, flush, canAdjustSlots, setResources };
 }

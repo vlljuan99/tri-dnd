@@ -10,7 +10,7 @@ const spells = [
   { index: 'magic-missile', name: 'Proyectil mágico', level: 1, range: '120 feet', damage: { damage_type: { index: 'force' }, damage_at_slot_level: { 1: '3d4 + 3', 2: '4d4 + 4' } } },
   { index: 'fire-bolt', name: 'Descarga de fuego', level: 0, range: '120 feet', attack_type: 'ranged', damage: { damage_type: { index: 'fire' }, damage_at_character_level: { 1: '1d10' } } },
   { index: 'cure-wounds', name: 'Curar heridas', level: 1, range: 'Touch', heal_at_slot_level: { 1: '1d8 + MOD', 2: '2d8 + MOD' } },
-  { index: 'chromatic-orb', name: 'Orbe', level: 1, range: '90 feet', attack_type: 'ranged', damage: { damage_type: { index: 'cold' }, damage_at_slot_level: { 1: '3d8' } } },
+  { index: 'chromatic-orb', name: 'Orbe', level: 1, range: '90 feet', attack_type: 'ranged', damage: { damage_type: { index: 'cold' }, damage_at_slot_level: { 1: '3d8', 2: '4d8' } } },
   { index: 'burning-hands', name: 'Onda', level: 1, range: '60 feet', area_of_effect: { type: 'sphere', size: 20 }, dc: { dc_type: { index: 'dex' }, dc_success: 'half' }, damage: { damage_type: { index: 'thunder' }, damage_at_slot_level: { 1: '2d8' } } },
   { index: 'eyebite', name: 'Mirada penetrante', level: 6, range: 'Self' },
 ];
@@ -87,6 +87,24 @@ test('la ficha gasta espacios, escala la tirada y respeta los descansos', { time
   assert.deepEqual(used(cleric), { 2: 1 });
 }));
 
+test('el ataque lanzado desde la ficha sigue abierto al recargar y no se cobra otra vez', { timeout: 40000 }, () => setup(async ({ campaignId, create, asDm, asPlayer, cast, used }) => {
+  const cleric = create('Bera', 'cleric', 3);
+  const open = async () => (await asPlayer('GET', `/characters/${cleric}`)).body.character;
+  await cast(cleric, 'chromatic-orb', 2);
+  const expected = { spellIndex: 'chromatic-orb', slotLevel: 2, roll: { kind: 'dano', dice: ['4d8'] } };
+  const reopened = await open();
+  assert.deepEqual(reopened.last_cast, expected);
+  await cast(cleric, 'fire-bolt');
+  await asPlayer('PUT', `/characters/${cleric}`, { spells: { ...reopened.spells, lastCast: { spellIndex: 'chromatic-orb', slotLevel: 9 } } });
+  assert.deepEqual((await open()).last_cast, expected, 'ni un truco ni un guardado lo cambian');
+  assert.deepEqual(used(cleric), { 2: 1 });
+  await cast(cleric, 'cure-wounds');
+  assert.equal((await open()).last_cast, null, 'otro conjuro lo cierra');
+  await cast(cleric, 'chromatic-orb');
+  await asDm('POST', `/campaigns/${campaignId}/descanso`, { tipo: 'largo' });
+  assert.equal((await open()).last_cast, null);
+}));
+
 test('pacto, arcanos, clases sin espacios y fichas sin límite', { timeout: 40000 }, () => setup(async ({ db, create, cast, used, asPlayer }) => {
   // El pacto lanza siempre a su nivel y no se rellena al subir.
   const warlock = create('Vex', 'warlock', 2);
@@ -138,9 +156,14 @@ test('el tablero gasta igual, y solo el DM corrige a mano', { timeout: 40000 }, 
 
   const url = `/characters/${mage}/espacios`;
   assert.equal((await asPlayer('PUT', url, { level: 1, used: 0 })).status, 403);
-  assert.equal((await asDm('PUT', url, { level: 1, used: 4 })).status, 400);
-  assert.equal((await asDm('PUT', url, { level: 1, used: 1 })).status, 200);
-  assert.equal(last(), 'El DM ajusta los espacios de Elda: nivel 1, quedan 2 de 3.');
+  const other = await registerUser(server.baseUrl, { username: 'otra-mesa' });
+  await apiFetch(server.baseUrl, other, 'POST', '/api/campaigns', { campaignType: 'campana', name: 'Otra' });
+  assert.equal((await apiFetch(server.baseUrl, other, 'PUT', `/api${url}`, { level: 1, used: 0, reason: 'x' })).status, 403);
+  assert.equal((await asDm('PUT', url, { level: 1, used: 1, reason: '  ' })).body.error, 'Escribe el motivo del ajuste');
+  assert.equal((await asDm('PUT', url, { level: 1, used: 4, reason: 'x' })).status, 400);
+  assert.deepEqual(used(mage), { 1: 3 });
+  assert.equal((await asDm('PUT', url, { level: 1, used: 1, reason: 'Amuleto' })).status, 200);
+  assert.equal(last(), `${db.prepare("SELECT display_name AS name FROM users WHERE username='direccion'").get().name} ajusta los espacios de Elda: nivel 1, de 0 a 2 de 3. Motivo: Amuleto`);
   assert.deepEqual(used(mage), { 1: 1 });
   assert.equal((await asDm('GET', `/characters/${mage}`)).body.canAdjustSlots, true);
   assert.equal((await asPlayer('GET', `/characters/${mage}`)).body.canAdjustSlots, false);

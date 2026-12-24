@@ -102,7 +102,7 @@ export default function AttackPanel({
   // Arma empuñada desde el hotbar: abre el panel con ella arriba y marcada,
   // para no volver a buscarla en la lista.
   weaponId = null,
-  distance = Infinity,
+  distance = Infinity, height = 0,
   highGround = false,
   lineOfSight = true, trace,
   // Ayudar (Fase 4c): nombre de quien ayuda si está a 5 pies del objetivo
@@ -154,7 +154,7 @@ export default function AttackPanel({
     const geometry = row.unarmed
       ? { ranged: false, reach: 1, normalRange: null, longRange: null }
       : weaponGeometry(row.weapon, { thrown });
-    const range = rangeValidation(distance, geometry);
+    const range = rangeValidation(distance, geometry, { height });
     const attackerConditions = [
       ...(attackerCombatant?.conditions ?? []),
       ...(attackerCombatant?.downed ? ['inconsciente'] : []),
@@ -183,7 +183,7 @@ export default function AttackPanel({
     const geometry = row.unarmed
       ? { ranged: false, reach: 1, normalRange: null, longRange: null }
       : weaponGeometry(row.weapon, { thrown });
-    const range = rangeValidation(distance, geometry);
+    const range = rangeValidation(distance, geometry, { height });
     if (!range.ok) {
       setError(range.error);
       return;
@@ -365,7 +365,7 @@ export default function AttackPanel({
           const geometry = row.unarmed
             ? { ranged: false, reach: 1, normalRange: null, longRange: null }
             : weaponGeometry(row.weapon, { thrown });
-          const range = rangeValidation(distance, geometry);
+          const range = rangeValidation(distance, geometry, { height });
           const geometryBlocked = !range.ok || !lineOfSight;
           const automaticReasons =
             automaticEffects.advantage === 'adv'

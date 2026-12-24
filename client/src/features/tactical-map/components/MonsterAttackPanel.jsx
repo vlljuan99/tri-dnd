@@ -24,7 +24,7 @@ function isRangedAction(action) {
 // Acciones atacables del monstruo, con los deltas de la variante por
 // instancia (Fase 17) ya aplicados — mismo cálculo que MonsterStatsContent,
 // pero aquí cada fila lleva además el flag de adyacencia para el ataque real.
-function buildRowsFromMonster(data, overrides) {
+export function buildRowsFromMonster(data, overrides) {
   const atkDelta = Number.isInteger(overrides.attackBonus) ? overrides.attackBonus : 0;
   const dmgDelta = Number.isInteger(overrides.damageBonus) ? overrides.damageBonus : 0;
   return (data.actions ?? [])
@@ -45,7 +45,7 @@ function buildRowsFromMonster(data, overrides) {
       return {
         id: `action-${i}`,
         actionName: action.name,
-        name: action.name,
+        name: action.name_es ?? action.name,
         attackBonus: canAttack ? action.attack_bonus + atkDelta : null,
         damageOptions,
         melee: !isRangedAction(action),
@@ -93,13 +93,15 @@ export default function MonsterAttackPanel({
   target,
   attackerCombatant,
   targetCombatant,
-  distance = Infinity,
+  distance = Infinity, height = 0,
   // El dragón golpea desde la parte que ataca, no desde su centro
   distanceFrom = null,
   highGround = false,
   lineOfSight = true, trace,
   // Ayudar (Fase 4c): nombre de quien ayuda si está a 5 pies del objetivo
   helpedBy = null,
+  // Ataque elegido en la barra; con un Multiataque en curso se ven todos
+  armedId = null,
   onClose,
 }) {
   const attackMarker = useRoom((s) => s.attackMarker);
@@ -159,7 +161,7 @@ export default function MonsterAttackPanel({
   // Mientras dura un golpe solo se ve esa acción; con el Multiataque a medias
   // vuelven todas para elegir el siguiente.
   const attackLeft = hasAttackLeft({ combatActive, combatant: attackerCombatant, multiattackState });
-  const rows = visibleAttackRows(allRows, { feedback, attackLeft });
+  const rows = visibleAttackRows(allRows, { feedback, attackLeft, armedId: multiattackState?.planId || selectedPlanId ? null : armedId });
   const spent = combatActive && attackerCombatant?.actionUsed && !attackLeft;
   const showAttackControls = !spent && canStartAttack({ feedback, attackLeft });
   const multiattackPlans = data ? buildMultiattackPlans(data) : [];
@@ -212,7 +214,7 @@ export default function MonsterAttackPanel({
   function effectsFor(row, manualAdvantage = 'none') {
     const geometry = geometryFor(row);
     const distance = distanceOf(row) ?? Infinity;
-    const range = rangeValidation(distance, geometry);
+    const range = rangeValidation(distance, geometry, { height });
     const attackerConditions = [
       ...(attackerCombatant?.conditions ?? []),
       ...(attackerCombatant?.downed ? ['inconsciente'] : []),
@@ -241,7 +243,7 @@ export default function MonsterAttackPanel({
       return;
     }
     const reach = distanceOf(row);
-    const range = rangeValidation(reach ?? 0, geometryFor(row));
+    const range = rangeValidation(reach ?? 0, geometryFor(row), { height });
     if (!range.ok) {
       setError(range.error);
       return;
@@ -486,7 +488,7 @@ export default function MonsterAttackPanel({
           const unavailable = effectivePlan && remaining <= 0;
           const automaticEffects = effectsFor(row, 'none');
           const reach = distanceOf(row);
-          const range = rangeValidation(reach ?? 0, geometryFor(row));
+          const range = rangeValidation(reach ?? 0, geometryFor(row), { height });
           const geometryBlocked = !range.ok || reach == null;
           const automaticReasons =
             automaticEffects.advantage === 'adv'

@@ -15,7 +15,7 @@
 
 export const PLAZO_TIRADA_MS = 8000;
 
-export const TIPOS_TIRADA = ['salvacion', 'iniciativa', 'concentracion', 'prueba', 'habilidad'];
+export const TIPOS_TIRADA = ['salvacion', 'iniciativa', 'concentracion', 'prueba', 'habilidad', 'indomable'];
 
 export function createPendingRolls({
   plazoMs = PLAZO_TIRADA_MS,
@@ -51,6 +51,7 @@ export function createPendingRolls({
       grupoId: entrada.grupoId,
       cd: entrada.revelarCd ? entrada.cd : null,
       plazo: entrada.plazo,
+      opcional: entrada.opcional,
     };
   }
 
@@ -59,6 +60,13 @@ export function createPendingRolls({
     if (!entrada) return null;
     pendientes.delete(id);
     if (entrada.timer) clearTimer(entrada.timer);
+    // Una tirada opcional solo la hace su jugador: si vence el plazo o no está,
+    // se queda sin usar en vez de gastarle el recurso.
+    if (entrada.opcional && motivo !== 'jugador') {
+      avisos.resuelta(publica(entrada), { automatica, motivo, total: null, exito: null });
+      entrada.resolve({ roll: null, automatica, motivo, cancelada: false });
+      return entrada;
+    }
     let roll = null;
     let exito = null;
     try {
@@ -97,6 +105,7 @@ export function createPendingRolls({
     alTirar = null,
     evaluar = null,
     plazo = plazoMs,
+    opcional = false,
   }) {
     if (typeof tirar !== 'function') throw new Error('Una tirada pendiente necesita saber cómo tirarse');
     return new Promise((resolve) => {
@@ -119,6 +128,7 @@ export function createPendingRolls({
         tirar,
         alTirar,
         evaluar,
+        opcional: Boolean(opcional),
         resolve,
         creada: now(),
         plazo: now() + plazo,
@@ -135,12 +145,13 @@ export function createPendingRolls({
   }
 
   /** El dueño pulsa «Tirar»; el DM puede adelantar cualquiera («Tirar ya»). */
-  function resolver(id, { userId, isDm = false } = {}) {
+  function resolver(id, { userId, isDm = false, rechazar = false } = {}) {
     const entrada = pendientes.get(Number(id));
     if (!entrada) return { error: 'Esa tirada ya no está pendiente' };
     const propia = entrada.ownerUserId != null && entrada.ownerUserId === userId;
     if (!propia && !isDm) return { error: 'Esa tirada no es tuya' };
-    cerrar(entrada.id, { automatica: !propia, motivo: propia ? 'jugador' : 'dm' });
+    const rechaza = rechazar && entrada.opcional;
+    cerrar(entrada.id, { automatica: !propia, motivo: rechaza ? 'rechazada' : propia ? 'jugador' : 'dm' });
     return { ok: true };
   }
 

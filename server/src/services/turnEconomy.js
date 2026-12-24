@@ -21,6 +21,7 @@ import {
 import { consumeMonsterAttack, parseMultiattackState } from './monsterActions.js';
 import { syncBossResources } from './bossActions.js';
 import { abilityModifier } from '../rules/abilities.js';
+import { attacksPerAction } from '../rules/classFeatures.js';
 
 let conditionExpirationNotifier = null;
 let turnStartEffectsNotifier = null;
@@ -160,6 +161,7 @@ export function resetCombatantResources(combatantId) {
   // y las salvaciones de muerte NO se tocan aquí (persisten entre turnos).
   db.prepare(
     `UPDATE combatants SET moved_squares = 0, action_used = 0, bonus_used = 0,
+     attacks_left = 0, loading_fired = 0, surged = 0,
      dashed = 0, stance = NULL, multiattack_state = '{}',
      legendary_points = legendary_points_max WHERE id = ?`
   ).run(combatantId);
@@ -227,6 +229,7 @@ export function activateTurnMode(campaignId, { rerollAll = true, deferPj = null 
   scaleDragonsForParty(campaignId);
   db.prepare(
     `UPDATE combatants SET moved_squares = 0, action_used = 0, bonus_used = 0,
+     attacks_left = 0, loading_fired = 0, surged = 0,
      dashed = 0, stance = NULL, reaction_used_round = NULL, death_save_round = NULL,
      multiattack_state = '{}', help_from_id = NULL WHERE campaign_id = ?`
   ).run(campaignId);
@@ -401,6 +404,44 @@ export function trySpendAction(campaignId, characterId) {
   if (!check.gated) return { ok: true };
   if (check.combatant.action_used) return { ok: false, error: 'Ya has usado tu acción este turno' };
   db.prepare('UPDATE combatants SET action_used = 1 WHERE id = ?').run(check.combatant.id);
+  return { ok: true };
+}
+
+// Gasta un ataque del turno. El primero gasta la acción y, con Ataque
+// adicional, deja los demás pendientes: se pueden repartir entre objetivos y
+// moverse entre uno y otro. Un arma de carga solo dispara una vez por acción.
+export function trySpendAttack(campaignId, character, { loading = false } = {}) {
+  const check = checkTurn(campaignId, character.id);
+  if (!check.ok) return check;
+  const row = check.combatant;
+  if (row && conditionsPreventActions(row.conditions)) {
+    return { ok: false, error: 'Tus condiciones actuales te impiden realizar acciones' };
+  }
+  if (!check.gated) return { ok: true };
+  const pending = row.attacks_left > 0;
+  if (!pending && row.action_used) return { ok: false, error: 'Ya has usado tu acción este turno' };
+  if (pending && loading && row.loading_fired) {
+    return { ok: false, error: 'Esa arma necesita recargarse: solo dispara una vez por acción' };
+  }
+  const attacksLeft = pending ? row.attacks_left - 1 : attacksPerAction(character.class_index, character.level) - 1;
+  db.prepare('UPDATE combatants SET action_used = 1, attacks_left = ?, loading_fired = ? WHERE id = ?')
+    .run(attacksLeft, Number(loading || (pending && Boolean(row.loading_fired))), row.id);
+  return { ok: true, attacksLeft };
+}
+
+// Oleada de acción: una acción más en este turno, una sola vez por turno. Los
+// ataques pendientes de la primera no se pierden.
+export function tryActionSurge(campaignId, characterId) {
+  const check = checkTurn(campaignId, characterId);
+  if (!check.ok) return check;
+  if (!check.gated) return { ok: false, error: 'La mesa está en modo libre. No hay acciones que ganar.' };
+  const row = check.combatant;
+  if (conditionsPreventActions(row.conditions)) {
+    return { ok: false, error: 'Tus condiciones actuales te impiden realizar acciones' };
+  }
+  if (row.surged) return { ok: false, error: 'Solo puedes usarla una vez por turno' };
+  if (!row.action_used) return { ok: false, error: 'Todavía tienes tu acción: úsala antes' };
+  db.prepare('UPDATE combatants SET action_used = 0, surged = 1 WHERE id = ?').run(row.id);
   return { ok: true };
 }
 

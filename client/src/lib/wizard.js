@@ -14,7 +14,7 @@ export const ABILITY_METHODS = [
 export const STANDARD_ARRAY = [15, 14, 13, 12, 10, 8];
 export const POINT_BUY_BUDGET = 27;
 export const POINT_BUY_COSTS = Object.freeze({ 8: 0, 9: 1, 10: 2, 11: 3, 12: 4, 13: 5, 14: 7, 15: 9 });
-export const WIZARD_FLOW_VERSION = 2;
+export const WIZARD_FLOW_VERSION = 3;
 // Nombre provisional que pone el servidor al crear el borrador: el asistente
 // lo trata como «sin nombre» para que el paso de identidad lo pida de verdad.
 export const PLACEHOLDER_NAME = 'Nuevo personaje';
@@ -73,17 +73,19 @@ export function validateAbilityAssignment(wizardData = {}) {
 export function restoreWizardDraft(character) {
   const wizardData = character.wizard_data ?? {};
   let step = Number.isInteger(character.wizard_step) ? character.wizard_step : 0;
-  if (wizardData.flowVersion !== WIZARD_FLOW_VERSION) {
-    step = [0, 2, 1, 3, 4, 5, 7][Math.max(0, Math.min(6, step))];
+  // La versión 3 añadió «Conjuros» delante de identidad.
+  if (wizardData.flowVersion === 2) step += step >= 6 ? 1 : 0;
+  else if (wizardData.flowVersion !== WIZARD_FLOW_VERSION) {
+    step = [0, 2, 1, 3, 4, 5, 8][Math.max(0, Math.min(6, step))];
     // El orden nuevo pide la especie antes de clase. Un borrador antiguo no la
     // salta aunque se hubiera detenido precisamente en la elección de clase.
     if (step > 1 && !character.race_index) step = 1;
     if (step > 2 && !character.class_index) step = 2;
-    if (step === 7 && !hasChosenName(character)) step = 6;
+    if (step === 8 && !hasChosenName(character)) step = 7;
   }
   return {
     ...character,
-    wizard_step: Math.max(0, Math.min(7, step)),
+    wizard_step: Math.max(0, Math.min(8, step)),
     wizard_data: { ...wizardData, flowVersion: WIZARD_FLOW_VERSION },
   };
 }

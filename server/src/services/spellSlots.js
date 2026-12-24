@@ -77,12 +77,23 @@ export function spendSlot(characterId, level) {
   return slot.total - used;
 }
 
+/**
+ * Recuerda el último conjuro de ataque lanzado desde la ficha, para poder tirar
+ * su daño tras recargar sin volver a gastar. Con null se olvida.
+ */
+export function rememberCast(characterId, cast) {
+  const { spells } = db.prepare('SELECT spells FROM characters WHERE id = ?').get(characterId);
+  const { lastCast, ...rest } = JSON.parse(spells || '{}');
+  if (!cast && !lastCast) return;
+  db.prepare('UPDATE characters SET spells = ? WHERE id = ?').run(JSON.stringify(cast ? { ...rest, lastCast: cast } : rest), characterId);
+}
+
 export function adjustSlots(character, level, used) {
   const slot = slotAt(character, level);
   if (!slot) return { error: 'Ese personaje no tiene espacios de ese nivel' };
   if (!Number.isInteger(used) || used < 0 || used > slot.total) return { error: `Los gastados van de 0 a ${slot.total}` };
   writeUsed(character, slot, used);
-  return { ...slot, used };
+  return { ...slot, used, before: slot.used };
 }
 
 /** Devuelve los espacios de pacto. Falso si no había ninguno gastado. */

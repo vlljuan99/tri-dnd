@@ -24,6 +24,7 @@ import { useRoom } from '../store/socket.js';
 import SpellCast from '../components/SpellCast.jsx';
 import SpellSlots from '../components/SpellSlots.jsx';
 import SrdPicker from '../components/SrdPicker.jsx';
+import { knownSpell } from '../lib/spellChoices.js';
 import RollCard from '../components/RollCard.jsx';
 import WeaponRow from '../components/WeaponRow.jsx';
 import StatTooltip from '../components/StatTooltip.jsx';
@@ -124,7 +125,8 @@ function NumberField({ label, value, onChange, min = 0, max = 999, disabled, mon
 
 export default function CharacterSheetPage() {
   const { id } = useParams();
-  const { char, editable, saveState, error, patch, leveling, rest, reload, flush, canAdjustSlots, setSpellSlots } = useCharacter(id);
+  const { char, editable, saveState, error, patch, leveling, rest, reload, flush, canAdjustSlots, setResources } = useCharacter(id);
+  const [slotReason, setSlotReason] = useState('');
   const [slotNotice, setSlotNotice] = useState('');
   const [classes, setClasses] = useState([]);
   const [races, setRaces] = useState([]);
@@ -459,22 +461,19 @@ export default function CharacterSheetPage() {
   function addSpell(entry) {
     const known = char.spells.known ?? [];
     if (!known.some((s) => s.index === entry.index)) {
-      const spell = {
-        index: entry.index,
-        name: entry.name,
-        level: entry.meta?.level ?? 0,
-        school: entry.meta?.school,
-        attackType: entry.meta?.attackType ?? null,
-        hasDamage: Boolean(entry.meta?.hasDamage),
-        dc: entry.meta?.dc ?? null,
-        range: entry.meta?.range ?? null,
-        area: entry.meta?.area ?? null,
-        castingTime: entry.meta?.castingTime ?? null,
-      };
-      patch({ spells: { ...char.spells, known: [...known, spell] } });
+      patch({ spells: { ...char.spells, known: [...known, knownSpell(entry)] } });
     }
     setPicker(null);
   }
+
+  // Solo los conjuros que la clase alcanza con sus espacios. Las clases propias
+  // y las que lanzan sin espacios no tienen ese tope.
+  const spellFilters = {
+    ...(char.class_index && !char.class_index.startsWith('custom:') && { class: char.class_index }),
+    ...(char.kind !== 'boss' && char.spell_slots && {
+      maxLevel: Math.max(0, ...char.spell_slots.map((slot) => slot.level)),
+    }),
+  };
 
   function togglePrepared(index) {
     const prepared = preparedSet.has(index)
@@ -496,7 +495,7 @@ export default function CharacterSheetPage() {
   async function adjustSlots(level, used) {
     setSlotNotice('');
     try {
-      setSpellSlots((await api(`/characters/${id}/espacios`, { method: 'PUT', body: { level, used } })).spellSlots);
+      setResources((await api(`/characters/${id}/espacios`, { method: 'PUT', body: { level, used, reason: slotReason } })).resources);
     } catch (e) {
       setSlotNotice(e.message || 'No se pudieron ajustar los espacios.');
     }
@@ -1095,6 +1094,13 @@ export default function CharacterSheetPage() {
             <h3 className="mb-1 text-xs uppercase tracking-wider text-bone/50">Espacios de conjuro</h3>
             {char.spell_slots?.length ? <SpellSlots slots={char.spell_slots} onAdjust={canAdjustSlots ? adjustSlots : null} />
               : <p className="text-xs text-bone/60">{char.spell_slots ? 'Tu clase aún no tiene espacios a este nivel.' : 'Esta clase lanza sin límite de espacios.'}</p>}
+            {canAdjustSlots && char.spell_slots?.length > 0 && (
+              <label className="mt-2 flex flex-wrap items-center gap-2 text-xs text-bone/60">
+                Motivo del ajuste
+                <input value={slotReason} maxLength={120} onChange={(event) => setSlotReason(event.target.value)}
+                  placeholder="Se verá en el chat" className={`${inputClass} min-w-48 flex-1 text-sm`} />
+              </label>
+            )}
             {slotNotice && <p role="alert" className="mt-1 text-xs text-red-200">{slotNotice}</p>}
           </div>
         )}
@@ -1107,14 +1113,19 @@ export default function CharacterSheetPage() {
               .map((spell) => (
                 <li key={spell.index} className="rounded-sm border border-bone/10 px-2 py-1.5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={preparedSet.has(spell.index)}
-                      disabled={ro}
-                      onChange={() => togglePrepared(spell.index)}
-                      title="Preparado"
-                      className="accent-gold"
-                    />
+                    {Number(spell.level) > 0 && (
+                      <label className="flex min-h-8 items-center gap-1.5 text-xs text-bone/65">
+                        <input
+                          type="checkbox"
+                          checked={preparedSet.has(spell.index)}
+                          disabled={ro}
+                          onChange={() => togglePrepared(spell.index)}
+                          aria-label={`Preparado: ${spell.name}`}
+                          className="accent-gold"
+                        />
+                        Preparado
+                      </label>
+                    )}
                     <span className="min-w-36 flex-1 text-sm">
                       {spell.name}
                       <span className="ml-2 text-xs text-bone/40">
@@ -1123,7 +1134,7 @@ export default function CharacterSheetPage() {
                       </span>
                     </span>
                     {(editable || Number(spell.level) === 0) && (
-                      <SpellCast char={rulesChar} spell={spell} onRoll={onRoll} beforeCast={flush} onSlots={setSpellSlots}
+                      <SpellCast char={rulesChar} spell={spell} onRoll={onRoll} beforeCast={flush} onCast={setResources}
                         blocked={armorPenalty ? 'Llevas armadura sin competencia.'
                           : Number(spell.level) > 0 && !preparedSet.has(spell.index) ? 'Márcalo como preparado para lanzarlo.' : null} />
                     )}
@@ -1212,7 +1223,7 @@ export default function CharacterSheetPage() {
         <SrdPicker
           title="Añadir hechizo"
           category="spells"
-          filters={char.class_index && !char.class_index.startsWith('custom:') ? { class: char.class_index } : {}}
+          filters={spellFilters}
           onPick={addSpell}
           onClose={() => setPicker(null)}
           renderMeta={(e) => (e.meta?.level === 0 ? 'truco' : `nv. ${e.meta?.level}`)}

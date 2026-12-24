@@ -61,13 +61,13 @@ export default function HubLayout() {
     setError('');
     try {
       const { campaign } = await api('/campaigns/join', { method: 'POST', body: { code } });
-      setCampaigns((rows) => (rows?.some((row) => row.id === campaign.id) ? rows : [campaign, ...(rows ?? [])]));
+      navigate(`/campanas/${campaign.id}`);
       return { ok: true };
     } catch (cause) {
       setError(cause.message);
       return { error: cause.message };
     }
-  }, []);
+  }, [navigate]);
 
   async function deleteCampaign(campaign) {
     setDeleting(true);

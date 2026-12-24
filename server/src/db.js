@@ -1561,6 +1561,15 @@ export const migrations = [
   ALTER TABLE combatants ADD COLUMN fly_rounds INTEGER;
   ALTER TABLE combatants ADD COLUMN fly_caster_id INTEGER;
   `,
+  // v83 — Ataque adicional y recursos de clase. `attacks_left` son los ataques
+  // que quedan de la acción de Atacar en curso; `class_resources`, los usos
+  // gastados por recurso, que devuelve cada descanso.
+  `
+  ALTER TABLE combatants ADD COLUMN attacks_left INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE combatants ADD COLUMN loading_fired INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE combatants ADD COLUMN surged INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE characters ADD COLUMN class_resources TEXT NOT NULL DEFAULT '{}';
+  `,
 ];
 
 export function runMigrations() {

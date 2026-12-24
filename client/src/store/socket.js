@@ -709,13 +709,20 @@ export const useRoom = create((set, get) => ({
     );
   },
 
+  /** Activa un recurso de clase del turno (Segundo aliento, Oleada de acción). */
+  spendClassResource(characterId, resource) {
+    const { campaignId } = get();
+    if (!socket || !campaignId) return Promise.resolve({ error: 'Sin conexión con la mesa' });
+    return new Promise((resolve) => socket.emit('combate:recurso-clase', { campaignId, characterId, resource }, resolve));
+  },
+
   // --- Tiradas pendientes y pedidas (Fase 4c) ------------------------
 
   /** Pulsa «Tirar» en una tirada pendiente (la tuya, o cualquiera si eres DM). */
-  resolvePendingRoll(id) {
+  resolvePendingRoll(id, { rechazar = false } = {}) {
     const { campaignId } = get();
     if (!socket || !campaignId) return Promise.resolve({ error: 'Sin conexión con la mesa' });
-    return new Promise((resolve) => socket.emit('tirada:resolver', { campaignId, id }, resolve));
+    return new Promise((resolve) => socket.emit('tirada:resolver', { campaignId, id, rechazar }, resolve));
   },
 
   /** El DM tira ya por todas las pendientes (o por las indicadas). */

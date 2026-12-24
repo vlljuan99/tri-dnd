@@ -229,12 +229,13 @@ export default function TacticalCamera({ map, command, onViewChange, intensity, 
     if (command.type === 'focus' && Number.isFinite(command.x) && Number.isFinite(command.z)) {
       const autoCombat = command.combat && autoFitRef.current && cameraRef.current;
       const firstTurn = autoCombat && !combatFocus.current;
+      const reframe = firstTurn || (autoCombat && combatFocus.current.titan);
       let point = { x: command.x, z: command.z };
       if (autoCombat) {
         combatFocus.current = { ...point, titan: command.titan };
         if (command.titan) cameraRef.current.zoom = titanZoom(map, size);
         else {
-          if (firstTurn) cameraRef.current.zoom = combatZoom(map, size, viewRef.current);
+          if (reframe) cameraRef.current.zoom = combatZoom(map, size, viewRef.current);
           point = combatFrame(map, size, point, cameraRef.current.zoom, viewRef.current);
         }
       }

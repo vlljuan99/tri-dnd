@@ -15,6 +15,7 @@ import {
   notifyCampaignMap, notifyCharacter,
   notifyCombat,
   notifyCombatStarted,
+  resetLiveCombat,
   postSystemMessage,
   evictCampaignMember,
   notifyBestiary,
@@ -32,7 +33,7 @@ import { previewOpportunities, queueOpportunityAttacks } from '../services/oppor
 import { fireRevealEvents } from '../services/events.js';
 import { resolveFluidMovement } from '../services/fluidEffects.js';
 import { resolveHazardMovement } from '../services/hazardZones.js';
-import { resolveSkirmishSource, seedSkirmishMap } from '../services/skirmishes.js';
+import { resolveSkirmishSource, retrySoloAdventure, seedSkirmishMap, startSoloAdventure } from '../services/skirmishes.js';
 import { listSkirmishPresets } from '../services/skirmishPresets.js';
 import {
   MAX_FIGURE_IMAGE_BYTES,
@@ -273,41 +274,30 @@ campaignsRouter.post('/', (req, res) => {
 
     if (campaignType === 'campana') {
       seedDefaultNarrativeSections(id);
+    } else if (soloCharacter) {
+      db.prepare('UPDATE characters SET campaign_id = ? WHERE id = ?').run(id, soloCharacter.id);
+      db.prepare('UPDATE campaigns SET max_players = ? WHERE id = ?').run(source.maxPlayers, id);
+      startSoloAdventure(id, req.user.id, source, soloCharacter.id);
+      db.prepare(
+        `INSERT INTO chat_messages (campaign_id, user_id, type, body, hidden)
+         VALUES (?, NULL, 'system', ?, 0)`
+      ).run(id, `Director automático: ${source.briefing} Los enemigos están ajustados a un solo aventurero. Entras con todos tus PG y tienes el primer turno.`);
     } else if (source.mapData) {
       // Escenario de fábrica o plantilla propia: el tablero entra completo,
       // con sus salas de inicio abiertas y sus enemigos en el tracker.
-      const seeded = seedSkirmishMap(id, req.user.id, source.mapData, {
+      seedSkirmishMap(id, req.user.id, source.mapData, {
         name: source.mapData.name,
         enemyAi: source.enemyAi,
-        soloPartySize: source.soloMode ? 1 : null,
         presetId: source.presetId ?? null,
       });
       if (source.maxPlayers) {
         db.prepare('UPDATE campaigns SET max_players = ? WHERE id = ?').run(source.maxPlayers, id);
       }
-      if (source.presetId && !source.soloMode) {
+      if (source.presetId) {
         db.prepare(
           `INSERT INTO chat_messages (campaign_id, user_id, type, body, hidden)
            VALUES (?, NULL, 'system', ?, 0)`
         ).run(id, source.briefing);
-      }
-      if (soloCharacter) {
-        db.prepare('UPDATE characters SET campaign_id = ? WHERE id = ?').run(id, soloCharacter.id);
-        // Es una prueba autocontenida, no una continuación de la aventura
-        // anterior: el PJ entra recuperado aunque su ficha estuviera a 0 PG.
-        db.prepare(
-          `UPDATE characters
-              SET hp_current = hp_max, hp_temp = 0,
-                  spells = json_set(spells, '$.slotsUsed', json('{}')), updated_at = datetime('now')
-            WHERE id = ?`
-        ).run(soloCharacter.id);
-        const map = getMap(id, seeded.mapId);
-        ensureCharacterTokens(map, id);
-        ensureCombatantForCharacter(id, soloCharacter.id, { firstTurn: true });
-        db.prepare(
-          `INSERT INTO chat_messages (campaign_id, user_id, type, body, hidden)
-           VALUES (?, NULL, 'system', ?, 0)`
-        ).run(id, `Director automático: ${source.briefing} Entras con todos tus PG y tienes el primer turno.`);
       }
     } else {
       // La escaramuza en blanco es deliberadamente inmediata: nace completa y
@@ -652,6 +642,25 @@ campaignsRouter.post('/:id/nivel', (req, res) => {
   res.json({ grantedLevel: result.grantedLevel });
 });
 
+// Reintentar una aventura sin DM, tras la derrota o por querer empezar de cero
+campaignsRouter.post('/:id/reintentar', (req, res) => {
+  const row = db.prepare('SELECT * FROM campaigns WHERE id = ?').get(req.params.id);
+  if (!row) return res.status(404).json({ error: 'Campaña no encontrada' });
+  if (!row.solo_mode || row.dm_user_id !== req.user.id) {
+    return res.status(403).json({ error: 'Solo quien juega una aventura sin DM puede reintentarla' });
+  }
+  // Primero se cortan el turno enemigo y las tiradas a medias: no deben caer
+  // sobre el tablero nuevo.
+  resetLiveCombat(row.id);
+  const result = retrySoloAdventure(row, req.user.id);
+  if (result.error) return res.status(400).json({ error: result.error });
+  postSystemMessage(row.id, 'La aventura vuelve a empezar. Recuperas tus PG, tus espacios de conjuro y tus recursos, y tienes el primer turno.');
+  notifyCharacter(row.id, result.characterId);
+  notifyCampaignMap(row.id);
+  notifyCombat(row.id);
+  res.json({ ok: true });
+});
+
 // Descanso de mesa (Fase F). Lo declara quien dirige y afecta al grupo
 // entero: ocho horas son ocho horas para todos, no ocho por jugador. Los
 // dados de golpe los gasta cada jugador desde su ficha, aparte.
@@ -678,7 +687,7 @@ campaignsRouter.post('/:id/descanso', (req, res) => {
     row.id,
     tipo === 'largo'
       ? `El grupo hace un descanso largo${recuperados ? `: ${recuperados} ficha${recuperados === 1 ? '' : 's'} al máximo` : ''}.`
-      : `El grupo hace un descanso corto.${result.pactRestored.length ? ` Recuperan sus espacios de pacto: ${result.pactRestored.join(', ')}.` : ''}`
+      : `El grupo hace un descanso corto.${result.pactRestored.length ? ` Recuperan sus espacios de pacto: ${result.pactRestored.join(', ')}.` : ''}${result.resourcesRestored.length ? ` Recuperan sus recursos de clase: ${result.resourcesRestored.join(', ')}.` : ''}`
   );
   for (const { id } of db.prepare("SELECT id FROM characters WHERE campaign_id = ? AND kind = 'pj'").all(row.id)) notifyCharacter(row.id, id);
   notifyCampaignMap(row.id);

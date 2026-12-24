@@ -35,8 +35,9 @@ export default function CrearSection() {
           <div>
             <h3 className="font-display text-lg text-ink">Escaramuza desde un escenario</h3>
             <p className="mt-1 max-w-xl text-sm text-ink/60">
-              Tableros ya montados para hasta 6 jugadores: geometría, elevación, terreno, luces, trampas
-              y enemigos colocados con sus estadísticas del SRD. Se abre y se dirige.
+              Tableros ya montados, con terreno, trampas y enemigos colocados. Se juegan en
+              solitario con un personaje; el combate contra el dragón también puede dirigirse para
+              un grupo de hasta 5 jugadores.
             </p>
           </div>
           <Link

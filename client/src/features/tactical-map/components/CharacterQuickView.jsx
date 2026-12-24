@@ -130,7 +130,7 @@ export default function CharacterQuickView({
                   {equipped.map((item) => (
                     <HudSlot key={item.id} icon={item.unarmed ? 'desarmado' : item.geometry.ranged ? 'distancia' : 'melee'}
                       tone="weapon" label={item.name} hint="Apuntar en el tablero" onNotice={setLoadError}
-                      reason={missing || control.act.message} run={() => onAimWeapon(item.id)}>
+                      reason={missing || control.attack.message} run={() => onAimWeapon(item.id)}>
                       <small>{formatModifier(item.attackBonus)} · {item.damageLabel}</small>
                     </HudSlot>
                   ))}
@@ -183,7 +183,7 @@ export default function CharacterQuickView({
                         {!combatActive && (
                           <SpellCast char={char} spell={spell} onRoll={onRoll}
                             blocked={armorPenalty ? 'Llevas armadura sin competencia.' : null}
-                            onSlots={(slots) => setChar((current) => ({ ...current, spell_slots: slots }))} />
+                            onCast={(resources) => setChar((current) => ({ ...current, ...resources }))} />
                         )}
                       </span>
                     </li>

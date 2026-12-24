@@ -81,7 +81,7 @@ export function turnControl({
         ? 'Estás inconsciente: no puedes moverte ni actuar.'
         : 'Está fuera de combate: no puede moverse ni actuar.';
     const gate = blocked('inconsciente', message);
-    return { ...base, move: freeMovement ? ALLOWED : gate, act: gate };
+    return { ...base, move: freeMovement ? ALLOWED : gate, act: gate, attack: gate };
   }
 
   const conditions = Array.isArray(combatant?.conditions) ? combatant.conditions : [];
@@ -113,5 +113,10 @@ export function turnControl({
           ? blocked('accion-gastada', 'Ya has usado tu acción este turno.')
           : ALLOWED;
 
-  return { ...base, move, act };
+  // Con Ataque adicional, o un Multiataque a medias, se sigue atacando aunque
+  // la acción ya esté gastada.
+  const pending = combatant?.attacksLeft > 0 || (combatant?.multiattackState?.remaining ?? []).some((entry) => entry.count > 0);
+  const attack = act.reason === 'accion-gastada' && pending ? ALLOWED : act;
+
+  return { ...base, move, act, attack };
 }

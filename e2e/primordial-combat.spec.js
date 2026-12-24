@@ -10,7 +10,7 @@ const Database = createRequire(path.resolve('server/package.json'))('better-sqli
 // tapa la figura al abrirse, así que la segunda zona se elige en la lista.
 for (const view of [
   { name: 'escritorio', width: 1280, height: 720, wing: [416, 162], head: [639, 381] },
-  { name: 'móvil', width: 390, height: 844, wing: [110, 300] },
+  { name: 'móvil', width: 390, height: 844 },
 ]) test(`el duelo permite apuntar a una zona visible sin revelar PG · ${view.name}`, async ({ context, page }) => {
   test.setTimeout(60000);
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -34,12 +34,15 @@ for (const view of [
     await page.waitForTimeout(1500);
     await page.screenshot({path:`artifacts/titan-${view.width}.png`});
     // La membrana del ala queda muy lejos de la peana central.
-    await page.mouse.click(...view.wing);
+    // En el móvil la cámara encuadra a tu figura: se abre desde el botón.
+    if (view.wing) await page.mouse.click(...view.wing);
+    else await page.getByRole('button', { name: /Apuntar al Primordial/ }).click();
     const group = page.getByRole('group', { name: /Apuntar/ });
     await expect(group.getByRole('button')).toHaveCount(9);
     await expect(page.locator('.hud-panel')).not.toContainText('95/95');
     await expect(group).not.toContainText('PG');
     const wing = group.getByRole('button', { name: /Ala izquierda/ });
+    if (!view.wing) await wing.click();
     await expect(wing).toHaveAttribute('aria-pressed', 'true');
     await page.screenshot({path:`artifacts/titan-aim-${view.width}.png`});
     if (view.head) await page.mouse.click(...view.head);

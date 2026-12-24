@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
 import { api } from '../../../api.js';
+import { CLASS_NAMES } from '../../../lib/dnd.js';
 import PresetFiguresDialog from './PresetFiguresDialog.jsx';
 
 // Los escenarios de fábrica son partidas sin DM y exigen elegir un PJ. Los que
@@ -39,12 +40,14 @@ function PresetCard({ preset, onCreate, onDirect, onEditImages, busy, disabled, 
         </p>
         {preset.enemyAi && (
           <p className="mt-2 text-xs font-semibold text-ember">
-            Director automático incluido · no hace falta DM
+            Director automático · enemigos ajustados a un personaje
           </p>
         )}
         {Number.isInteger(characterLevel) && !matchesSuggestedLevel(characterLevel, preset.suggestedLevel) && (
           <p className="mt-2 text-xs text-blood">
-            Tu PJ es nivel {characterLevel}; este escenario está pensado para nivel {preset.suggestedLevel} y todavía no ajusta su dificultad automáticamente.
+            {characterLevel < Number.parseInt(preset.suggestedLevel, 10)
+              ? `Tu personaje es de nivel ${characterLevel}. Al entrar podrás subirlo hasta el ${Number.parseInt(preset.suggestedLevel, 10)}, el nivel que pide el escenario.`
+              : `Tu personaje es de nivel ${characterLevel} y el escenario está pensado para nivel ${preset.suggestedLevel}: te resultará fácil.`}
           </p>
         )}
 
@@ -157,7 +160,7 @@ export default function EscenariosSection() {
               {characters.map((character) => (
                 <option key={character.id} value={character.id}>
                   {character.name} · nivel {character.level}
-                  {character.class_index ? ` · ${character.class_index}` : ''}
+                  {character.class_index ? ` · ${CLASS_NAMES[character.class_index] ?? 'clase propia'}` : ''}
                 </option>
               ))}
             </select>

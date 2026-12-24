@@ -51,8 +51,10 @@ export function combatFrame(map, viewport, point, zoom, view) {
   const sin = Math.sin(view.azimuth);
   const horizontal = Math.max(0, width / 2 - (width < 1024 ? 100 : 225));
   const vertical = Math.max(0, height / 2 - 248) / Math.cos(view.tilt);
+  // En el móvil el dock ocupa más filas y encima lleva los avisos del turno.
+  const below = Math.max(0, height / 2 - (width < 768 ? 320 : 248)) / Math.cos(view.tilt);
   const x = clamp(dx * cos - dz * sin, -horizontal, horizontal);
-  const z = clamp(dx * sin + dz * cos, -vertical, vertical);
+  const z = clamp(dx * sin + dz * cos, -below, vertical);
   return { x: point.x + (x * cos + z * sin) / zoom, z: point.z + (z * cos - x * sin) / zoom };
 }
 

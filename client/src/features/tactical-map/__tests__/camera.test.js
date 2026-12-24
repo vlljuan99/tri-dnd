@@ -9,6 +9,8 @@ import {
   viewDegrees,
   withTilt,
   fitBoardZoom,
+  combatFrame,
+  combatZoom,
 } from '../domain/camera.js';
 
 const inicial = { tilt: TILT_INITIAL, azimuth: 0 };
@@ -69,4 +71,15 @@ test('el HUD recibe grados enteros y un azimut siempre positivo', () => {
   assert.equal(Math.round(viewDegrees(inicial).tiltDeg), 26);
   assert.equal(viewDegrees({ tilt: 0, azimuth: -Math.PI / 2 }).azimuthDeg, 270);
   assert.equal(viewDegrees({ tilt: 0, azimuth: Math.PI / 2 }).azimuthDeg, 90);
+});
+
+test('en el móvil tu figura queda por encima del dock y sus avisos, también junto al borde', () => {
+  const map = { width: 49, height: 33, gridSize: 1 };
+  const viewport = { width: 390, height: 804 };
+  const view = { azimuth: 0, tilt: 0.45 };
+  const zoom = combatZoom(map, viewport, view);
+  const hero = { x: 24.5, z: 31.5 };
+  const target = combatFrame(map, viewport, hero, zoom, view);
+  const y = viewport.height / 2 + (hero.z - target.z) * zoom * Math.cos(view.tilt);
+  assert.ok(y <= viewport.height - 319 && y > 200, `queda en ${y}`);
 });

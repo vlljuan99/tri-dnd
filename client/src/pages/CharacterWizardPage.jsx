@@ -14,6 +14,8 @@ import StepRaza, { validateRaza } from '../components/wizard/StepRaza.jsx';
 import StepCaracteristicas, { validateCaracteristicas } from '../components/wizard/StepCaracteristicas.jsx';
 import StepCompetencias, { validateCompetencias } from '../components/wizard/StepCompetencias.jsx';
 import StepEquipo, { validateEquipo } from '../components/wizard/StepEquipo.jsx';
+import StepConjuros, { validateConjuros } from '../components/wizard/StepConjuros.jsx';
+import { recommendedSpells, spellChoiceLimits } from '../lib/spellChoices.js';
 import StepResumen from '../components/wizard/StepResumen.jsx';
 import StepCampana from '../components/wizard/StepCampana.jsx';
 import '../components/wizard/wizard.css';
@@ -40,10 +42,23 @@ const STEPS = [
     Component: StepEquipo,
     validate: (char, ctx) => validateEquipo(char, ctx.classDetail),
   },
+  { id: 'conjuros', label: 'Conjuros', title: 'Tu magia', Component: StepConjuros, validate: (char, ctx) => validateConjuros(char, ctx.spellLimits) },
   // G2 insertará Apariencia entre equipo e identidad; no existe aún en este recorrido.
   { id: 'identidad', label: 'Identidad', title: 'Ponle nombre a tu leyenda', Component: StepIdentidad, validate: validateIdentidad },
   { id: 'resumen', label: 'Resumen', title: 'Tu aventura empieza aquí', Component: StepResumen, validate: () => ({}) },
 ];
+
+const NO_SPELLS = { key: null, levelRow: null, entries: [] };
+
+/** Progresión y lista de conjuros de una clase a un nivel; null si no lanza. */
+async function loadSpellChoices(classIndex, level, campaignId) {
+  const { level: levelRow } = await api(`/srd/classes/${encodeURIComponent(classIndex)}/niveles?nivel=${level}`);
+  const limits = spellChoiceLimits({ classIndex, level, abilities: {}, levelRow });
+  if (!limits) return { levelRow, entries: [] };
+  const path = srdCampaignPath('spells', campaignId);
+  const { results } = await api(`${path}${path.includes('?') ? '&' : '?'}class=${encodeURIComponent(classIndex)}&maxLevel=${limits.maxLevel}`);
+  return { levelRow, entries: results };
+}
 
 export default function CharacterWizardPage() {
   const { id } = useParams();
@@ -69,6 +84,7 @@ export default function CharacterWizardPage() {
   const [randomError, setRandomError] = useState('');
   const [randomNotice, setRandomNotice] = useState('');
   const [choicesLoading, setChoicesLoading] = useState(true);
+  const [spellChoices, setSpellChoices] = useState(NO_SPELLS);
 
   const pendingRef = useRef({});
   const timerRef = useRef(null);
@@ -299,22 +315,58 @@ export default function CharacterWizardPage() {
   const raceName = char?.race_index ? races.find((r) => r.index === char.race_index)?.name : null;
   const classDisplayName = char?.class_index ? classes.find((c) => c.index === char.class_index)?.name : null;
 
+  // Conjuros de la clase al nivel de la ficha. Las clases propias no tienen
+  // progresión de conjuros: se añaden desde la ficha, como hasta ahora.
+  const castsSpells = Boolean(classDetail?.spellcasting) && !char.class_index.startsWith('custom:');
+  const spellKey = castsSpells ? `${char.class_index}:${char.level}:${char.campaign_id ?? ''}` : null;
+  const spellsLoading = spellKey !== null && spellChoices.key !== spellKey;
+  const spellLimits = useMemo(
+    () => (spellKey && !spellsLoading
+      ? spellChoiceLimits({ classIndex: char.class_index, level: char.level, abilities: char.abilities, levelRow: spellChoices.levelRow })
+      : null),
+    [spellKey, spellsLoading, spellChoices, char?.class_index, char?.level, char?.abilities]
+  );
+  const context = useMemo(() => ({ classDetail, raceDetail, spellLimits }), [classDetail, raceDetail, spellLimits]);
+
+  useEffect(() => {
+    if (!spellKey) return undefined;
+    let cancelled = false;
+    loadSpellChoices(char.class_index, char.level, char.campaign_id)
+      .then((choices) => { if (!cancelled) setSpellChoices({ key: spellKey, ...choices }); })
+      // Sin progresión sincronizada no se bloquea la creación
+      .catch(() => { if (!cancelled) setSpellChoices({ ...NO_SPELLS, key: spellKey }); });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [spellKey]);
+
+  // Cambiar de clase vacía los conjuros de la anterior
+  useEffect(() => {
+    if (!char?.class_index || char.wizard_data.spellsFor === char.class_index) return;
+    patch({
+      ...(char.wizard_data.spellsFor && { spells: { ...char.spells, known: [], prepared: [] } }),
+      wizard_data: { ...char.wizard_data, spellsFor: char.class_index },
+    });
+  }, [char?.class_index, char?.wizard_data, char?.spells, patch]);
+
   const stepStatuses = useMemo(() => {
     if (!char) return STEPS.map(() => 'locked');
     return STEPS.map((s, i) => {
       if (i > maxStepReached) return 'locked';
       if (i === step) return 'current';
-      const errs = s.validate(char, { classDetail, raceDetail });
+      const errs = s.validate(char, context);
       return Object.keys(errs).length > 0 ? 'error' : 'done';
     });
-  }, [char, maxStepReached, step, classDetail, raceDetail]);
+  }, [char, maxStepReached, step, context]);
+
+  // Quien no lanza conjuros no pasa por ese paso
+  const skips = (index) => STEPS[index]?.id === 'conjuros' && !spellLimits;
 
   function goNext() {
-    if (choicesLoading || randomBusy) return;
-    const errs = STEPS[step].validate(char, { classDetail, raceDetail });
+    if (choicesLoading || randomBusy || spellsLoading) return;
+    const errs = STEPS[step].validate(char, context);
     setStepErrors(errs);
     if (Object.keys(errs).length > 0) return;
-    const next = Math.min(step + 1, STEPS.length - 1);
+    const next = Math.min(step + (skips(step + 1) ? 2 : 1), STEPS.length - 1);
     setStep(next);
     setMaxStepReached((m) => Math.max(m, next));
     setStepErrors({});
@@ -323,7 +375,7 @@ export default function CharacterWizardPage() {
   }
 
   function goBack() {
-    const prev = Math.max(step - 1, 0);
+    const prev = Math.max(step - (skips(step - 1) ? 2 : 1), 0);
     setStep(prev);
     setStepErrors({});
     patch({ wizard_step: prev });
@@ -355,9 +407,9 @@ export default function CharacterWizardPage() {
     setFinishError('');
     setFinishing(true);
     try {
-      if (choicesLoading || randomBusy) throw new Error('Espera a que terminen de cargarse las opciones.');
-      const invalidStep = STEPS.findIndex((s) => Object.keys(s.validate(char, { classDetail, raceDetail })).length > 0);
-      if (invalidStep >= 0) { setStep(invalidStep); setStepErrors(STEPS[invalidStep].validate(char, { classDetail, raceDetail })); return; }
+      if (choicesLoading || randomBusy || spellsLoading) throw new Error('Espera a que terminen de cargarse las opciones.');
+      const invalidStep = STEPS.findIndex((s) => Object.keys(s.validate(char, context)).length > 0);
+      if (invalidStep >= 0) { setStep(invalidStep); setStepErrors(STEPS[invalidStep].validate(char, context)); return; }
       if (!await flushNow()) throw new Error('No se pudieron guardar los cambios. Reintenta antes de finalizar.');
       const conMod = abilityModifier(char.abilities.con);
       const hpMax = Math.max(1, estimateHitPoints(classDetail?.hit_die ?? 8, conMod, char.level));
@@ -397,9 +449,16 @@ export default function CharacterWizardPage() {
         categoryPicks: fields.wizard_data.equipmentCategoryPicks, categoryMembers, itemsByIndex: Object.fromEntries(items.map(item => [item.index, item])) });
       fields.inventory = built.inventory;
       fields.wizard_data.appliedEquipmentSignature = built.signature;
+      fields.wizard_data.spellsFor = fields.class_index;
+      fields.spells = { ...char.spells, known: [], prepared: [] };
+      if (classDetails[fields.class_index]?.spellcasting && !fields.class_index.startsWith('custom:')) {
+        const { levelRow, entries: spellEntries } = await loadSpellChoices(fields.class_index, char.level, char.campaign_id);
+        const limits = spellChoiceLimits({ classIndex: fields.class_index, level: char.level, abilities: fields.abilities, levelRow });
+        if (limits) Object.assign(fields.spells, recommendedSpells({ classIndex: fields.class_index, entries: spellEntries, limits }));
+      }
       patch(fields);
       setPreview(null);
-      setMaxStepReached((value) => Math.max(value, 6));
+      setMaxStepReached((value) => Math.max(value, STEPS.length - 2));
       setRandomNotice('Destino elegido. Revisa tus opciones; solo falta darle tu nombre.');
     } catch (e) { setRandomError(e.message); }
     finally { setRandomBusy(false); }
@@ -428,7 +487,7 @@ export default function CharacterWizardPage() {
     ? races.find((entry) => entry.index === anticipatedCharacter.race_index)?.name ?? anticipatedCharacter.race_index
     : null;
   const previewProps = { char, classDisplayName: previewClassName, raceName: previewRaceName,
-    classDetail, raceDetail, classDetails, raceDetails, preview, buildStage: maxStepReached };
+    classDetail, raceDetail, classDetails, raceDetails, preview, buildStage: maxStepReached > 5 ? maxStepReached - 1 : maxStepReached };
   const stats = deriveWizardPreview(char, { classDetail, raceDetail, classDetails, raceDetails });
   const changes = preview?.fields ? wizardPreviewDeltas(stats, deriveWizardPreview(previewCharacter(char, preview.fields), { classDetail, raceDetail, classDetails, raceDetails })) : [];
 
@@ -462,13 +521,14 @@ export default function CharacterWizardPage() {
             <Component char={char} patch={patch} errors={stepErrors} classes={classes} classDetails={classDetails}
               classDetail={classDetail} classDisplayName={classDisplayName} races={races} raceDetails={raceDetails}
               raceDetail={raceDetail} raceName={raceName} campaigns={campaigns} onFinish={finish}
+              spellLimits={spellLimits} spellEntries={spellChoices.entries} spellsLoading={spellsLoading}
               finishing={finishing} finishError={finishError} onPreview={setPreview} />
             </fieldset>
           </motion.div>
           <div className="mt-5 hidden items-center justify-between gap-3 lg:flex">
             <button onClick={goBack} disabled={step === 0} className="rounded border border-bone/20 px-5 py-2.5 text-sm text-bone/70 disabled:opacity-25">← Anterior</button>
             <span className="text-xs italic text-bone/35">Cada elección escribe tu historia.</span>
-            {step < STEPS.length - 1 && <button onClick={goNext} disabled={choicesLoading || randomBusy} className="rounded bg-gold px-6 py-2.5 font-display text-sm text-night-950 hover:bg-gold/90 disabled:opacity-40">{choicesLoading ? 'Cargando opciones…' : 'Continuar →'}</button>}
+            {step < STEPS.length - 1 && <button onClick={goNext} disabled={choicesLoading || randomBusy || spellsLoading} className="rounded bg-gold px-6 py-2.5 font-display text-sm text-night-950 hover:bg-gold/90 disabled:opacity-40">{choicesLoading ? 'Cargando opciones…' : 'Continuar →'}</button>}
           </div>
         </main>
         <aside className="hidden min-w-0 rounded-lg border border-gold/20 bg-night-900/90 p-5 lg:sticky lg:top-5 lg:block lg:max-h-[calc(100vh-40px)] lg:overflow-y-auto">
@@ -484,8 +544,8 @@ export default function CharacterWizardPage() {
         </button>
         <div className="grid grid-cols-[auto_1fr] gap-3">
           <button onClick={goBack} disabled={step === 0} className="rounded border border-bone/25 px-4 py-2.5 text-sm disabled:opacity-30">← Atrás</button>
-          {step < STEPS.length - 1 ? <button onClick={goNext} disabled={choicesLoading || randomBusy} className="rounded bg-gold px-4 py-2.5 font-display text-sm text-night-950 disabled:opacity-40">{choicesLoading ? 'Cargando…' : 'Continuar →'}</button>
-            : <button onClick={saveAndExit} className="rounded border border-gold/40 px-4 py-2.5 text-sm text-gold">Guardar y salir</button>}
+          {step < STEPS.length - 1 ? <button onClick={goNext} disabled={choicesLoading || randomBusy || spellsLoading} className="rounded bg-gold px-4 py-2.5 font-display text-sm text-night-950 disabled:opacity-40">{choicesLoading ? 'Cargando…' : 'Continuar →'}</button>
+            : <button onClick={finish} disabled={finishing || randomBusy} className="rounded bg-gold px-4 py-2.5 font-display text-sm text-night-950 disabled:opacity-40">{finishing ? 'Finalizando…' : 'Finalizar personaje'}</button>}
         </div>
       </div>
       {previewOpen && <div className="fixed inset-0 z-40 flex items-end bg-black/70 lg:hidden" onClick={() => { setPreviewOpen(false); previewButtonRef.current?.focus(); }}>

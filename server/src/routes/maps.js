@@ -46,6 +46,18 @@ import {
 
 // Marca el mapa como modificado y, si es el que está en la mesa, avisa a los
 // sockets de la campaña para que recarguen su vista (ya filtrada por rol)
+// Un enemigo a la vista entra en el tracker al colocarlo o al destaparlo, no
+// solo al revelarse su sala. Con el combate en marcha ya tiene su iniciativa;
+// en modo libre espera a que el DM lo empiece.
+function joinTracker(map, roomId, tokenId) {
+  if (getActiveMapId(map.campaign_id) !== map.id) return;
+  if (!db.prepare('SELECT 1 FROM map_rooms WHERE id = ? AND revealed = 1').get(roomId)) return;
+  const { added } = spawnRoomEnemies(map.campaign_id, [roomId], { startCombat: false, tokenId });
+  if (!added) return;
+  notifyCombat(map.campaign_id);
+  notifyBestiary(map.campaign_id);
+}
+
 function touchAndNotify(map) {
   touchMap(map.id);
   notifyIfActive(map.campaign_id, map.id);
@@ -853,6 +865,7 @@ mapsRouter.post('/:mapId/salas/:roomId/fichas', (req, res) => {
       consequenceScope,
       perceptionDc ?? (kind === 'trampa' ? 10 : null), visionRadius ?? 6, lootJson
     );
+  joinTracker(map, room.id, Number(info.lastInsertRowid));
   touchAndNotify(map);
 
   const token = db.prepare('SELECT * FROM map_tokens WHERE id = ?').get(info.lastInsertRowid);
@@ -874,6 +887,7 @@ mapsRouter.post('/:mapId/salas/:roomId/fichas/desde-plantilla', (req, res) => {
   if (!template) return res.status(404).json({ error: 'Plantilla no encontrada' });
 
   const tokenId = db.transaction(() => instantiateToken(req.user.id, room.id, x, y, template.data))();
+  joinTracker(map, room.id, Number(tokenId));
   touchAndNotify(map);
   const token = db.prepare('SELECT * FROM map_tokens WHERE id = ?').get(tokenId);
   res.status(201).json({ token: serializeToken(token) });
@@ -1048,6 +1062,7 @@ mapsRouter.patch('/:mapId/fichas/:tokenId', (req, res) => {
     );
     db.prepare('UPDATE combatants SET name = ? WHERE map_token_id = ?').run(disguised ? shown : realName, token.id);
   }
+  if (hidden === false || kind === 'enemigo') joinTracker(map, roomId, token.id);
   if (bossIntro !== undefined || bossTitle !== undefined) {
     const enabling = bossIntro === true && !token.boss_intro;
     db.prepare(
@@ -1128,6 +1143,13 @@ mapsRouter.delete('/:mapId/fichas/:tokenId', (req, res) => {
   if (!token) return res.status(404).json({ error: 'Marcador no encontrado' });
 
   db.prepare('DELETE FROM map_tokens WHERE id = ?').run(token.id);
+  // Sin ficha en el tablero tampoco queda en el tracker
+  const combatant = db.prepare('SELECT id FROM combatants WHERE campaign_id = ? AND map_token_id = ?').get(map.campaign_id, token.id);
+  if (combatant) {
+    db.prepare('UPDATE game_tables SET combat_turn_id = NULL WHERE campaign_id = ? AND combat_turn_id = ?').run(map.campaign_id, combatant.id);
+    db.prepare('DELETE FROM combatants WHERE id = ?').run(combatant.id);
+    notifyCombat(map.campaign_id);
+  }
   touchAndNotify(map);
   res.json({ ok: true });
 });

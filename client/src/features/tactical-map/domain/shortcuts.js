@@ -21,6 +21,8 @@ export const HOTBAR_KEYS = {
   destrabarse: '7',
   buscar: '8',
   ayudar: '9',
+  'segundo-aliento': 'v',
+  oleada: 'b',
   conjuros: 'c',
   inventario: 'i',
   ficha: 'h',

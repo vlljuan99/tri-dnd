@@ -139,12 +139,12 @@ test('array y tirada no permiten duplicar valores ni completar menos de seis car
 });
 
 test('borradores reales anonimizados conservan todos los datos y abren especie/resumen en el orden nuevo', () => {
-  const expectedSteps = [1, 7];
+  const expectedSteps = [1, 8];
   legacy.characters.forEach((character, i) => {
     const original = structuredClone(character);
     const restored = restoreWizardDraft(character);
     assert.equal(restored.wizard_step, expectedSteps[i]);
-    assert.equal(restored.wizard_data.flowVersion, 2);
+    assert.equal(restored.wizard_data.flowVersion, 3);
     const { flowVersion, ...preservedData } = restored.wizard_data;
     assert.deepEqual(preservedData, original.wizard_data);
     assert.deepEqual({ ...restored, wizard_step: original.wizard_step, wizard_data: original.wizard_data }, original);
@@ -155,13 +155,15 @@ test('borradores reales anonimizados conservan todos los datos y abren especie/r
 
 test('el orden antiguo recupera cada paso y no salta una especie o identidad aún sin elegir', () => {
   const complete = legacy.characters[1];
-  for (const [oldStep, newStep] of [0, 2, 1, 3, 4, 5, 7].entries()) {
+  for (const [oldStep, newStep] of [0, 2, 1, 3, 4, 5, 8].entries()) {
     assert.equal(restoreWizardDraft({ ...complete, wizard_step: oldStep }).wizard_step, newStep);
   }
   assert.equal(restoreWizardDraft({ ...complete, race_index: null, wizard_step: 1 }).wizard_step, 1);
-  assert.equal(restoreWizardDraft({ ...complete, name: 'Nuevo personaje', wizard_step: 6 }).wizard_step, 6);
+  assert.equal(restoreWizardDraft({ ...complete, name: 'Nuevo personaje', wizard_step: 6 }).wizard_step, 7);
   assert.equal(restoreWizardDraft({ wizard_step: 0 }).wizard_step, 0);
-  assert.equal(restoreWizardDraft({ ...complete, wizard_step: 6, wizard_data: { flowVersion: 2 } }).wizard_step, 6);
+  assert.equal(restoreWizardDraft({ ...complete, wizard_step: 6, wizard_data: { flowVersion: 2 } }).wizard_step, 7, 'conjuros se intercala antes de identidad');
+  assert.equal(restoreWizardDraft({ ...complete, wizard_step: 5, wizard_data: { flowVersion: 2 } }).wizard_step, 5);
+  assert.equal(restoreWizardDraft({ ...complete, wizard_step: 6, wizard_data: { flowVersion: 3 } }).wizard_step, 6);
 });
 
 test('el compendio real incluye las herramientas anidadas del monje y categorías directas de equipo', () => {

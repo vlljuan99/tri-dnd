@@ -76,8 +76,13 @@ export function spellRangeSquares(data) {
   return null;
 }
 
-export function rangeValidation(distance, { ranged, reach = 1, normalRange = null, longRange = null } = {}) {
+// `height` es la separación vertical en casillas: si es ella la que aleja al
+// objetivo, acercarse por el suelo no sirve y el aviso lo dice.
+export function rangeValidation(distance, { ranged, reach = 1, normalRange = null, longRange = null } = {}, { height = 0 } = {}) {
   if (!ranged) {
+    if (distance > reach && height > reach) {
+      return { ok: false, tooHigh: true, error: `Hay ${height * 5} pies de altura entre vosotros y tu alcance es de ${reach * 5}` };
+    }
     return distance <= reach
       ? { ok: true, longRange: false }
       : { ok: false, error: `Demasiado lejos: alcance ${reach * 5} pies` };

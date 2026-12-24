@@ -10,6 +10,7 @@
 // y ninguna regla lo consulta.
 import { db } from '../db.js';
 import { classLevel } from './classProgression.js';
+import { restoreResources } from './classResources.js';
 import { restorePactSlots } from './spellSlots.js';
 import { hitDieForClass } from './leveling.js';
 import { abilityModifier } from '../rules/abilities.js';
@@ -95,6 +96,7 @@ export function restCampaign(campaignId, type) {
     const characters = db
       .prepare("SELECT * FROM characters WHERE campaign_id = ? AND kind = 'pj'").all(campaignId);
     const restored = [];
+    const resourcesRestored = characters.filter(({ id }) => restoreResources(id, type)).map(({ name }) => name);
     // Del descanso corto solo vuelve la magia de pacto del brujo.
     const pactRestored = type === 'corto'
       ? characters.filter((character) => restorePactSlots(character)).map(({ name }) => name) : [];
@@ -112,6 +114,7 @@ export function restCampaign(campaignId, type) {
         // Los espacios gastados vuelven enteros: es justo lo que devuelve un
         // descanso largo.
         spells.slotsUsed = {};
+        delete spells.lastCast;
         update.run(spent, JSON.stringify(spells), character.id);
         restored.push({
           characterId: character.id,
@@ -137,7 +140,7 @@ export function restCampaign(campaignId, type) {
       };
     }
 
-    return { ok: true, error: null, type, restored, pactRestored, clock };
+    return { ok: true, error: null, type, restored, pactRestored, resourcesRestored, clock };
   })();
 }
 

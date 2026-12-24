@@ -1,3 +1,4 @@
+import { isBoardHealing } from '../rules/healing.js';
 // Catálogo completo de recursos que publica la API SRD 2014. Esta lista es la
 // única fuente de verdad del servidor: la usan tanto la sincronización como
 // las rutas de lectura para que una categoría descargada nunca quede oculta.
@@ -196,6 +197,7 @@ export function buildMeta(category, data = {}) {
         ritual: Boolean(data.ritual),
         attackType: data.attack_type ?? null,
         hasDamage: Boolean(data.damage),
+        heals: isBoardHealing(data),
         dc: referenceIndex(data.dc?.dc_type),
         range: data.range ?? null,
         area: data.area ?? data.area_of_effect ?? null,

@@ -9,8 +9,9 @@ const rollButton = 'rounded-sm border px-2 py-0.5 text-xs disabled:opacity-30';
  * demás se lanzan primero, y el servidor gasta el espacio. «Ataque» y «Daño»
  * pertenecen a ese lanzamiento y no vuelven a gastar.
  */
-export default function SpellCast({ char, spell, blocked, onRoll, onSlots, beforeCast }) {
-  const [cast, setCast] = useState(null);
+export default function SpellCast({ char, spell, blocked, onRoll, onCast, beforeCast }) {
+  // Lo recuerda el servidor: sobrevive a una recarga y a cambiar de dispositivo.
+  const cast = char.last_cast?.spellIndex === spell.index ? char.last_cast : null;
   const [chosen, setChosen] = useState(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
@@ -38,8 +39,7 @@ export default function SpellCast({ char, spell, blocked, onRoll, onSlots, befor
     try {
       await beforeCast?.();
       const result = await castWithSlot(char.id, spell.index, slotLevel);
-      setCast(result);
-      onSlots(result.spellSlots);
+      onCast(result.resources);
       if (spell.attackType) await attack();
       else {
         const roll = spellRollFrom(char, spell, result);

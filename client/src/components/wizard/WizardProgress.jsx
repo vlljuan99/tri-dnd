@@ -1,4 +1,4 @@
-const ICONS = { campana: '⚑', raza: '◈', clase: '⚔', caracteristicas: '⬡', competencias: '✦', equipo: '♜', identidad: '✎', resumen: '✓' };
+const ICONS = { campana: '⚑', raza: '◈', clase: '⚔', caracteristicas: '⬡', competencias: '✦', equipo: '♜', conjuros: '✧', identidad: '✎', resumen: '✓' };
 
 export default function WizardProgress({ steps, current, onJump }) {
   return <nav aria-label="Progreso de creación">
@@ -6,7 +6,7 @@ export default function WizardProgress({ steps, current, onJump }) {
     <div className="mb-4 flex items-center justify-between text-[10px] uppercase tracking-[.2em] text-bone/45">
       <span>Tu camino</span><span>{current + 1} / {steps.length}</span>
     </div>
-    <ol className="grid grid-cols-8 gap-1 lg:grid-cols-1 lg:gap-2">
+    <ol className="grid grid-cols-9 gap-1 lg:grid-cols-1 lg:gap-2">
       {steps.map((s, i) => <li key={s.id} className="min-w-0">
         <button type="button" disabled={s.status === 'locked'} onClick={() => onJump(i)} aria-label={s.label}
           aria-current={i === current ? 'step' : undefined} title={s.label}

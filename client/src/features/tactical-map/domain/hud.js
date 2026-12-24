@@ -21,7 +21,7 @@ export function boardSpells(character) {
   const prepared = new Set(character?.spells?.prepared ?? []);
   return (character?.spells?.known ?? [])
     .filter((spell) => Number(spell.level) === 0 || prepared.has(spell.index))
-    .filter((spell) => spell.attackType || spell.hasDamage || spell.area)
+    .filter((spell) => spell.attackType || spell.hasDamage || spell.area || spell.heals)
     .sort((a, b) => Number(a.level) - Number(b.level) || a.name.localeCompare(b.name, 'es'));
 }
 
@@ -62,6 +62,9 @@ export function previewSpell(map, origin, selection) {
   return { validation, cells: cells.map(({ x, y }) => ({ col: x, row: y })) };
 }
 
+/** ¿A quién puede curar un conjuro de curación? A los tuyos, nunca a un rival. */
+export const canBeHealed = (token) => Boolean(token.characterId || token.kind === 'aliado');
+
 export function spellTargets(map, origin, selection, affectedCells, validAim = true) {
   if (!origin || !selection?.data) return null;
   const states = new Map();
@@ -70,7 +73,7 @@ export function spellTargets(map, origin, selection, affectedCells, validAim = t
   const footprint = new Set(affectedCells.map(({ col, row }) => `${col},${row}`));
   const checkSight = selection.area && (selection.aim || self) ? null : sightFrom(map, origin);
   for (const token of map.tokens) {
-    if (!token.visible || token.kind !== 'enemigo') continue;
+    if (!token.visible || !(selection.spell?.heals ? canBeHealed(token) : token.kind === 'enemigo')) continue;
     const cell = worldToGrid(token.position, map.gridSize);
     const aim = { x: cell.col, y: cell.row, altitude: token.altitude };
     // Para áreas ya apuntadas importa quién queda dentro, no la

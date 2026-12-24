@@ -22,7 +22,7 @@ export function awaitingDamage(feedback) {
 export function hasAttackLeft({ combatActive = false, combatant = null, multiattackState = null } = {}) {
   if (!combatActive || !combatant) return false;
   if ((multiattackState?.remaining ?? []).some((entry) => entry.count > 0)) return true;
-  return !combatant.actionUsed;
+  return combatant.attacksLeft > 0 || !combatant.actionUsed;
 }
 
 /**

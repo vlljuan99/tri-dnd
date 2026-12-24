@@ -146,6 +146,7 @@ function ravinePreset() {
                   kind: 'enemigo',
                   name: 'Yerna la Tuerta',
                   monsterIndex: 'bandit-captain',
+                  solo: { monsterIndex: 'thug' },
                   x: top(20)[0],
                   y: top(20)[1],
                   visionRadius: 10,
@@ -328,6 +329,7 @@ function cryptPreset() {
                   kind: 'enemigo',
                   name: 'El Duodécimo Silente',
                   monsterIndex: 'wight',
+                  solo: { monsterIndex: 'ghast', alone: true },
                   x: 5,
                   y: 5,
                   visionRadius: 8,
@@ -437,6 +439,7 @@ function forgePreset() {
                   kind: 'enemigo',
                   name: 'Vhorra, la Escoria Roja',
                   monsterIndex: 'salamander',
+                  solo: { monsterIndex: 'azer', overrides: { hp: 60 } },
                   x: 20, y: 4,
                   visionRadius: 10,
                   loot: [
@@ -620,19 +623,48 @@ function primordialPreset() {
   };
 }
 
+/**
+ * El mismo mapa para un único aventurero: como mucho dos rivales por estancia
+ * (el primero y el último, que suele ser el líder). Un PJ solo tiene una acción
+ * por ronda, así que el líder usa además la ficha más modesta de su `solo`; con
+ * `alone` espera sin escolta. No toca el snapshot original.
+ */
+export function soloMap(map) {
+  return {
+    ...map,
+    floors: map.floors.map((floor) => ({
+      ...floor,
+      rooms: floor.rooms.map((room) => {
+        const tokens = room.tokens ?? [];
+        const enemies = tokens.filter((token) => (token.kind ?? 'enemigo') === 'enemigo');
+        const kept = enemies.some((token) => token.solo?.alone)
+          ? enemies.filter((token) => token.solo?.alone)
+          : enemies.length > 2 ? [enemies[0], enemies.at(-1)] : enemies;
+        return {
+          ...room,
+          tokens: tokens
+            .filter((token) => !enemies.includes(token) || kept.includes(token))
+            .map(({ solo, ...token }) => {
+              if (!solo) return token;
+              const { alone, ...changes } = solo;
+              return { ...token, ...changes };
+            }),
+        };
+      }),
+    })),
+  };
+}
+
 const PRESETS = [ravinePreset(), cryptPreset(), forgePreset(), primordialPreset()].map(withFigureKeys);
 
 /** Resumen de cada escenario para el listado del Hub (sin el snapshot). */
 export function listSkirmishPresets() {
   return PRESETS.map((preset) => {
     const rooms = preset.map.floors.flatMap((floor) => floor.rooms);
-    const enemies = rooms.reduce(
-      (total, room) => {
-        const count = (room.tokens ?? []).filter((token) => (token.kind ?? 'enemigo') === 'enemigo').length;
-        return total + (preset.soloMode ? Math.min(count, 2) : count);
-      },
-      0
-    );
+    const played = preset.soloMode ? soloMap(preset.map) : preset.map;
+    const enemies = played.floors
+      .flatMap((floor) => floor.rooms.flatMap((room) => room.tokens ?? []))
+      .filter((token) => (token.kind ?? 'enemigo') === 'enemigo').length;
     return {
       id: preset.id,
       name: preset.name,

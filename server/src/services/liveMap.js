@@ -35,6 +35,16 @@ export function evictCampaignMember(campaignId, userId) {
   campaignMemberEvicter?.(Number(campaignId), Number(userId));
 }
 
+// Reiniciar una aventura en solitario: sockets.js corta el turno enemigo en
+// marcha, las tiradas pendientes y las notas del combate anterior.
+let liveCombatResetter = null;
+export function bindLiveCombatResetter(fn) {
+  liveCombatResetter = fn;
+}
+export function resetLiveCombat(campaignId) {
+  liveCombatResetter?.(Number(campaignId));
+}
+
 // sockets.js registra aquí su inserción+difusión de mensajes de chat, para
 // que los servicios (eventos con disparador, Fase 19) puedan publicar
 // mensajes de sistema respetando el filtrado de ocultos (solo DM y autor).

@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
+import { Link } from 'react-router-dom';
 import { useBoardReducedMotion } from '../hooks/useBoardReducedMotion.js';
 import { playEnding } from '../hooks/useTableAudio.js';
 import RewardChest from './RewardChest.jsx';
@@ -46,7 +47,9 @@ function Tabla({ title, rows }) {
   );
 }
 
-export default function CombatSummary() {
+export default function CombatSummary({ onRetry = null }) {
+  const [retrying, setRetrying] = useState(false);
+  const [retryError, setRetryError] = useState('');
   const summary = useRoom((s) => s.combatSummary);
   const clear = useRoom((s) => s.clearCombatSummary);
   const finisher = useRoom((s) => s.finisherRequest);
@@ -113,14 +116,42 @@ export default function CombatSummary() {
         {summary.fallen?.length > 0 && (
           <p className="mt-3 text-sm text-blood/90">Cayeron: {summary.fallen.join(', ')}</p>
         )}
-        <button
-          type="button"
-          autoFocus
-          onClick={clear}
-          className="mt-4 w-full rounded-sm bg-gold py-1.5 font-display tracking-wider text-night-950 hover:bg-gold/90"
-        >
-          Volver a explorar
-        </button>
+        {lost && onRetry ? (
+          <>
+            <p className="mt-4 text-sm text-bone/80">
+              Al reintentar vuelves al principio con todos tus PG, espacios de conjuro y recursos. Conservas tu nivel; los consumibles gastados no vuelven.
+            </p>
+            {retryError && <p role="alert" className="mt-2 text-sm text-blood">{retryError}</p>}
+            <button
+              type="button"
+              autoFocus
+              disabled={retrying}
+              onClick={async () => {
+                setRetrying(true);
+                setRetryError('');
+                const failure = await onRetry();
+                setRetrying(false);
+                if (failure) setRetryError(failure);
+                else clear();
+              }}
+              className="mt-3 w-full rounded-sm bg-gold py-2 font-display tracking-wider text-night-950 hover:bg-gold/90 disabled:opacity-50"
+            >
+              {retrying ? 'Montando la mesa…' : 'Reintentar'}
+            </button>
+            <Link to="/campanas" className="mt-2 block py-2 text-center font-display text-sm text-gold underline">
+              Volver a tus partidas
+            </Link>
+          </>
+        ) : (
+          <button
+            type="button"
+            autoFocus
+            onClick={clear}
+            className="mt-4 w-full rounded-sm bg-gold py-1.5 font-display tracking-wider text-night-950 hover:bg-gold/90"
+          >
+            Volver a explorar
+          </button>
+        )}
       </motion.div>
     </div>
   );

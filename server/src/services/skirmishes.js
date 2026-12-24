@@ -1,7 +1,9 @@
 import { db } from '../db.js';
-import { spawnRoomEnemies } from './mapLibrary.js';
-import { getSkirmishPreset } from './skirmishPresets.js';
+import { ensureCharacterTokens, getMap, spawnRoomEnemies } from './mapLibrary.js';
+import { getSkirmishPreset, soloMap } from './skirmishPresets.js';
+import { restoreResources } from './classResources.js';
 import { instantiateMap } from './templates.js';
+import { ensureCombatantForCharacter } from './turnEconomy.js';
 
 // Sembrado de una escaramuza a partir de un snapshot de mapa: sirve tanto para
 // los escenarios de fábrica (services/skirmishPresets.js) como para las
@@ -22,7 +24,9 @@ export function seedSkirmishMap(
   mapData,
   { name, enemyAi = false, soloPartySize = null, presetId = null } = {}
 ) {
-  const mapId = instantiateMap(campaignId, userId, mapData, name);
+  // Los mapas conservan todos sus encuentros de diseño; una prueba con un único
+  // PJ usa la versión recortada.
+  const mapId = instantiateMap(campaignId, userId, soloPartySize === 1 ? soloMap(mapData) : mapData, name);
   // El mapa recuerda de qué escenario de fábrica salió para pintar sus
   // figuras con las imágenes del administrador (services/skirmishImages.js)
   if (presetId) db.prepare('UPDATE maps SET skirmish_preset_id = ? WHERE id = ?').run(presetId, mapId);
@@ -42,24 +46,6 @@ export function seedSkirmishMap(
     });
   });
 
-  // Los mapas conservan todos sus encuentros de diseño, pero una prueba con
-  // un único PJ no puede recibir la misma economía de acciones que un grupo.
-  // Dejamos dos rivales por estancia (el primero y el último, que suele ser el
-  // líder) y retiramos el resto únicamente de esta instancia solitaria.
-  if (soloPartySize === 1) {
-    for (const floor of floors) {
-      const rooms = db.prepare('SELECT id FROM map_rooms WHERE floor_id = ? ORDER BY id').all(floor.id);
-      for (const room of rooms) {
-        const enemies = db
-          .prepare("SELECT id FROM map_tokens WHERE room_id = ? AND kind = 'enemigo' ORDER BY id")
-          .all(room.id);
-        if (enemies.length <= 2) continue;
-        const kept = new Set([enemies[0].id, enemies.at(-1).id]);
-        const removed = enemies.filter((enemy) => !kept.has(enemy.id)).map((enemy) => enemy.id);
-        db.prepare(`DELETE FROM map_tokens WHERE id IN (${removed.map(() => '?').join(', ')})`).run(...removed);
-      }
-    }
-  }
   // Un snapshot sin ninguna sala marcada (p. ej. una plantilla vieja) abriría
   // un tablero completamente a oscuras: en ese caso se revela la primera.
   if (!revealedRoomIds.length && floors.length) {
@@ -87,6 +73,59 @@ export function seedSkirmishMap(
       .run(campaignId, mapId);
   }
   return { mapId, revealedRoomIds, enemies };
+}
+
+/**
+ * Monta la aventura en solitario: tablero, PJ recuperado y primer turno. Sirve
+ * al crear la partida y al reintentarla.
+ */
+export function startSoloAdventure(campaignId, userId, source, characterId) {
+  const { mapId } = seedSkirmishMap(campaignId, userId, source.mapData, {
+    name: source.mapData.name,
+    enemyAi: source.enemyAi,
+    soloPartySize: 1,
+    presetId: source.presetId ?? null,
+  });
+  // Es una prueba autocontenida, no una continuación de la aventura anterior:
+  // el PJ entra recuperado aunque su ficha estuviera a 0 PG.
+  db.prepare(
+    `UPDATE characters
+        SET hp_current = hp_max, hp_temp = 0,
+            spells = json_remove(json_set(spells, '$.slotsUsed', json('{}')), '$.lastCast'), updated_at = datetime('now')
+      WHERE id = ?`
+  ).run(characterId);
+  restoreResources(characterId, 'largo');
+  ensureCharacterTokens(getMap(campaignId, mapId), campaignId);
+  ensureCombatantForCharacter(campaignId, characterId, { firstTurn: true });
+  return mapId;
+}
+
+/**
+ * Vuelve a empezar una aventura en solitario de un escenario de fábrica: tira
+ * el tablero jugado y monta uno nuevo. Conserva el nivel ganado y lo que el
+ * personaje llevaba encima; lo gastado en consumibles no vuelve.
+ */
+export function retrySoloAdventure(campaign, userId) {
+  const presetId = db
+    .prepare('SELECT skirmish_preset_id AS id FROM maps WHERE campaign_id = ? AND skirmish_preset_id IS NOT NULL ORDER BY id DESC')
+    .get(campaign.id)?.id;
+  const character = db
+    .prepare("SELECT id FROM characters WHERE campaign_id = ? AND user_id = ? AND kind = 'pj' ORDER BY id LIMIT 1")
+    .get(campaign.id, userId);
+  if (!presetId) return { error: 'Esta partida no parte de un escenario preparado' };
+  if (!character) return { error: 'Esta partida no tiene un aventurero asignado' };
+  const source = resolveSkirmishSource({ presetId });
+  if (source.error) return source;
+  db.transaction(() => {
+    db.prepare('DELETE FROM opportunity_attacks WHERE campaign_id = ?').run(campaign.id);
+    db.prepare('DELETE FROM combatants WHERE campaign_id = ?').run(campaign.id);
+    db.prepare(
+      'UPDATE game_tables SET active_map_id = NULL, combat_active = 1, combat_round = 1, combat_turn_id = NULL WHERE campaign_id = ?'
+    ).run(campaign.id);
+    db.prepare('DELETE FROM maps WHERE campaign_id = ? AND skirmish_preset_id IS NOT NULL').run(campaign.id);
+    startSoloAdventure(campaign.id, userId, source, character.id);
+  })();
+  return { ok: true, characterId: character.id };
 }
 
 /** Nivel inicial que declara un escenario: el extremo bajo de «3-4», o 1. */
