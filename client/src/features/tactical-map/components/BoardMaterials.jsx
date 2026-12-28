@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { gridDimensions } from '../domain/cells.js';
-import { buildBoardField, fieldScale } from '../lib/boardField.js';
+import { buildBoardField, fieldKey, fieldScale } from '../lib/boardField.js';
 import { patchFloorShader } from '../lib/surfaceShader.js';
 import { resolveFloorMaterial } from '../../../../../shared/floorMaterials.mjs';
 
@@ -222,13 +222,15 @@ export function BoardMaterials({ map, rooms, children }) {
   // Los uniforms son siempre los mismos objetos: al abrirse una sala cambia la
   // textura, sin recompilar materiales.
   const { cols, rows } = gridDimensions(map);
+  const geometry = useMemo(() => fieldKey(rooms), [rooms]);
   const field = useMemo(() => {
     const { data, width, height } = buildBoardField(rooms, cols, rows);
     const texture = new THREE.DataTexture(data, width, height);
     texture.magFilter = texture.minFilter = THREE.LinearFilter;
     texture.needsUpdate = true;
     return texture;
-  }, [rooms, cols, rows]);
+    // `geometry` resume lo que se lee de `rooms`
+  }, [geometry, cols, rows]);
   useEffect(() => () => field.dispose(), [field]);
   const uniforms = useMemo(() => ({
     boardField: { value: null }, boardSize: { value: new THREE.Vector2() }, boardGrid: { value: 1 }, boardWet: { value: 0 },

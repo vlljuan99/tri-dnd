@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ShaderChunk, ShaderLib } from 'three';
-import { FIELD_RES, buildBoardField, fieldScale } from '../lib/boardField.js';
+import { FIELD_RES, MAX_SAMPLES, buildBoardField, fieldKey, fieldScale } from '../lib/boardField.js';
 import { patchFloorShader } from '../lib/surfaceShader.js';
 
 const room = (extra = {}) => ({ col: 0, row: 0, width: 6, height: 6, disabledCells: [], ...extra });
@@ -46,6 +46,33 @@ test('lo que hay en una casilla oculta no deja rastro en el campo', () => {
     disabledCells, obstacleCells: [[1, 1]], elevationCells: [[1, 1, 3]], fluidCells: [[1, 1, 'lava']], wallEdges: [[1, 1, 'n']],
   })], 6, 6);
   assert.deepEqual(secret.data, buildBoardField([room({ disabledCells })], 6, 6).data);
+});
+
+test('un tablero grande baja el detalle sin perder la posición de las cosas', () => {
+  const field = buildBoardField([room({ width: 100, height: 100, obstacleCells: [[70, 30]] })], 100, 100);
+  assert.ok(field.width * field.height <= MAX_SAMPLES);
+  const contact = (x, z) => {
+    const [across, down] = fieldScale(100, 100);
+    const column = Math.floor(((x + 1) / across) * field.width);
+    return field.data[(Math.floor(((z + 1) / down) * field.height) * field.width + column) * 4];
+  };
+  assert.ok(contact(70.5, 30.5) < 120);
+  assert.equal(contact(30.5, 70.5), 255);
+});
+
+test('salas separadísimas no reservan memoria y se pintan sin sombra', () => {
+  const field = buildBoardField([room(), room({ col: 2000, row: 2000 })], 2006, 2006);
+  assert.deepEqual(field, { data: new Uint8Array([255, 255, 0, 255]), width: 1, height: 1 });
+  const corridor = buildBoardField([room({ width: 700, height: 2 })], 700, 2);
+  assert.ok(corridor.width <= 2048 && corridor.width > 1);
+});
+
+test('el campo solo se rehace si cambia la geometría', () => {
+  const before = fieldKey([room({ tokens: [1], notes: 'a' })]);
+  assert.equal(before, fieldKey([room({ tokens: [2], notes: 'b' })]));
+  for (const change of [{ col: 1 }, { disabledCells: [[1, 1]] }, { obstacleCells: [[2, 2]] }, { wallEdges: [[1, 1, 'n']] }]) {
+    assert.notEqual(before, fieldKey([room(change)]));
+  }
 });
 
 // El acabado se inserta buscando texto de three: si una versión lo cambia,
