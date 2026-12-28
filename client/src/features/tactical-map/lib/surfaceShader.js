@@ -60,6 +60,24 @@ const STONE = `
   diffuseColor.rgb *= 1. - damp * mix(.3, .5, boardWet);
 `;
 
+// Muros, columnas y desniveles sobre una ilustración: toman la luz y el color
+// de la zona pintada que tienen debajo, leída muy desenfocada. Conservan parte
+// del suyo para que la pieza siga distinguiéndose del dibujo.
+export function patchArtShader(shader, uniforms) {
+  Object.assign(shader.uniforms, uniforms);
+  shader.vertexShader = `varying vec2 vArt; uniform vec4 artRoom;\n${shader.vertexShader}`.replace('#include <begin_vertex>', `
+    #include <begin_vertex>
+    vArt = (position.xz - artRoom.xy) / artRoom.zw;`);
+  shader.fragmentShader = `varying vec2 vArt; uniform sampler2D artMap; uniform float artLod;\n${shader.fragmentShader}`.replace('#include <color_fragment>', `
+    #include <color_fragment>
+    vec3 art = textureLod(artMap, vec2(vArt.x, 1. - vArt.y), artLod).rgb;
+    float artLight = dot(art, vec3(.2126, .7152, .0722));
+    float ownLight = dot(diffuseColor.rgb, vec3(.2126, .7152, .0722));
+    vec3 artHue = clamp(art / max(artLight, .004), .45, 1.9);
+    diffuseColor.rgb = mix(diffuseColor.rgb, ownLight * artHue, .6);
+    diffuseColor.rgb *= clamp(sqrt(artLight / .09), .56, 1.1);`);
+}
+
 export function patchFloorShader(shader, uniforms, stone) {
   Object.assign(shader.uniforms, uniforms);
   shader.vertexShader = `attribute float nightVision; varying float night; varying vec2 vBoard; uniform float boardGrid;\n${

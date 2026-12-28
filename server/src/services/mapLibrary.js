@@ -27,6 +27,8 @@ export function serializeRoom(row, { forPlayer = false } = {}) {
     floorMaterial: row.floor_material ?? null,
     disabledCells: JSON.parse(row.disabled_cells || '[]'),
     obstacleCells: JSON.parse(row.obstacle_cells || '[]'),
+    // Los que la ilustración ya trae pintados: bloquean igual, sin pieza 3D
+    paintedCells: JSON.parse(row.painted_cells || '[]'),
     spawnCells: JSON.parse(row.spawn_cells || '[]'),
     // Terreno difícil ([col, fila, coste]): visible también para el jugador,
     // el coste de moverse no es información oculta
@@ -610,6 +612,7 @@ export function serializeMapForPlayer(map, userId) {
     return {
       ...base,
       ...(nightCells.length ? { nightCells } : {}),
+      paintedCells: base.paintedCells.filter(([c, r]) => !disabled.has(c + ',' + r)),
       lightCells: base.lightCells.filter(([c, r]) => !disabled.has(c + ',' + r)),
       disabledCells: [...disabled].map((entry) => entry.split(',').map(Number)),
     };

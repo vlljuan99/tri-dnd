@@ -6,6 +6,7 @@ import SrdPicker from '../../../components/SrdPicker.jsx';
 import { useMapEditor } from '../hooks/useMapEditor.js';
 import { buildObjectMarkerLoot } from '../lib/objectMarker.js';
 import { applyWallStroke } from '../lib/wallBrush.js';
+import { brushObstacle } from '../lib/obstacleBrush.js';
 import { readMapCreationIntent } from '../lib/mapCreationIntent.js';
 import { FLUID_TYPES, paintFluidCell } from '../../tactical-map/domain/fluids.js';
 import EditorCanvas from '../components/EditorCanvas.jsx';
@@ -111,6 +112,7 @@ export default function MapEditorPage() {
   const [newMapName, setNewMapName] = useState(createMapIntent ? requestedMapName : '');
   const [tokenKind, setTokenKind] = useState('enemigo');
   const [tokenName, setTokenName] = useState('');
+  const [paintedObstacle, setPaintedObstacle] = useState(false); // pincel de obstáculos ya pintados en la ilustración
   const [terrainCost, setTerrainCost] = useState(2); // coste del pincel de terreno difícil
   const [elevationLevel, setElevationLevel] = useState(1); // nivel del pincel de elevación
   const [fluidType, setFluidType] = useState('agua');
@@ -304,16 +306,13 @@ export default function MapEditorPage() {
     setMode('select');
   }
 
-  // Pinta o borra un obstáculo en la casilla pulsada de la sala
+  // Pinta o borra un obstáculo en la casilla pulsada de la sala. Con el otro
+  // pincel no se borra: pasa de pieza 3D a pintado, o al revés
   async function toggleObstacle(target) {
     const room = allRooms.find((r) => r.id === target.roomId);
     if (!room) return;
     const rel = [target.x - room.x, target.y - room.y];
-    const exists = (room.obstacleCells ?? []).some(([c, r]) => c === rel[0] && r === rel[1]);
-    const next = exists
-      ? room.obstacleCells.filter(([c, r]) => !(c === rel[0] && r === rel[1]))
-      : [...(room.obstacleCells ?? []), rel];
-    await editor.patchRoom(room.id, { obstacleCells: next });
+    await editor.patchRoom(room.id, brushObstacle(room, rel, paintedObstacle));
   }
 
   // Pinta o borra terreno difícil en la casilla pulsada: entrar en ella
@@ -888,9 +887,19 @@ export default function MapEditorPage() {
                   </>
                 )}
                 {mode === 'obstacle' && (
-                  <span className="text-xs italic text-bone/50">
-                    clic en una casilla de una sala para poner o quitar un obstáculo (no se puede pisar)
-                  </span>
+                  <>
+                    {[[false, 'Pieza 3D'], [true, 'Ya pintado']].map(([value, label]) => (
+                      <button key={label} type="button" aria-pressed={paintedObstacle === value}
+                        onClick={() => setPaintedObstacle(value)} className={toolButton(paintedObstacle === value)}>
+                        {label}
+                      </button>
+                    ))}
+                    <span className="text-xs italic text-bone/50">
+                      {paintedObstacle
+                        ? 'clic sobre una columna o roca que ya sale en la imagen: bloquea paso y visión sin poner otra encima'
+                        : 'clic en una casilla para poner o quitar un obstáculo (bloquea paso y visión)'}
+                    </span>
+                  </>
                 )}
                 {mode === 'light' && (
                   <span className="text-xs italic text-bone/50">

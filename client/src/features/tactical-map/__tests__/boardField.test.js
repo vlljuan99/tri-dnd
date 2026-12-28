@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ShaderChunk, ShaderLib } from 'three';
 import { FIELD_RES, MAX_SAMPLES, buildBoardField, fieldKey, fieldScale } from '../lib/boardField.js';
-import { patchFloorShader } from '../lib/surfaceShader.js';
+import { patchArtShader, patchFloorShader } from '../lib/surfaceShader.js';
 
 const room = (extra = {}) => ({ col: 0, row: 0, width: 6, height: 6, disabledCells: [], ...extra });
 const at = (field, x, z) => {
@@ -92,4 +92,15 @@ test('los puntos de inserción del suelo existen en la versión instalada de thr
     }
   }
   assert.ok(ShaderChunk.map_fragment);
+});
+
+test('el tono de la ilustración se inserta en la piedra y lo pintado no sombrea dos veces', () => {
+  const { vertexShader, fragmentShader } = ShaderLib.physical;
+  const shader = { uniforms: {}, vertexShader, fragmentShader };
+  patchArtShader(shader, { artMap: { value: null } });
+  assert.match(shader.vertexShader, /vArt = \(position/);
+  assert.match(shader.fragmentShader, /textureLod\(artMap/);
+  const painted = room({ obstacleCells: [[1, 1]], paintedCells: [[1, 1]] });
+  assert.deepEqual(buildBoardField([painted], 6, 6).data, buildBoardField([room()], 6, 6).data);
+  assert.notEqual(fieldKey([painted]), fieldKey([room({ obstacleCells: [[1, 1]] })]));
 });

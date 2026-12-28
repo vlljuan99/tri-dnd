@@ -29,3 +29,18 @@ export function allCells(map) {
   }
   return cells;
 }
+
+// Obstáculos que se ven en la ilustración y no llevan pieza 3D, en coordenadas
+// del tablero. Se señalan al planear un movimiento, porque siguen bloqueando.
+export function paintedObstacles(rooms = []) {
+  const cells = [];
+  for (const room of rooms) {
+    const disabled = disabledCellsToSet(room.disabledCells);
+    const painted = disabledCellsToSet(room.paintedCells ?? []);
+    for (const [c, r] of room.obstacleCells ?? []) {
+      const key = cellKey(c, r);
+      if (painted.has(key) && !disabled.has(key)) cells.push({ col: room.col + c, row: room.row + r });
+    }
+  }
+  return cells;
+}

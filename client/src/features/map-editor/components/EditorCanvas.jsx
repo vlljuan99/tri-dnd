@@ -660,8 +660,9 @@ export default function EditorCanvas({
                   width={cell * 0.76}
                   height={cell * 0.76}
                   rx={2}
-                  fill="#5a4632"
-                  stroke="#2c2117"
+                  {...((room.paintedCells ?? []).some(([pc, pr]) => pc === c && pr === r)
+                    ? { fill: '#5a4632', fillOpacity: 0.2, stroke: '#e2b266', strokeDasharray: '4 3' }
+                    : { fill: '#5a4632', stroke: '#2c2117' })}
                   strokeWidth={1.5}
                   opacity={contentDim}
                 />
