@@ -14,16 +14,27 @@ const NOISE = `
 
 // Dos lecturas de la misma losa, la segunda girada media vuelta, repartidas por
 // un ruido amplio: el ojo deja de encontrar la baldosa que se repite.
+// Tierra, hierba, roca y nieve (floorMix 2) no tienen juntas que respetar: cada
+// zona lee la foto desde un punto distinto y ningún bulto cae en fila.
 const TWO_READS = `
   uniform float floorMix;
   float boardMix() {
     float n = boardNoise(vBoard * .37 + 5.) * .75 + boardNoise(vBoard * 2.3) * .25;
     return smoothstep(.44, .56, n) * floorMix;
   }
+  vec4 boardShifted(sampler2D source, vec2 at) {
+    float zone = (boardNoise(vBoard * .29 + 5.) * .8 + boardNoise(vBoard * .9 + 3.) * .2) * 9.;
+    float index = floor(zone);
+    vec2 dx = dFdx(at), dy = dFdy(at);
+    return mix(textureGrad(source, at + sin(vec2(3., 7.) * index) * 3., dx, dy),
+      textureGrad(source, at + sin(vec2(3., 7.) * (index + 1.)) * 3., dx, dy), smoothstep(.25, .75, zone - index));
+  }
   vec4 boardRead(sampler2D source, vec2 at) {
+    if (floorMix > 1.5) return boardShifted(source, at);
     return mix(texture2D(source, at), texture2D(source, vec2(.37, .61) - at), boardMix());
   }
   vec4 boardReadNormal(sampler2D source, vec2 at) {
+    if (floorMix > 1.5) return boardShifted(source, at);
     vec4 turned = texture2D(source, vec2(.37, .61) - at);
     turned.xy = 1. - turned.xy;
     return mix(texture2D(source, at), turned, boardMix());

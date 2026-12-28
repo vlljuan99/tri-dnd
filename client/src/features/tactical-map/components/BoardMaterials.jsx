@@ -163,15 +163,16 @@ function useStone(name) {
 }
 
 // Cómo se viste cada suelo. `tint` compensa la exposición de la foto, `gray` la
-// acerca a la paleta del tablero, `damp` reparte humedad y `mix` alterna dos
-// lecturas de la textura (los tablones no la admiten: se cortarían).
+// acerca a la paleta del tablero, `damp` reparte humedad y `mix` elige cómo se
+// esconde la repetición: 1 alterna dos lecturas, 2 desplaza la foto por zonas y
+// 0 la deja tal cual (los tablones se cortarían).
 const FLOORS = {
   losa: { tint: [1.16, 1.2, 1.22], gray: 0.5, damp: 1, mix: 1, repeat: 1, normal: 1.25, plain: '#aaa99d' },
-  roca: { tint: [0.43, 0.44, 0.45], gray: 0.3, damp: 0.7, mix: 1, repeat: 0.8, normal: 1.6, plain: '#77736b' },
-  tierra: { tint: [1.0, 0.97, 0.92], gray: 0.12, damp: 0.6, mix: 1, repeat: 0.8, normal: 1.1, plain: '#75624a' },
-  hierba: { tint: [1.35, 1.6, 1.7], gray: 0.16, damp: 0.25, mix: 1, repeat: 0.75, normal: 1.2, plain: '#56602f' },
+  roca: { tint: [0.43, 0.44, 0.45], gray: 0.3, damp: 0.7, mix: 2, repeat: 0.8, normal: 1.6, plain: '#77736b' },
+  tierra: { tint: [1.0, 0.97, 0.92], gray: 0.12, damp: 0.6, mix: 2, repeat: 0.8, normal: 1.1, plain: '#75624a' },
+  hierba: { tint: [1.35, 1.6, 1.7], gray: 0.16, damp: 0.25, mix: 2, repeat: 0.75, normal: 1.2, plain: '#56602f' },
   madera: { tint: [2.0, 1.75, 1.5], gray: 0.05, damp: 0.25, mix: 0, repeat: 1, normal: 1.1, plain: '#6b513a' },
-  nieve: { tint: [1.45, 1.5, 1.58], gray: 0.2, damp: 0, mix: 1, repeat: 0.7, normal: 0.9, plain: '#c9d2dc' },
+  nieve: { tint: [1.45, 1.5, 1.58], gray: 0.2, damp: 0, mix: 2, repeat: 0.7, normal: 0.9, plain: '#c9d2dc' },
 };
 
 // Solo los suelos que se ven en este tablero, y ninguno si todas las salas
