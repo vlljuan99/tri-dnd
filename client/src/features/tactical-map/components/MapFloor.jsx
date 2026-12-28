@@ -4,7 +4,7 @@ import { useFrame, useLoader } from '@react-three/fiber';
 import * as THREE from 'three';
 import { disabledCellsToSet, cellKey } from '../domain/cells.js';
 import { FLUID_TYPE_KEYS } from '../domain/fluids.js';
-import { BoardMaterials, ImageFloorMaterial, RockMaterial, StoneMaterial, useBoardUniforms } from './BoardMaterials.jsx';
+import { BoardMaterials, FloorMaterial, ImageFloorMaterial, RockMaterial, useBoardUniforms } from './BoardMaterials.jsx';
 import {
   buildElevationGeometry,
   buildObstacleGeometry,
@@ -70,7 +70,7 @@ function RoomPlainFloor({ room, gridSize }) {
   const geometry = useRoomGeometry(room, gridSize, true);
   return (
     <mesh geometry={geometry} receiveShadow raycast={() => null}>
-      <StoneMaterial vertexColors {...dimmedProps(room)} />
+      <FloorMaterial material={room.floorMaterial} vertexColors {...dimmedProps(room)} />
     </mesh>
   );
 }

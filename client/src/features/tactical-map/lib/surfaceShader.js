@@ -15,9 +15,10 @@ const NOISE = `
 // Dos lecturas de la misma losa, la segunda girada media vuelta, repartidas por
 // un ruido amplio: el ojo deja de encontrar la baldosa que se repite.
 const TWO_READS = `
+  uniform float floorMix;
   float boardMix() {
     float n = boardNoise(vBoard * .37 + 5.) * .75 + boardNoise(vBoard * 2.3) * .25;
-    return smoothstep(.44, .56, n);
+    return smoothstep(.44, .56, n) * floorMix;
   }
   vec4 boardRead(sampler2D source, vec2 at) {
     return mix(texture2D(source, at), texture2D(source, vec2(.37, .61) - at), boardMix());
@@ -36,14 +37,16 @@ const READS = {
 };
 
 const STONE = `
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(.3, .59, .11))), .35);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(.3, .59, .11))), floorGray);
   float patches = boardNoise(vBoard * .23) * .6 + boardNoise(vBoard * .71 + 9.) * .4;
   float stains = boardNoise(vBoard * 1.9 + 31.) * .6 + boardNoise(vBoard * 6.3) * .4;
   diffuseColor.rgb *= mix(.62, 1.34, patches) * mix(.84, 1.14, stains);
   diffuseColor.rgb *= mix(vec3(1.05, 1., .93), vec3(.92, 1., 1.06), smoothstep(.3, .7, stains));
-  float damp = smoothstep(.55, .74, patches * .55 + stains * .45);
-  roughnessFactor = mix(roughnessFactor, .34, damp * .8);
-  diffuseColor.rgb *= 1. - damp * .3;
+  // Con lluvia la humedad se extiende y aparecen charcos en las manchas.
+  float damp = smoothstep(mix(.55, .3, boardWet), mix(.74, .62, boardWet), patches * .55 + stains * .45)
+    * max(floorDamp, boardWet * .8);
+  roughnessFactor = mix(roughnessFactor, mix(.34, .2, boardWet), damp * .8);
+  diffuseColor.rgb *= 1. - damp * mix(.3, .5, boardWet);
 `;
 
 export function patchFloorShader(shader, uniforms, stone) {
@@ -66,5 +69,5 @@ export function patchFloorShader(shader, uniforms, stone) {
     outgoingLight = mix(outgoingLight, vec3(dot(outgoingLight, vec3(.2126, .7152, .0722)) * .72), night);
     #include <opaque_fragment>`);
   shader.fragmentShader = `varying float night; varying vec2 vBoard;
-    uniform sampler2D boardField; uniform vec2 boardSize;\n${NOISE}${stone ? TWO_READS : ''}${fragment}`;
+    uniform sampler2D boardField; uniform vec2 boardSize;\n${NOISE}${stone ? `uniform float floorGray, floorDamp, boardWet;\n${TWO_READS}` : ''}${fragment}`;
 }

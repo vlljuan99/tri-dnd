@@ -6,12 +6,12 @@ const SKIES = {
   amanecer: ['#8fa3c4', '#e8a878', '#3a2f2c'],
   dia: ['#a9c4de', '#dcdccf', '#4a4238'],
   atardecer: ['#6f7298', '#f09a58', '#33282a'],
-  noche: ['#40608f', '#25364f', '#171512'],
+  noche: ['#4a5f80', '#2b3646', '#1a1714'],
 };
 
 // Entorno de reflejos: un cielo de tres tonos y una ventana de luz. Da volumen
 // a la piedra y brillo al metal y a la humedad sin descargar ningún archivo.
-function BoardEnvironment({ time }) {
+function BoardEnvironment({ time, sun }) {
   const gl = useThree((state) => state.gl);
   const scene = useThree((state) => state.scene);
   useEffect(() => {
@@ -28,8 +28,8 @@ function BoardEnvironment({ time }) {
     geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     const dome = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide }));
     const glow = new THREE.Mesh(new THREE.SphereGeometry(1.6, 12, 8), new THREE.MeshBasicMaterial());
-    glow.material.color.copy(top).lerp(new THREE.Color('#ffffff'), 0.4).multiplyScalar(7);
-    glow.position.set(-4, 7, -3);
+    glow.material.color.copy(top).lerp(new THREE.Color(sun.color), 0.6).multiplyScalar(7);
+    glow.position.set(...sun.direction).setLength(8.6);
     sky.add(dome, glow);
     const generator = new THREE.PMREMGenerator(gl);
     const target = generator.fromScene(sky, 0.03);
@@ -41,7 +41,7 @@ function BoardEnvironment({ time }) {
       generator.dispose();
       for (const mesh of [dome, glow]) { mesh.geometry.dispose(); mesh.material.dispose(); }
     };
-  }, [gl, scene, time]);
+  }, [gl, scene, time, sun]);
   return null;
 }
 
@@ -50,7 +50,6 @@ function BoardEnvironment({ time }) {
 export default function SceneLighting({ map, lighting }) {
   const width = Math.max(map.width, 1);
   const height = Math.max(map.height, 1);
-  const span = Math.max(width, height, 12);
   const radius = Math.hypot(width, height) / 2 + 4;
   const target = useMemo(() => {
     const object = new THREE.Object3D();
@@ -60,21 +59,24 @@ export default function SceneLighting({ map, lighting }) {
   const viewport = useThree((state) => state.size);
   const shadowSize = viewport.width < 768 ? 1024 : 2048;
   const night = map.timeOfDay === 'noche';
-  const twilight = ['amanecer', 'atardecer'].includes(map.timeOfDay);
+  const { sun, cover } = lighting;
+  // Lo bastante lejos para que ninguna pieza quede detrás de la luz, sea cual
+  // sea su ángulo.
+  const reach = radius + 8;
   return (
     <>
-      <BoardEnvironment time={map.timeOfDay ?? 'dia'} />
+      <BoardEnvironment time={map.timeOfDay ?? 'dia'} sun={sun} />
       {/* El entorno ya rellena las sombras: la luz ambiente baja para que haya
           contraste entre las caras de cada piedra. */}
-      <ambientLight intensity={lighting.ambient * 0.62} color={night ? '#b4c8ec' : '#e0e6e6'} />
+      <ambientLight intensity={lighting.ambient * (cover < 1 ? Math.max(sun.fill, 0.8) : sun.fill)} color={night ? '#c0cce0' : '#e0e6e6'} />
       <hemisphereLight args={['#c7d9e5', '#514638', 0.4]} />
       <primitive object={target} />
       <directionalLight
         key={shadowSize}
-        position={[width / 2 - span * 0.4, span * 0.9, height / 2 - span * 0.3]}
+        position={[width / 2 + sun.direction[0] * reach, sun.direction[1] * reach, height / 2 + sun.direction[2] * reach]}
         target={target}
-        intensity={lighting.directional * 2.3}
-        color={night ? '#bbd0f0' : twilight ? '#ffdab0' : '#fff1d8'}
+        intensity={lighting.directional * sun.strength * cover}
+        color={sun.color}
         castShadow
         shadow-mapSize={[shadowSize, shadowSize]}
         shadow-camera-left={-radius}
@@ -82,7 +84,7 @@ export default function SceneLighting({ map, lighting }) {
         shadow-camera-top={radius}
         shadow-camera-bottom={-radius}
         shadow-camera-near={0.5}
-        shadow-camera-far={span * 3 + 20}
+        shadow-camera-far={reach + radius + 6}
         shadow-bias={-0.00025}
         shadow-normalBias={0.025}
         onUpdate={(light) => light.shadow.camera.updateProjectionMatrix()}

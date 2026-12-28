@@ -59,7 +59,7 @@ test('los puntos de inserción del suelo existen en la versión instalada de thr
     assert.match(shader.vertexShader, /night = nightVision/);
     assert.match(shader.fragmentShader, /outgoingLight \*= field\.r/);
     if (stone) {
-      for (const read of ['boardRead( map,', 'boardRead( roughnessMap,', 'boardRead( aoMap,', 'boardReadNormal( normalMap,', 'float damp']) {
+      for (const read of ['boardRead( map,', 'boardRead( roughnessMap,', 'boardRead( aoMap,', 'boardReadNormal( normalMap,', 'float damp', 'uniform float floorMix']) {
         assert.ok(shader.fragmentShader.includes(read), read);
       }
     }

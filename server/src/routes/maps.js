@@ -26,6 +26,7 @@ import { movementRoute } from '../services/movementRoute.js';
 import { primordial } from '../services/primordial.js';
 import { bodyPose } from '../services/dragonFootprint.js';
 import { queueOpportunityAttacks } from '../services/opportunityAttacks.js';
+import { isFloorMaterial } from '../../../shared/floorMaterials.mjs';
 import { isValidWallEdges } from '../services/walls.js';
 import { fireRevealEvents } from '../services/events.js';
 import { mergeFluidEffects } from '../services/fluidRules.js';
@@ -528,6 +529,7 @@ mapsRouter.patch('/:mapId/salas/:roomId', (req, res) => {
   const {
     name, x, y, width, height, disabledCells, obstacleCells, spawnCells,
     terrainCells, wallEdges, elevationCells, lightCells, fluidCells, notes, revealed,
+    floorMaterial,
   } = req.body ?? {};
   if (name !== undefined && (typeof name !== 'string' || !name.trim())) {
     return res.status(400).json({ error: 'La sala necesita un nombre' });
@@ -592,6 +594,10 @@ mapsRouter.patch('/:mapId/salas/:roomId', (req, res) => {
   if (notes !== undefined && typeof notes !== 'string') {
     return res.status(400).json({ error: 'Las notas deben ser texto' });
   }
+  // null devuelve la sala al material automático del mapa
+  if (floorMaterial !== undefined && floorMaterial !== null && !isFloorMaterial(floorMaterial)) {
+    return res.status(400).json({ error: 'Material de suelo no válido' });
+  }
 
   const nextWidth = width ?? room.width;
   const nextHeight = height ?? room.height;
@@ -620,7 +626,7 @@ mapsRouter.patch('/:mapId/salas/:roomId', (req, res) => {
       `UPDATE map_rooms SET name = ?, x = ?, y = ?, width = ?, height = ?,
          disabled_cells = ?, obstacle_cells = ?, spawn_cells = ?, terrain_cells = ?,
          wall_edges = ?, elevation_cells = ?, light_cells = ?, fluid_cells = ?,
-         notes = ?, revealed = ? WHERE id = ?`
+         notes = ?, revealed = ?, floor_material = ? WHERE id = ?`
     ).run(
       name !== undefined ? name.trim().slice(0, 80) : room.name,
       nextX,
@@ -637,6 +643,7 @@ mapsRouter.patch('/:mapId/salas/:roomId', (req, res) => {
       JSON.stringify(nextFluids),
       notes ?? room.notes,
       revealed !== undefined ? Number(Boolean(revealed)) : room.revealed,
+      floorMaterial !== undefined ? floorMaterial : room.floor_material,
       room.id
     );
 

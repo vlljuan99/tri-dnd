@@ -14,6 +14,10 @@ Las imágenes de `client/public/texturas/` proceden de [Poly Haven](https://poly
 | --- | --- |
 | `losa-color`, `losa-normal`, `losa-arm` | [Monastery Stone Floor](https://polyhaven.com/a/monastery_stone_floor) |
 | `roca-color`, `roca-normal`, `roca-arm` | [Rock Boulder Dry](https://polyhaven.com/a/rock_boulder_dry) |
+| `tierra-color`, `tierra-normal`, `tierra-arm` | [Forest Ground 04](https://polyhaven.com/a/forest_ground_04) |
+| `hierba-color`, `hierba-normal`, `hierba-arm` | [Rocky Terrain 02](https://polyhaven.com/a/rocky_terrain_02) |
+| `madera-color`, `madera-normal`, `madera-arm` | [Dark Wooden Planks](https://polyhaven.com/a/dark_wooden_planks) |
+| `nieve-color`, `nieve-normal`, `nieve-arm` | [Snow 02](https://polyhaven.com/a/snow_02) |
 
 ## Otros materiales
 

@@ -1683,6 +1683,11 @@ export const migrations = [
     sets TEXT NOT NULL
   );
   `,
+  // Material del suelo de una sala sin imagen (cosmético). NULL = el que
+  // corresponda al aspecto del mapa; la lista vive en shared/floorMaterials.mjs.
+  `
+  ALTER TABLE map_rooms ADD COLUMN floor_material TEXT;
+  `,
 ];
 
 export function runMigrations() {

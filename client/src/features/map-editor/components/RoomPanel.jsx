@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { FLOOR_MATERIALS } from '../../../../../shared/floorMaterials.mjs';
 import GridCalibrationModal from './GridCalibrationModal.jsx';
 
 const inputClass =
@@ -129,6 +130,22 @@ export default function RoomPanel({
 
       <div className="border-t border-gold/15 pt-3">
         <p className={labelClass}>Suelo de la sala</p>
+        <label className="mt-2 block text-xs text-bone/60" htmlFor="room-floor-material">Material</label>
+        <select
+          id="room-floor-material"
+          className={`${inputClass} mt-1`}
+          value={room.floorMaterial ?? ''}
+          onChange={(e) => onPatch(room.id, { floorMaterial: e.target.value || null })}
+          disabled={busy}
+        >
+          <option value="">Automático, según el aspecto del mapa</option>
+          {FLOOR_MATERIALS.map(({ key, label }) => <option key={key} value={key}>{label}</option>)}
+        </select>
+        <p className="mt-1 text-[0.7rem] text-bone/40">
+          {room.backgroundUrl
+            ? 'La imagen de la sala tapa el material. Quítala para verlo en el tablero.'
+            : 'Solo cambia el aspecto: no afecta al movimiento ni a la visión.'}
+        </p>
         <div className="mt-2 flex gap-2">
           <button
             type="button"

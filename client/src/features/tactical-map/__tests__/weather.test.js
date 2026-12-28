@@ -41,6 +41,15 @@ test('la iluminación nocturna es más tenue que la diurna', () => {
   assert.ok(night.directional < day.directional);
 });
 
+test('cada hora trae su propia luz y siempre desde arriba', () => {
+  const suns = ['amanecer', 'dia', 'atardecer', 'noche'].map((timeOfDay) => sceneLighting({ timeOfDay }, false).sun);
+  assert.equal(new Set(suns.map((sun) => sun.color)).size, 4);
+  for (const sun of suns) assert.ok(sun.direction[1] >= 0.4);
+  // El sol sale por un lado del tablero y se pone por el otro.
+  assert.ok(suns[0].direction[0] > 0 && suns[2].direction[0] < 0);
+  assert.ok(sceneLighting({ weather: 'lluvia' }, false).cover < sceneLighting({}, false).cover);
+});
+
 test('la noche con antorchas conserva un suelo mínimo y las luces nunca restan ambiente', () => {
   const withoutLights = sceneLighting({ timeOfDay: 'noche' }, false);
   const withLights = sceneLighting({ timeOfDay: 'noche' }, true);
