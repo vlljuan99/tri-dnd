@@ -22,6 +22,13 @@ export function isValidWallEdges(value) {
   );
 }
 
+// Clave canónica de la arista `side` de la casilla absoluta (x, y)
+export function wallEdgeKey(x, y, side) {
+  if (side === 'n') return `h:${x},${y}`;
+  if (side === 's') return `h:${x},${y + 1}`;
+  return `v:${side === 'o' ? x : x + 1},${y}`;
+}
+
 // Arista (clave canónica 'h:x,y' / 'v:x,y') sobre la que se apoya una puerta,
 // a partir de una fila cruda de map_doors. Una puerta normal ('puerta') se
 // coloca en el borde entre dos casillas ortogonalmente contiguas; de ahí se
@@ -48,12 +55,7 @@ export function buildWallSet(rooms, doors = []) {
   const walls = new Set();
   for (const room of rooms) {
     for (const [c, r, side] of JSON.parse(room.wall_edges || '[]')) {
-      const x = room.x + c;
-      const y = room.y + r;
-      if (side === 'n') walls.add(`h:${x},${y}`);
-      else if (side === 's') walls.add(`h:${x},${y + 1}`);
-      else if (side === 'o') walls.add(`v:${x},${y}`);
-      else if (side === 'e') walls.add(`v:${x + 1},${y}`);
+      if (SIDES.has(side)) walls.add(wallEdgeKey(room.x + c, room.y + r, side));
     }
   }
   for (const door of doors) {
