@@ -137,6 +137,26 @@ test('escribir una URL no borra la imagen subida hasta confirmarlo', async ({ pa
   await expect.poll(saved).toContain('El faro de noche');
   expect(await saved()).not.toContain('ejemplo.invalid');
   if (process.env.CAM_SHOT) await page.screenshot({ path: process.env.CAM_SHOT });
-  await card.getByRole('button', { name: 'Sustituir por esta URL' }).click();
-  await expect.poll(saved).toContain('ejemplo.invalid');
+  // Fallan el primer intento y, ya sustituida, el pie que se escribía a la vez:
+  // ni la imagen ni la URL ni el texto pueden perderse
+  let request = 0;
+  await page.route('**/archivo/bloques/*', async (route) => {
+    request += 1;
+    if (request === 1 || request === 3) return route.fulfill({ status: 500, json: { error: 'Fallo de prueba' } });
+    // Más que la pausa del autoguardado (700 ms), para que el orden sea fijo
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    return route.continue();
+  });
+  const replace = card.getByRole('button', { name: 'Sustituir por esta URL' });
+  await replace.click();
+  await expect(card.getByText(/No se pudo sustituir la imagen/)).toBeVisible();
+  await expect(card.getByText(/La imagen subida es privada/)).toBeVisible();
+  expect(await saved()).not.toContain('ejemplo.invalid');
+  await replace.click();
+  await card.getByLabel('Pie de imagen').fill('El faro al alba');
+  await card.getByRole('button', { name: 'Reintentar' }).click();
+  await expect.poll(saved).toContain('El faro al alba');
+  await expect(card.getByText('Guardado ✓')).toBeVisible();
+  expect(await saved()).toContain('ejemplo.invalid');
+  await expect(card.getByLabel('URL externa de la imagen')).toHaveValue('https://ejemplo.invalid/faro.png');
 });
