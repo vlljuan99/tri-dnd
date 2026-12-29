@@ -132,6 +132,33 @@ test('salir o cambiar de tablero guarda lo escrito y borrar pregunta antes', asy
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
+test('con la red lenta no se pierden ni la herramienta elegida ni los clics', async ({ page, context }) => {
+  const { url, board, maps, boardId, send } = await createBoard(context);
+  const floor = (await board()).floors[0].id;
+  await send('post', `${maps}/${boardId}/plantas/${floor}/salas`, { name: 'Nave', x: 0, y: 0, width: 6, height: 5 });
+  await page.goto(url);
+  const room = page.locator('svg g').filter({ has: page.locator('text', { hasText: 'Nave' }) }).first();
+  await expect(room).toBeVisible();
+  await page.route('**/api/**', async (route) => {
+    await new Promise((done) => setTimeout(done, 400));
+    await route.continue().catch(() => {});
+  });
+  const inRoom = async (dx, dy) => {
+    const box = await room.boundingBox();
+    await page.mouse.click(box.x + box.width * dx, box.y + box.height * dy);
+  };
+  const tools = page.getByRole('toolbar', { name: 'Herramientas' });
+  await tools.getByRole('button', { name: 'Criatura' }).click();
+  await inRoom(0.25, 0.3);
+  // Sin esperar a que se guarde la criatura
+  await tools.getByRole('button', { name: 'Inicio del grupo' }).click();
+  await inRoom(0.42, 0.7);
+  await inRoom(0.75, 0.7);
+  await expect.poll(async () => (await board()).floors[0].rooms[0].spawnCells.length).toBe(2);
+  await expect(tools.getByRole('button', { name: 'Inicio del grupo' })).toHaveAttribute('aria-pressed', 'true');
+  expect((await board()).tokens).toHaveLength(1);
+});
+
 for (const [width, height] of [[390, 844], [412, 915], [768, 1024], [1024, 768]]) {
   test(`a ${width} px el panel no tapa las herramientas`, async ({ page, context }) => {
     await page.setViewportSize({ width, height });
