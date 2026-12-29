@@ -80,3 +80,60 @@ export function emitRoll(socket, campaignId, roll, hidden) {
     );
   });
 }
+
+// Espía y corta la conexión en tiempo real de un contexto. Hay que llamarlo
+// antes de abrir páginas. `trafico()` devuelve todo lo que ha llegado por
+// Socket.io (long-polling y WebSocket), para comprobar lo que recibe el
+// navegador y no solo lo que pinta.
+//
+// El corte afecta a Socket.io y a la API. No se usa `context.setOffline()`
+// porque también tumba el WebSocket de recarga de Vite, que al volver recarga
+// la página entera y taparía un fallo de reconexión.
+export async function vigilarConexion(context) {
+  const recibido = [];
+  const lecturas = [];
+  const abiertos = new Set();
+  let cortada = false;
+
+  context.on('response', (response) => {
+    if (!new URL(response.url()).pathname.startsWith('/socket.io/')) return;
+    // Un sondeo interrumpido por el corte no tiene cuerpo que leer
+    lecturas.push(response.text().then((texto) => recibido.push(texto), () => {}));
+  });
+  await context.routeWebSocket(/\/socket\.io\//, (ws) => {
+    if (cortada) {
+      ws.close();
+      return;
+    }
+    const servidor = ws.connectToServer();
+    const conexion = { ws, servidor };
+    abiertos.add(conexion);
+    servidor.onMessage((mensaje) => {
+      recibido.push(String(mensaje));
+      ws.send(mensaje);
+    });
+    ws.onClose(() => {
+      abiertos.delete(conexion);
+      servidor.close();
+    });
+  });
+  await context.route(/\/(socket\.io|api)\//, (route) => (cortada ? route.abort() : route.fallback()));
+
+  return {
+    async trafico() {
+      await Promise.all(lecturas);
+      return recibido.join('\n');
+    },
+    async cortar() {
+      cortada = true;
+      for (const { ws, servidor } of abiertos) {
+        await servidor.close();
+        await ws.close();
+      }
+      abiertos.clear();
+    },
+    restablecer() {
+      cortada = false;
+    },
+  };
+}
