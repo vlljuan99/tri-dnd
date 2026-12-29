@@ -1,7 +1,7 @@
 // Atlas: crear, convertir y mover lugares sin perder trabajo ni filtrar mapas.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { startTestServer, registerUser, apiFetch } from './helpers/liveServer.js';
+import { startTestServer, registerUser, apiFetch, connectSocket, joinRoom, emitAck } from './helpers/liveServer.js';
 import { freeSpot } from '../../rules/atlas.js';
 
 async function withAtlas(run) {
@@ -23,7 +23,14 @@ async function withAtlas(run) {
       const { locationId, world } = await call('POST', '/mundo/ubicaciones', { name, contenido, ...extra });
       return find(world, locationId);
     };
-    await run({ call, asPlayer: request(player), place });
+    const setLive = async (isLive) => {
+      const socket = await connectSocket(server, dm);
+      await joinRoom(socket, campaign.id);
+      const ack = await emitAck(socket, 'table:set-live', { campaignId: campaign.id, isLive });
+      socket.disconnect();
+      assert.equal(ack.ok, true, JSON.stringify(ack));
+    };
+    await run({ call, asPlayer: request(player), place, setLive });
   } finally {
     await server.stop();
   }
@@ -129,6 +136,61 @@ test('el jugador no recibe mapas de lugares ocultos ni sin colocar, ni puede edi
   await asPlayer('POST', '/mundo/ubicaciones', { name: 'X', contenido: 'mapa' }, 403);
   await asPlayer('POST', `/mundo/ubicaciones/${open.id}/contenido`, { contenido: 'descripcion' }, 403);
   await asPlayer('POST', `/mundo/ubicaciones/${open.id}/mover`, { mapId: loose.worldMapId }, 403);
+}));
+
+test('el grupo empieza en cualquier lugar, y solo se descubre al abrir la sesión', () => withAtlas(async ({ call, asPlayer, place, setLive }) => {
+  const region = await place('Costa', 'mapa', { hidden: true });
+  const crypt = await place('Cripta', 'tablero', { mapId: region.targetMapId, hidden: true });
+  const port = await place('Puerto', 'descripcion');
+  const active = async () => (await call('GET', '/mapas')).maps.find((map) => map.isActive)?.id ?? null;
+  const start = async (target) => (await call('POST', '/mundo/inicio', { locationId: target.id })).world;
+
+  let world = await start(crypt);
+  assert.deepEqual([world.currentLocationId, world.currentMapId, world.elapsedDays], [crypt.id, region.targetMapId, 0]);
+  assert.equal(await active(), crypt.mapId);
+
+  // Cambiar de idea mientras se prepara no deja nada descubierto
+  world = await start(port);
+  assert.deepEqual([find(world, crypt.id).visited, find(world, crypt.id).hidden], [false, true]);
+  assert.equal(await active(), null);
+  assert.ok(!JSON.stringify((await asPlayer('GET', '/mundo')).world).includes('Cripta'));
+
+  // El tablero que se le añada al lugar de inicio ya está en la mesa
+  const { world: withBoard } = await call('POST', `/mundo/ubicaciones/${port.id}/contenido`, { contenido: 'tablero' });
+  assert.equal(await active(), find(withBoard, port.id).mapId);
+  await call('POST', `/mundo/ubicaciones/${port.id}/contenido`, { contenido: 'descripcion' });
+  assert.equal(await active(), null);
+
+  await start(crypt);
+  await setLive(true);
+  world = (await asPlayer('GET', '/mundo')).world;
+  assert.equal(world.currentLocationId, crypt.id);
+  for (const target of [region, crypt]) assert.deepEqual([find(world, target.id).hidden, find(world, target.id).visited], [false, true]);
+
+  // Con la sesión abierta, colocar al grupo descubre el sitio en el acto
+  world = await start(port);
+  assert.equal(find(world, port.id).visited, true);
+
+  await asPlayer('POST', '/mundo/inicio', { locationId: crypt.id }, 403);
+  await call('POST', '/mundo/inicio', { locationId: 9999 }, 404);
+  await call('POST', '/mundo/inicio', {}, 404);
+}));
+
+test('llevar un tablero a la mesa coloca al grupo solo si no estaba en ningún sitio', () => withAtlas(async ({ call, place }) => {
+  const [crypt, tower] = [await place('Cripta', 'tablero'), await place('Torre', 'tablero')];
+  const current = async () => (await call('GET', '/mundo')).world.currentLocationId;
+  await call('POST', `/mapas/${crypt.mapId}/activar`);
+  assert.equal(await current(), crypt.id);
+  await call('POST', `/mapas/${tower.mapId}/activar`);
+  assert.equal(await current(), crypt.id);
+}));
+
+test('un mapa puede usar un fondo incluido, y solo uno de la lista', () => withAtlas(async ({ call, asPlayer }) => {
+  const { rootMapId } = (await call('GET', '/mundo')).world;
+  const url = `/mundo/mapas/${rootMapId}/fondo`;
+  assert.equal(mapOf((await call('PUT', url, { fondo: 'costa' })).world, rootMapId).imageUrl, '/fondos/costa.svg');
+  await call('PUT', url, { fondo: '../secreto' }, 400);
+  await asPlayer('PUT', url, { fondo: 'costa' }, 403);
 }));
 
 test('los huecos libres no se repiten mientras quede sitio', () => {

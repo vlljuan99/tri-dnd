@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback } from 'react';
 import {
   Link,
   NavLink,
   Navigate,
   Outlet,
-  useLocation,
   useNavigate,
   useParams,
 } from 'react-router-dom';
@@ -57,8 +56,6 @@ export default function TallerLayout() {
   const progress = useTallerProgress(campaignId);
   const { campaign, statuses, readiness, error, loading } = progress;
   const navigate = useNavigate();
-  const { pathname } = useLocation();
-  const navRef = useRef(null);
 
   const guardedNavigation = useCallback(
     (event, destination) => {
@@ -79,20 +76,6 @@ export default function TallerLayout() {
     },
     [navigate, progress.prepareNavigation]
   );
-
-  // La navegación horizontal de móvil mantiene centrado el paso actual. En
-  // escritorio no se desplaza nada: la barra lateral ya es completamente
-  // visible y tocar su scroll resultaría molesto.
-  useEffect(() => {
-    if (loading || typeof window === 'undefined') return undefined;
-    if (!window.matchMedia('(max-width: 1023px)').matches) return undefined;
-    const frame = window.requestAnimationFrame(() => {
-      navRef.current
-        ?.querySelector('[aria-current="page"]')
-        ?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [loading, pathname]);
 
   if (error) {
     return (
@@ -133,7 +116,7 @@ export default function TallerLayout() {
             : 'vacío'
       }`}
       className={({ isActive }) =>
-        `flex shrink-0 items-center gap-2.5 rounded-sm px-3 py-2 text-left lg:w-full ${
+        `flex min-w-0 items-center gap-1.5 rounded-sm px-1.5 py-1.5 text-left md:flex-1 lg:w-full lg:flex-none lg:gap-2.5 lg:px-3 lg:py-2 ${
           isActive
             ? 'border border-gold/40 bg-gold/10 text-gold'
             : 'border border-transparent text-bone/70 hover:bg-bone/5 hover:text-bone'
@@ -144,8 +127,8 @@ export default function TallerLayout() {
         <>
           <StepIcon status={statuses[step.id]} active={isActive} />
           <span className="min-w-0">
-            <span className="block truncate font-display text-sm tracking-wide">
-              {index + 1} · {step.label}
+            <span className="block truncate font-display text-xs lg:text-sm lg:tracking-wide">
+              <span className="hidden lg:inline">{index + 1} · </span>{step.label}
             </span>
             <span className="hidden truncate text-[0.65rem] text-bone/40 lg:block">{step.hint}</span>
           </span>
@@ -156,10 +139,10 @@ export default function TallerLayout() {
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-night-950 text-bone lg:flex-row">
-      {/* Barra lateral (en móvil, franja superior deslizable) */}
+      {/* Barra lateral (en pantallas estrechas, franja superior con todos los pasos a la vista) */}
       <aside className="flex shrink-0 flex-col border-b border-gold/20 bg-night-900/70 lg:w-64 lg:border-b-0 lg:border-r">
-        <div className="border-b border-gold/15 px-4 py-3">
-          <p className="font-mono text-[0.6rem] uppercase tracking-[0.22em] text-gold/60">
+        <div className="border-b border-gold/15 px-4 py-2 lg:py-3">
+          <p className="hidden font-mono text-[0.6rem] uppercase tracking-[0.22em] text-gold/60 lg:block">
             Taller · {isCampaign ? 'Campaña' : 'Escaramuza'}
           </p>
           <h1 className="truncate font-display text-lg tracking-wide text-gold" title={campaign.name}>
@@ -167,7 +150,7 @@ export default function TallerLayout() {
           </h1>
           {readiness.ready ? (
             <p className="mt-1 text-[0.68rem] leading-snug text-sage">
-              ✓ Primera sesión lista: tablero activo y grupo preparado.
+              ✓ Primera sesión lista: {readiness.start ? `el grupo empieza en «${readiness.start.name}».` : 'tablero activo y grupo preparado.'}
             </p>
           ) : (
             <p className="mt-1 text-[0.68rem] leading-snug text-bone/55">
@@ -192,16 +175,15 @@ export default function TallerLayout() {
               .
             </p>
           )}
-          <p className="text-[0.7rem] text-bone/45">
+          <p className="hidden text-[0.7rem] text-bone/45 lg:block">
             {doneCount} de {steps.length} pasos completos
             {startedCount > 0 ? ` · ${startedCount} en marcha` : ''}
           </p>
         </div>
 
         <nav
-          ref={navRef}
           aria-label="Pasos del taller"
-          className="flex gap-1 overflow-x-auto px-2 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:flex-1 lg:flex-col lg:overflow-y-auto"
+          className="grid grid-cols-3 gap-1 px-2 py-1.5 md:flex lg:flex-1 lg:flex-col lg:overflow-y-auto lg:py-2"
         >
           {steps.map(stepItem)}
         </nav>

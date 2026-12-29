@@ -41,7 +41,9 @@ import {
   notifyCombatStarted,
   notifyCombatVisual,
   notifyBestiary,
+  notifyCampaignWorld,
 } from './services/liveMap.js';
+import { discoverGroupPlace } from './services/atlas.js';
 import { getActiveMapId, spawnRoomEnemies, touchMap } from './services/mapLibrary.js';
 import { projectileKind } from './services/projectiles.js';
 import { rollLoot, dropLootMarker, lootMarkerInto } from './services/loot.js';
@@ -2899,6 +2901,8 @@ export function setupSockets(io) {
         isLive ? 1 : 0,
         campaignId
       );
+      // Al abrir la sesión, el sitio donde está el grupo deja de ser secreto
+      if (isLive && discoverGroupPlace(campaignId)) notifyCampaignWorld(campaignId);
       io.to(roomName(campaignId)).emit('table:live', { isLive: Boolean(isLive) });
       const note = insertMessage({
         campaignId,

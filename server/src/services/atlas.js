@@ -42,6 +42,48 @@ function moveGroup(campaignId, locationId, worldMapId) {
   ).run(locationId, worldMapId, campaignId);
 }
 
+function setActiveBoard(campaignId, boardId) {
+  db.prepare("UPDATE game_tables SET active_map_id = ?, updated_at = datetime('now') WHERE campaign_id = ?").run(
+    boardId,
+    campaignId
+  );
+}
+
+// Coloca al grupo en un lugar de cualquier nivel sin que sea un viaje: ni ruta,
+// ni jornadas, ni eventos. El DM puede cambiar de idea mientras prepara, así
+// que el lugar no queda descubierto hasta que se juega en él (discoverGroupPlace).
+export function placeGroup(campaignId, location) {
+  moveGroup(campaignId, location.id, location.target_world_map_id ?? location.world_map_id);
+  setActiveBoard(campaignId, location.map_id ?? null);
+}
+
+// Donde está el grupo, y los mapas por los que se llega, dejan de ser secretos
+export function discoverGroupPlace(campaignId) {
+  const discover = db.prepare('UPDATE world_locations SET hidden = 0, visited = 1 WHERE id = ?');
+  const group = groupOf(campaignId);
+  const seen = new Set();
+  let place = db
+    .prepare('SELECT * FROM world_locations WHERE id = ? AND campaign_id = ?')
+    .get(group?.current_location_id ?? null, campaignId);
+  while (place && !seen.has(place.id)) {
+    seen.add(place.id);
+    discover.run(place.id);
+    place = getParentLocation(campaignId, place.world_map_id);
+  }
+  return seen.size > 0;
+}
+
+// Llevar un tablero a la mesa cuando el grupo aún no está en ningún sitio lo
+// coloca en el lugar de ese tablero
+export function placeGroupAtBoard(campaignId, boardId) {
+  if (groupOf(campaignId)?.current_location_id) return false;
+  const place = db
+    .prepare('SELECT * FROM world_locations WHERE campaign_id = ? AND map_id = ? ORDER BY id LIMIT 1')
+    .get(campaignId, boardId);
+  if (place) placeGroup(campaignId, place);
+  return Boolean(place);
+}
+
 // Un mapa al que deja de saltar su pin queda sin colocar. Con el grupo dentro
 // se quedaría sin camino de vuelta.
 export function assertGroupOutside(campaignId, worldMapId) {
@@ -125,6 +167,7 @@ export function setPlaceContent(campaign, location, content, { boardId = null, w
     board,
     location.id
   );
+  if (groupIsHere) setActiveBoard(campaign.id, board);
 }
 
 // Lleva un lugar a otro mapa con todo lo que contiene. Sus rutas unían lugares

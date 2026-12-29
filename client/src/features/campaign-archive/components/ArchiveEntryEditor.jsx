@@ -1,5 +1,6 @@
 import SaveStatus from '../../../components/SaveStatus.jsx';
 import { useAutosave } from '../../../hooks/useAutosave.js';
+import { useDialog } from '../../../hooks/useDialog.jsx';
 import ArchiveBlockCard from './ArchiveBlockCard.jsx';
 import ArchiveIconPicker from './ArchiveIconPicker.jsx';
 import { entryBody, entryDraftFrom, entrySnapshot } from '../lib/drafts.js';
@@ -57,22 +58,34 @@ function EntryEditor({
     save: (value) => onSaveEntry(entry, entryBody(value)),
     registerGuard,
   });
+  const { ask, dialog } = useDialog();
   const { title, summary, parentId, visibility, icon } = draft;
   const set = (key, value) => change({ [key]: value });
   const blocks = [...(entry.blocks ?? [])].sort((a, b) => a.position - b.position || a.id - b.id);
 
-  function removeEntry() {
-    if (!window.confirm(`¿Borrar la entrada «${entry.title}» y todos sus bloques?`)) return;
+  async function removeEntry() {
+    const accepted = await ask({
+      title: `Borrar «${entry.title}»`,
+      description: 'Se borrará la entrada con todos sus bloques.',
+      confirmLabel: 'Borrar entrada',
+    });
+    if (!accepted) return;
     onDeleteEntry();
   }
 
-  function removeBlock(block) {
-    if (!window.confirm(`¿Borrar este bloque de ${block.type}?`)) return;
+  async function removeBlock(block) {
+    const accepted = await ask({
+      title: 'Borrar este bloque',
+      description: 'Se perderá su contenido.',
+      confirmLabel: 'Borrar bloque',
+    });
+    if (!accepted) return;
     onDeleteBlock(block.id);
   }
 
   return (
     <section className="h-full min-h-0 min-w-0 overflow-y-auto overflow-x-hidden bg-night-950/20">
+      {dialog}
       <div className="mx-auto min-w-0 max-w-3xl space-y-5 p-4 sm:p-5">
         <div className="min-w-0 rounded-md border border-gold/15 bg-night-900/70 p-4">
           <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_220px]">

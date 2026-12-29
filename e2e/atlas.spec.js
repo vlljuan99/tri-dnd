@@ -40,7 +40,7 @@ test('el DM crea una región con su tablero, lo dibuja y vuelve al mismo lugar',
   await create('Mirador', 'Solo una descripción');
   await page.getByLabel('Lo que lee el grupo al llegar').fill('Se ve el faro apagado');
   await shot(page, 'escritorio');
-  await page.getByRole('button', { name: 'Ponerle una imagen' }).click();
+  await page.getByRole('button', { name: 'Ponerle un fondo' }).click();
   await shot(page, 'ajustes');
   await page.getByRole('button', { name: '← Volver al mapa' }).click();
 
@@ -52,8 +52,8 @@ test('el DM crea una región con su tablero, lo dibuja y vuelve al mismo lugar',
   await page.getByRole('link', { name: '← Atlas' }).click();
   await expect(page.getByLabel('Nombre', { exact: true })).toHaveValue('Cripta Anegada');
   await expect(page.getByRole('heading', { name: 'Costa de Salmuera' })).toBeVisible();
-  await page.getByRole('button', { name: 'Llevar a la mesa' }).click();
-  await expect(page.getByText('● Está en la mesa')).toBeVisible();
+  await page.getByRole('button', { name: 'Empezar aquí' }).click();
+  await expect(page.getByText('● El grupo empieza aquí')).toBeVisible();
 
   const saved = await world();
   assertInside(saved, 'Cripta Anegada', 'Costa de Salmuera');
@@ -132,6 +132,7 @@ test('sin imagen se colocan, se arrastran y se ven los lugares, también en móv
     await page.goto(`/campanas/${id}/taller/atlas`);
     const before = placeIn(await world(), 'Puerto');
     const pin = page.getByRole('region', { name: 'Mapa' }).getByRole('button', { name: /Puerto/ });
+    await expect(pin).toBeVisible();
     const box = await pin.boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down();

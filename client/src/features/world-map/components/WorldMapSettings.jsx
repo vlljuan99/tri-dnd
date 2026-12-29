@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { WORLD_BACKDROPS } from '../../../../../shared/worldBackdrops.mjs';
 
 const inputClass =
   'w-full rounded-sm border border-gold/20 bg-night-950 px-3 py-2 text-sm text-bone focus:border-gold focus:outline-none';
@@ -12,6 +13,7 @@ export default function WorldMapSettings({
   busy,
   templates,
   onUpload,
+  onUseBackdrop,
   onRemoveImage,
   onGenerate,
   onRename,
@@ -55,7 +57,7 @@ export default function WorldMapSettings({
           <section className={cardClass}>
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <p className="font-display text-base text-gold">Imagen base</p>
+                <p className="font-display text-base text-gold">Fondo del mapa</p>
                 <p className="mt-1 text-xs text-bone/45">
                   Es opcional: sin ella, los lugares se colocan sobre un pliego en blanco.
                 </p>
@@ -66,7 +68,7 @@ export default function WorldMapSettings({
                 disabled={busy}
                 className="rounded-sm bg-gold px-4 py-2 font-display text-sm text-night-950 hover:bg-gold/90 disabled:opacity-40"
               >
-                {map.imageUrl ? 'Cambiar imagen' : 'Subir imagen'}
+                Subir una imagen
               </button>
             </div>
 
@@ -86,11 +88,29 @@ export default function WorldMapSettings({
               <div className="mt-4 overflow-hidden rounded-md border border-gold/15 bg-night-950">
                 <img src={map.imageUrl} alt={`Vista previa de ${map.name}`} className="max-h-64 w-full object-contain" />
               </div>
-            ) : (
-              <div className="mt-4 rounded-md border border-dashed border-bone/20 px-4 py-10 text-center text-sm text-bone/45">
-                Este mapa todavía no tiene imagen.
-              </div>
-            )}
+            ) : null}
+
+            <p className="mt-4 text-sm text-bone/70">Elige uno de los incluidos:</p>
+            <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
+              {WORLD_BACKDROPS.map((backdrop) => {
+                const active = map.imageUrl === backdrop.url;
+                return (
+                  <button
+                    key={backdrop.id}
+                    type="button"
+                    disabled={busy}
+                    aria-pressed={active}
+                    onClick={() => !active && onUseBackdrop(map.id, backdrop)}
+                    className={`overflow-hidden rounded-sm border text-left text-xs disabled:opacity-50 ${
+                      active ? 'border-gold text-gold' : 'border-gold/20 text-bone/70 hover:border-gold hover:text-gold'
+                    }`}
+                  >
+                    <img src={backdrop.url} alt="" loading="lazy" className="aspect-[3/2] w-full object-cover" />
+                    <span className="block px-2 py-1.5">{backdrop.name}{active && ' ✓'}</span>
+                  </button>
+                );
+              })}
+            </div>
 
             <form
               className="mt-4 space-y-2 border-t border-gold/10 pt-4"
@@ -134,7 +154,7 @@ export default function WorldMapSettings({
                 onClick={onRemoveImage}
                 className="mt-4 text-xs text-blood/70 hover:text-blood disabled:opacity-40"
               >
-                Quitar imagen
+                Quitar el fondo
               </button>
             )}
           </section>

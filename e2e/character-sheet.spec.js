@@ -1,8 +1,7 @@
 import { createRequire } from 'node:module';
-import os from 'node:os';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
-import { createSkirmish, joinCampaign, registerInContext, uniqueUser } from './helpers.js';
+import { E2E_DATA_DIR, createSkirmish, joinCampaign, registerInContext, uniqueUser } from './helpers.js';
 
 const Database = createRequire(path.resolve('server/package.json'))('better-sqlite3');
 
@@ -17,7 +16,7 @@ test('la ficha se recorre por secciones, equipa desde la mochila y cabe en el m√
   test.setTimeout(60000);
   const dmContext = await browser.newContext({ reducedMotion: 'reduce' });
   const playerContext = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
-  const db = new Database(path.join(os.tmpdir(), 'tridnd-e2e-data', 'tri-dnd.db'), { fileMustExist: true });
+  const db = new Database(path.join(E2E_DATA_DIR, 'tri-dnd.db'), { fileMustExist: true });
   try {
     const username = uniqueUser('guerrera');
     await registerInContext(dmContext, { username: uniqueUser('dm') });

@@ -7,7 +7,7 @@ import { routeGeometry } from '../../world-map/domain/routes.js';
 // clic: `lugares` selecciona y arrastra, `nuevo` elige dónde irá el que se está
 // creando y `rutas` une dos.
 export default function AtlasCanvas({
-  map, mode, selectedId, selectedRouteId, routeStartId, draftPoint,
+  map, mode, selectedId, startId, selectedRouteId, routeStartId, draftPoint,
   onPickPoint, onSelect, onOpen, onMovePin, onRoutePin, onSelectRoute,
 }) {
   const backdropRef = useRef(null);
@@ -159,6 +159,7 @@ export default function AtlasCanvas({
               >
                 <span aria-hidden>{kindGlyph(location.kind)}</span> {location.name}
                 {location.hidden && ' · oculto'}
+                {location.id === startId && ' · inicio'}
               </span>
               <span className={`h-3 w-3 rotate-45 border ${active ? 'border-gold bg-gold' : 'border-gold/60 bg-blood'}`} />
             </button>

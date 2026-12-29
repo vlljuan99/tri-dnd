@@ -18,15 +18,18 @@ import {
 } from '../services/worldRoutes.js';
 import {
   assertGroupOutside,
+  discoverGroupPlace,
   getParentLocation,
   getWorldMap,
   insertPlace,
   isInside,
   movePlace,
+  placeGroup,
   renamePlaceContent,
   setPlaceContent,
 } from '../services/atlas.js';
 import { PLACE_CONTENTS } from '../rules/atlas.js';
+import { WORLD_BACKDROPS } from '../../../shared/worldBackdrops.mjs';
 import {
   snapshotWorldMap,
   instantiateWorldMap,
@@ -155,7 +158,7 @@ function serializeLocation(l, isDm) {
 
 function gameTable(campaignId) {
   return db
-    .prepare('SELECT current_location_id, current_world_map_id FROM game_tables WHERE campaign_id = ?')
+    .prepare('SELECT current_location_id, current_world_map_id, is_live FROM game_tables WHERE campaign_id = ?')
     .get(campaignId);
 }
 
@@ -417,6 +420,17 @@ worldRouter.post('/mapas/:mapId/imagen/generar', requireDm, async (req, res) => 
   } catch (error) {
     res.status(502).json({ error: error.message || 'No se pudo generar la imagen' });
   }
+});
+
+// Fondo incluido en la aplicación: solo se guarda su dirección
+worldRouter.put('/mapas/:mapId/fondo', requireDm, (req, res) => {
+  const worldMap = getWorldMap(req.params.campaignId, req.params.mapId);
+  if (!worldMap) return res.status(404).json({ error: 'Mapa no encontrado' });
+  const backdrop = WORLD_BACKDROPS.find((candidate) => candidate.id === req.body?.fondo);
+  if (!backdrop) return res.status(400).json({ error: 'Ese fondo no existe' });
+  db.prepare('UPDATE world_maps SET image_url = ? WHERE id = ?').run(backdrop.url, worldMap.id);
+  notifyCampaignWorld(req.params.campaignId);
+  respondWorld(req, res);
 });
 
 worldRouter.delete('/mapas/:mapId/imagen', requireDm, (req, res) => {
@@ -687,6 +701,20 @@ worldRouter.delete('/rutas/:routeId', requireDm, (req, res) => {
 
 // ---- Viajar y volver (solo DM) ----
 
+// Dónde empieza (o retoma) el grupo la próxima sesión, en cualquier nivel del
+// mundo. No es un viaje: no consume jornadas ni dispara eventos.
+worldRouter.post('/inicio', requireDm, (req, res) => {
+  const location = getLocation(req.params.campaignId, req.body?.locationId ?? null);
+  if (!location) return res.status(404).json({ error: 'Ubicación no encontrada' });
+  db.transaction(() => {
+    placeGroup(location.campaign_id, location);
+    if (gameTable(location.campaign_id)?.is_live) discoverGroupPlace(location.campaign_id);
+  })();
+  notifyCampaignMap(location.campaign_id);
+  notifyCampaignWorld(location.campaign_id);
+  respondWorld(req, res);
+});
+
 // Fija la ubicación actual del grupo. Un pin con tablero lo activa (puede ser
 // NULL: tablero vacío, estado ya soportado); un pin tipo ciudad con submapa
 // mete al grupo en esa capa. Viajar a un pin oculto lo revela, y dispara los
@@ -717,7 +745,7 @@ worldRouter.post('/viajar', requireDm, async (req, res) => {
   if (!skipRoute) {
     if (!currentLocation || currentLocation.world_map_id !== currentMapId) {
       return res.status(409).json({
-        error: 'El grupo no está situado en un extremo de esta capa. Usa «Saltar sin ruta» para colocarlo.',
+        error: 'El grupo no está situado en un extremo de esta capa. Colócalo antes en un lugar del mapa.',
         code: 'ROUTE_REQUIRED',
       });
     }
@@ -764,6 +792,8 @@ worldRouter.post('/viajar', requireDm, async (req, res) => {
   }
 
   db.transaction(() => {
+    // Al salir por una ruta, el origen también es ya un sitio conocido
+    if (travelRoute) discoverGroupPlace(campaign.id);
     if (location.hidden) {
       db.prepare('UPDATE world_locations SET hidden = 0 WHERE id = ?').run(location.id);
     }

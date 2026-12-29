@@ -1,8 +1,7 @@
 import { test, expect } from '@playwright/test';
-import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { joinCampaign, openDmSocket, registerInContext, sessionCookie, uniqueUser } from './helpers.js';
+import { APP_URL, E2E_DATA_DIR, joinCampaign, openDmSocket, registerInContext, sessionCookie, uniqueUser } from './helpers.js';
 
 const Database = createRequire(path.resolve('server/package.json'))('better-sqlite3');
 
@@ -10,7 +9,7 @@ test('el DM ajusta al Primordial, lo hace volar y el jugador pasa por debajo', a
   test.setTimeout(180000);
   const dmContext = await browser.newContext({ viewport: { width: 1280, height: 720 }, reducedMotion: 'reduce' });
   const playerContext = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
-  const db = new Database(path.join(os.tmpdir(), 'tridnd-e2e-data', 'tri-dnd.db'), { fileMustExist: true });
+  const db = new Database(path.join(E2E_DATA_DIR, 'tri-dnd.db'), { fileMustExist: true });
   try {
     const username = uniqueUser('vuelo');
     await registerInContext(dmContext, { username: uniqueUser('dm') });
@@ -115,7 +114,7 @@ test('el jugador lee en el móvil por qué se interrumpe el gran aliento', async
   // Retratos en vez de miniaturas: solo se dibuja un tablero, y ligero.
   const playerContext = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
   await playerContext.addInitScript(() => localStorage.setItem('tridnd.figuras', 'off'));
-  const db = new Database(path.join(os.tmpdir(), 'tridnd-e2e-data', 'tri-dnd.db'), { fileMustExist: true });
+  const db = new Database(path.join(E2E_DATA_DIR, 'tri-dnd.db'), { fileMustExist: true });
   let socket;
   try {
     const username = uniqueUser('corta');
@@ -178,8 +177,8 @@ if (process.env.TRIDND_BENCH) {
   test('medir el dragón en suelo, vuelo y por cámara', async ({ playwright }) => {
     test.setTimeout(150000);
     const browser = await playwright.chromium.launch({ args: ['--enable-gpu'] });
-    const context = await browser.newContext({ baseURL: 'http://localhost:5173', viewport: { width: 1440, height: 900 } });
-    const db = new Database(path.join(os.tmpdir(), 'tridnd-e2e-data', 'tri-dnd.db'), { fileMustExist: true });
+    const context = await browser.newContext({ baseURL: APP_URL, viewport: { width: 1440, height: 900 } });
+    const db = new Database(path.join(E2E_DATA_DIR, 'tri-dnd.db'), { fileMustExist: true });
     try {
       await registerInContext(context, { username: uniqueUser('mide') });
       const page = await context.newPage();

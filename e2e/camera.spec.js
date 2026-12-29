@@ -1,8 +1,7 @@
 import { test, expect } from '@playwright/test';
-import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { joinCampaign, openDmSocket, registerInContext, sessionCookie, uniqueUser } from './helpers.js';
+import { E2E_DATA_DIR, joinCampaign, openDmSocket, registerInContext, sessionCookie, uniqueUser } from './helpers.js';
 
 const Database = createRequire(path.resolve('server/package.json'))('better-sqlite3');
 
@@ -22,7 +21,7 @@ async function withBoard(browser, run) {
       return camera && { zoom: camera.zoom, x: camera.position.x, z: camera.position.z };
     };
   });
-  const db = new Database(path.join(os.tmpdir(), 'tridnd-e2e-data', 'tri-dnd.db'), { fileMustExist: true });
+  const db = new Database(path.join(E2E_DATA_DIR, 'tri-dnd.db'), { fileMustExist: true });
   let socket;
   try {
     const username = uniqueUser('camara');

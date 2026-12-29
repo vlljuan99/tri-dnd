@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api.js';
+import { useDialog } from '../hooks/useDialog.jsx';
 import { targetTypesFor } from '../lib/eventTargets.js';
 
 // Eventos del DM (Fases 18/19) en la gestión de la campaña: biblioteca
@@ -104,6 +105,7 @@ export default function CampaignEventsPanel({
   refreshCampaignData = null,
   allowWorldLocations = true,
 }) {
+  const { ask, dialog } = useDialog();
   const [events, setEvents] = useState([]);
   const [links, setLinks] = useState(() => campaignData?.links ?? []);
   const [targets, setTargets] = useState(
@@ -173,8 +175,13 @@ export default function CampaignEventsPanel({
       setEditing(null);
     });
 
-  const deleteEvent = (event) => {
-    if (!window.confirm(`¿Borrar el evento "${event.name}" y todos sus enlaces?`)) return;
+  const deleteEvent = async (event) => {
+    const accepted = await ask({
+      title: `Borrar «${event.name}»`,
+      description: 'Se borrará de tu biblioteca y de todos los sitios donde esté colgado.',
+      confirmLabel: 'Borrar evento',
+    });
+    if (!accepted) return;
     run(() => api(`/eventos/${event.id}`, { method: 'DELETE' }));
   };
 
@@ -218,6 +225,7 @@ export default function CampaignEventsPanel({
 
   return (
     <section>
+      {dialog}
       <div className="mb-3 flex items-center justify-between">
         <h2 className="font-display text-lg tracking-wide text-gold">Eventos y efectos</h2>
         <button

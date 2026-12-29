@@ -92,7 +92,7 @@ export default function WorldMapView({
             {canTravel
               ? currentId
                 ? 'Elige un destino conectado. Las flechas marcan rutas de un solo sentido.'
-                : 'Sitúa al grupo con «Saltar sin ruta» para comenzar a recorrer la red.'
+                : 'El grupo todavía no está en el mapa. Elige dónde empieza.'
               : currentId
                 ? 'El grupo está en una ubicación. Pulsa el mapa para señalar dónde ir.'
                 : 'Pulsa una ubicación para proponerla al DM.'}
@@ -130,10 +130,18 @@ export default function WorldMapView({
 
       {travelError && <p className="bg-blood/10 px-4 py-1.5 text-sm text-blood">{travelError}</p>}
       {jumpTarget && canTravel && (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-ember/30 bg-ember/10 px-4 py-2 text-sm">
+        <div className={`flex flex-wrap items-center justify-between gap-3 border-b px-4 py-2 text-sm ${
+          currentId ? 'border-ember/30 bg-ember/10' : 'border-gold/30 bg-gold/10'
+        }`}>
           <p className="text-bone/80">
-            <span className="font-display text-ember">Sin ruta recorrible:</span> {jumpTarget.name}. El salto recoloca al
-            grupo sin jornadas ni eventos automáticos.
+            {currentId ? (
+              <>
+                <span className="font-display text-ember">Sin ruta recorrible:</span> {jumpTarget.name}. El salto recoloca al
+                grupo sin jornadas ni eventos automáticos.
+              </>
+            ) : (
+              <>El grupo aparecerá en <span className="font-display text-gold">{jumpTarget.name}</span>.</>
+            )}
           </p>
           <div className="flex gap-2">
             <button
@@ -148,9 +156,13 @@ export default function WorldMapView({
               type="button"
               disabled={pendingTravel}
               onClick={() => jumpWithoutRoute().catch(() => {})}
-              className="rounded-sm border border-ember/60 bg-ember/15 px-3 py-1 font-display text-xs text-ember hover:bg-ember/25 disabled:opacity-40"
+              className={`rounded-sm border px-3 py-1 font-display text-xs disabled:opacity-40 ${
+                currentId
+                  ? 'border-ember/60 bg-ember/15 text-ember hover:bg-ember/25'
+                  : 'border-gold/60 bg-gold/15 text-gold hover:bg-gold/25'
+              }`}
             >
-              Saltar sin ruta
+              {currentId ? 'Saltar sin ruta' : 'Empezar aquí'}
             </button>
           </div>
         </div>
@@ -216,7 +228,8 @@ export default function WorldMapView({
 
             {locations.map((location) => {
               const isCurrent = location.id === currentId;
-              const dim = !isCurrent && !location.visited;
+              // Antes de colocar al grupo todos los destinos valen lo mismo
+              const dim = currentId != null && !isCurrent && !location.visited;
               const unprepared =
                 canTravel &&
                 ((location.kind === 'dungeon' && !location.mapId) ||
@@ -225,7 +238,7 @@ export default function WorldMapView({
               const titleParts = [location.name];
               if (location.hidden) titleParts.push('(oculta para los jugadores)');
               if (unprepared) titleParts.push('(sin tablero preparado)');
-              if (canTravel && !isCurrent && !route) titleParts.push('(sin ruta recorrible)');
+              if (canTravel && currentId && !isCurrent && !route) titleParts.push('(sin ruta recorrible)');
               return (
                 <button
                   key={location.id}
@@ -245,7 +258,7 @@ export default function WorldMapView({
                       } ${
                         isCurrent
                           ? 'bg-gold text-night-950'
-                          : route || !canTravel
+                          : route || !canTravel || !currentId
                             ? 'border border-gold/40 bg-night-900/90 text-gold'
                             : 'border border-ember/40 bg-night-900/90 text-ember'
                       }`}

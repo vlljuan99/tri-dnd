@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom';
 import { api } from '../../../api.js';
 import SaveStatus from '../../../components/SaveStatus.jsx';
 import { useAutosave } from '../../../hooks/useAutosave.js';
+import { StepNav } from './StepShell.jsx';
 import ArchiveWorkspace from '../../campaign-archive/components/ArchiveWorkspace.jsx';
 
 const inputClass =
@@ -124,6 +125,7 @@ export default function LoreStep({ progress }) {
           onData={(data) => progress.updateResource('archive', data)}
         />
       </div>
+      <StepNav progress={progress} stepId="lore" className="shrink-0 border-t border-gold/15 px-3 py-2" />
     </div>
   );
 }

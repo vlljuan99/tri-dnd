@@ -3,7 +3,8 @@ import { matchesRequiredText } from '../lib/confirmations.js';
 
 // Confirmación visual compartida para acciones que cambian la mesa o borran
 // contenido. El texto obligatorio permite proteger operaciones irreversibles
-// sin depender de window.confirm ni de la apariencia del navegador.
+// sin depender de window.confirm ni de la apariencia del navegador. Con `field`
+// ({ label, initial, maxLength }) pide un texto y lo entrega a onConfirm.
 export default function ConfirmationDialog({
   open,
   title,
@@ -12,9 +13,10 @@ export default function ConfirmationDialog({
   confirmLabel = 'Confirmar',
   cancelLabel = 'Cancelar',
   requiredText,
+  field,
   busy = false,
   tone = 'danger',
-  eyebrow = tone === 'warning' ? 'Cambio visible en la mesa' : 'Acción irreversible',
+  eyebrow = field ? null : tone === 'warning' ? 'Cambio visible en la mesa' : 'Acción irreversible',
   onConfirm,
   onCancel,
 }) {
@@ -30,9 +32,10 @@ export default function ConfirmationDialog({
 
   useEffect(() => {
     if (!open) return undefined;
-    setTyped('');
+    setTyped(field?.initial ?? '');
     const focusId = window.requestAnimationFrame(() => {
-      (requiredText ? inputRef.current : cancelRef.current)?.focus();
+      (requiredText || field ? inputRef.current : cancelRef.current)?.focus();
+      if (field) inputRef.current?.select();
     });
     function onKeyDown(event) {
       if (event.key === 'Escape' && !busyRef.current) onCancelRef.current();
@@ -42,11 +45,12 @@ export default function ConfirmationDialog({
       window.cancelAnimationFrame(focusId);
       window.removeEventListener('keydown', onKeyDown);
     };
+    // Solo al abrir: `field` llega como objeto nuevo en cada pintado
   }, [open, requiredText]);
 
   if (!open) return null;
-  const canConfirm = !busy && matchesRequiredText(typed, requiredText);
-  const warning = tone === 'warning';
+  const canConfirm = !busy && (field ? Boolean(typed.trim()) : matchesRequiredText(typed, requiredText));
+  const warning = Boolean(field) || tone === 'warning';
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-night-950/80 p-4 backdrop-blur-sm">
@@ -54,13 +58,13 @@ export default function ConfirmationDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        aria-describedby={descriptionId}
+        aria-describedby={description ? descriptionId : undefined}
         className="w-full max-w-md overflow-hidden rounded-lg border border-ochre/45 bg-parchment-100 text-ink shadow-2xl shadow-black/50"
       >
         <div className="border-b border-ochre/25 bg-ochre/10 px-5 py-4">
-          <p className="font-mono text-[0.62rem] uppercase tracking-[0.22em] text-ochre">
-            {eyebrow}
-          </p>
+          {eyebrow && (
+            <p className="font-mono text-[0.62rem] uppercase tracking-[0.22em] text-ochre">{eyebrow}</p>
+          )}
           <h2 id={titleId} className="mt-1 font-display text-2xl text-ink">{title}</h2>
         </div>
 
@@ -68,10 +72,10 @@ export default function ConfirmationDialog({
           className="space-y-4 p-5"
           onSubmit={(event) => {
             event.preventDefault();
-            if (canConfirm) onConfirm();
+            if (canConfirm) onConfirm(field ? typed.trim() : undefined);
           }}
         >
-          <p id={descriptionId} className="text-sm leading-relaxed text-ink/70">{description}</p>
+          {description && <p id={descriptionId} className="text-sm leading-relaxed text-ink/70">{description}</p>}
           {detail && (
             <div className={`rounded-sm border px-3 py-2 text-sm ${
               warning
@@ -80,6 +84,20 @@ export default function ConfirmationDialog({
             }`}>
               {detail}
             </div>
+          )}
+
+          {field && (
+            <label className="block text-sm text-ink/70">
+              {field.label}
+              <input
+                ref={inputRef}
+                value={typed}
+                maxLength={field.maxLength ?? 120}
+                onChange={(event) => setTyped(event.target.value)}
+                autoComplete="off"
+                className="mt-1.5 w-full rounded-sm border border-ink/25 bg-parchment-50 px-3 py-2 text-ink focus:border-ember focus:outline-none"
+              />
+            </label>
           )}
 
           {requiredText !== undefined && (
