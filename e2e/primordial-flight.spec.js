@@ -80,7 +80,7 @@ test('el DM ajusta al Primordial, lo hace volar y el jugador pasa por debajo', a
     turn(hero().id);
     const phone = await playerContext.newPage();
     await phone.goto(`/campanas/${campaignId}`);
-    await expect(phone.getByRole('button', { name: /Apuntar al Primordial/ })).toBeVisible();
+    await expect(phone.getByRole('button', { name: /Apuntar al Primordial/ })).toBeVisible({ timeout: 30000 }); // el segundo tablero tarda sin GPU
     await expect(phone.getByRole('button', { name: 'Ajustes' })).toHaveCount(0);
     await expect(phone.getByRole('group', { name: 'Altura de vuelo' })).toHaveCount(0);
     // Al elevarse sale de su alcance y le concede un ataque de oportunidad.

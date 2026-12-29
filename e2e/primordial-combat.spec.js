@@ -103,7 +103,7 @@ test('el DM gira, mueve y ataca con el Primordial desde el tablero', async ({ br
     const phone = await playerContext.newPage();
     await phone.setViewportSize({ width: 390, height: 844 });
     await phone.goto(`/campanas/${campaignId}`);
-    await expect(phone.getByText('Estás en la zona del gran aliento')).toBeVisible();
+    await expect(phone.getByText('Estás en la zona del gran aliento')).toBeVisible({ timeout: 30000 }); // el segundo tablero tarda sin GPU
     await expect(phone.getByRole('button', { name: /gran aliento/ })).toHaveCount(0);
     const notice = await phone.getByRole('status').filter({ hasText: 'gran aliento' }).boundingBox();
     const order = await phone.locator('.hud-order').boundingBox();
