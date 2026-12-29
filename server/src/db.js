@@ -1730,6 +1730,14 @@ export const migrations = [
     PRIMARY KEY (campaign_id, monster_index)
   );
   `,
+  // v96 — Guía del Taller (issue #196) y ensayos (issue #195). Un ensayo es una
+  // campaña más, copia de la que ensaya: como mucho uno por original.
+  `
+  ALTER TABLE campaigns ADD COLUMN guided INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE campaigns ADD COLUMN rehearsal_of INTEGER REFERENCES campaigns(id) ON DELETE CASCADE;
+  ALTER TABLE characters ADD COLUMN rehearsal INTEGER NOT NULL DEFAULT 0;
+  CREATE UNIQUE INDEX idx_campaigns_rehearsal ON campaigns(rehearsal_of) WHERE rehearsal_of IS NOT NULL;
+  `,
 ];
 
 export function runMigrations() {

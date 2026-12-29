@@ -18,7 +18,7 @@ export function useMoveThreats({ map, token, preview, combat, isDm, tooFar }) {
     const query = { preview, combat, token, map };
     const timer = setTimeout(() => controller.abort(), 3500);
     let current = true;
-    api(`/campaigns/${map.campaignId}/mapa-activo/amenazas`, {
+    api(`/campaigns/${map.campaignId}/mapa-activo/amenazas${map.seatQuery ?? ''}`, {
       method: 'POST', signal: controller.signal,
       body: { characterId: token.characterId, mapTokenId: token.serverId, floorId: map.floorId, path },
     }).then(({ threats }) => {

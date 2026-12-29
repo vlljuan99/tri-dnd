@@ -37,7 +37,9 @@ import { restCampaign, setCampaignClock } from '../services/rest.js';
 import { movementRoute, pathInView } from '../services/movementRoute.js';
 import { previewOpportunities, queueOpportunityAttacks } from '../services/opportunityAttacks.js';
 import { eventFitsTarget } from '../rules/eventTargets.js';
-import { fireRevealEvents } from '../services/events.js';
+import { fireRevealEvents, insertEvent } from '../services/events.js';
+import { discardRehearsal, findRehearsal, rehearsalHero, serializeRehearsal, startRehearsal } from '../services/rehearsal.js';
+import { seedAdventure } from '../services/adventures.js';
 import { resolveFluidMovement } from '../services/fluidEffects.js';
 import { resolveHazardMovement } from '../services/hazardZones.js';
 import { resolveSkirmishSource, retrySoloAdventure, seedSkirmishMap, startSoloAdventure } from '../services/skirmishes.js';
@@ -53,7 +55,7 @@ import { isInstallationAdmin } from '../services/admin.js';
 import { getTemplateData, saveTemplate, serializeTemplate, snapshotMap } from '../services/templates.js';
 import { addCastCreature, campaignCast, removeCastCreature } from '../services/campaignCast.js';
 import { campaignBestiary } from '../services/bestiary.js';
-import { cleanEventFields, insertEvent, serializeEvent } from './events.js';
+import { cleanEventFields, serializeEvent } from './events.js';
 import {
   narrativeImagesForCampaign,
   removeNarrativeImage,
@@ -127,7 +129,9 @@ function serializeCampaign(row, role, userId) {
     scene: row.scene,
     // Ocultarlo en el cliente no basta: un jugador ya unido no necesita volver
     // a recibir el código con el que otras personas pueden entrar.
-    inviteCode: isDm ? row.invite_code : null,
+    inviteCode: isDm && !row.rehearsal_of ? row.invite_code : null,
+    // Un ensayo es la copia desechable de otra campaña
+    rehearsalOf: row.rehearsal_of ?? null,
     dmUserId: row.dm_user_id,
     role: effectiveRole,
     owner: row.dm_user_id === userId,
@@ -152,6 +156,8 @@ function serializeCampaign(row, role, userId) {
     levelMode: row.level_mode ?? 'milestone',
     status: row.status,
     wizardStep: row.wizard_step,
+    // El Taller separa lo imprescindible para la primera sesión de lo opcional
+    guided: isDm && Boolean(row.guided),
   };
 }
 
@@ -164,7 +170,7 @@ export function countPlayers(campaignId) {
       `SELECT COUNT(*) AS n FROM campaign_members member
          JOIN campaigns campaign ON campaign.id = member.campaign_id
         WHERE member.campaign_id = ?
-          AND (member.role = 'jugador' OR campaign.solo_mode = 1)`
+          AND (member.role = 'jugador' OR campaign.solo_mode = 1 OR campaign.rehearsal_of IS NOT NULL)`
     )
     .get(campaignId).n;
 }
@@ -183,7 +189,7 @@ campaignsRouter.get('/', (req, res) => {
        FROM campaigns c
        JOIN campaign_members m ON m.campaign_id = c.id
        LEFT JOIN game_tables t ON t.campaign_id = c.id
-       WHERE m.user_id = ? ORDER BY c.created_at DESC, c.id DESC`
+       WHERE m.user_id = ? AND c.rehearsal_of IS NULL ORDER BY c.created_at DESC, c.id DESC`
     )
     .all(req.user.id);
   res.json({ campaigns: rows.map((r) => ({
@@ -191,6 +197,8 @@ campaignsRouter.get('/', (req, res) => {
     inCombat: Boolean(r.in_combat),
   })) });
 });
+
+const CAMPAIGN_STARTS = new Set(['blanco', 'guia', 'aventura']);
 
 // Nace como borrador con lo mínimo (nombre genérico según el tipo elegido);
 // el asistente guiado (/campanas/:id/asistente) rellena el resto paso a
@@ -211,6 +219,15 @@ campaignsRouter.post('/', (req, res) => {
   const hasWorldMap = req.body?.hasWorldMap ?? campaignType === 'campana';
   const requestedName = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
   if (requestedName.length > 80) return res.status(400).json({ error: 'El nombre admite hasta 80 caracteres' });
+  // Punto de partida elegido en «Nueva campaña». Quien lo elige ya ha escrito el
+  // nombre, así que la campaña no pasa por borrador.
+  const start = req.body?.start;
+  if (start !== undefined) {
+    if (campaignType !== 'campana' || !CAMPAIGN_STARTS.has(start)) {
+      return res.status(400).json({ error: 'Ese punto de partida no existe' });
+    }
+    if (!requestedName) return res.status(400).json({ error: 'La campaña necesita un nombre' });
+  }
   const defaultName = campaignType === 'campana' ? 'Nueva campaña' : 'Nueva escaramuza';
 
   // Una escaramuza puede nacer de un escenario de fábrica (presetId) o de una
@@ -264,8 +281,8 @@ campaignsRouter.post('/', (req, res) => {
       .prepare(
         `INSERT INTO campaigns
            (name, dm_user_id, invite_code, has_world_map, campaign_type, status, solo_mode, lore, objectives,
-            starting_level, granted_level)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            starting_level, granted_level, guided)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         requestedName || source.name || defaultName,
@@ -273,7 +290,7 @@ campaignsRouter.post('/', (req, res) => {
         generateInviteCode(),
         hasWorldMap ? 1 : 0,
         campaignType,
-        campaignType === 'campana' ? 'draft' : 'complete',
+        campaignType === 'campana' && !start ? 'draft' : 'complete',
         source.soloMode ? 1 : 0,
         source.briefing ?? '',
         JSON.stringify(source.objectives ?? []),
@@ -282,7 +299,8 @@ campaignsRouter.post('/', (req, res) => {
         // entra ya es de nivel mayor, el techo concedido sube con él (nunca se
         // le baja de nivel).
         startingLevel,
-        Math.max(startingLevel, soloCharacterLevel ?? 1)
+        Math.max(startingLevel, soloCharacterLevel ?? 1),
+        start === 'guia' ? 1 : 0
       );
     const id = Number(info.lastInsertRowid);
     db.prepare("INSERT INTO campaign_members (campaign_id, user_id, role) VALUES (?, ?, 'dm')").run(id, req.user.id);
@@ -292,6 +310,7 @@ campaignsRouter.post('/', (req, res) => {
 
     if (campaignType === 'campana') {
       seedDefaultNarrativeSections(id);
+      if (start === 'aventura') seedAdventure(id, req.user.id);
     } else if (soloCharacter) {
       db.prepare('UPDATE characters SET campaign_id = ? WHERE id = ?').run(id, soloCharacter.id);
       db.prepare('UPDATE campaigns SET max_players = ? WHERE id = ?').run(source.maxPlayers, id);
@@ -339,11 +358,32 @@ campaignsRouter.post('/', (req, res) => {
   res.status(201).json({ campaign: serializeCampaign(row, 'dm', req.user.id) });
 });
 
+// A qué mesa lleva un enlace de invitación, antes de unirse. El código es la
+// llave: quien lo tiene ya puede entrar, así que ver el nombre no revela más.
+campaignsRouter.get('/invitacion/:code', (req, res) => {
+  const row = db
+    .prepare(
+      `SELECT c.*, u.display_name AS dm_name FROM campaigns c JOIN users u ON u.id = c.dm_user_id
+        WHERE c.invite_code = ? AND c.rehearsal_of IS NULL`
+    )
+    .get(req.params.code.trim().toUpperCase());
+  if (!row) return res.status(404).json({ error: 'Esta invitación ya no vale. Pide a tu DM un enlace nuevo.' });
+  res.json({
+    invitation: {
+      campaignId: row.id,
+      name: row.name,
+      dmName: row.dm_name,
+      startingLevel: row.starting_level ?? 1,
+      joined: Boolean(getMembership(row.id, req.user.id)),
+    },
+  });
+});
+
 campaignsRouter.post('/join', (req, res) => {
   const { code } = req.body ?? {};
   const row =
     typeof code === 'string'
-      ? db.prepare('SELECT * FROM campaigns WHERE invite_code = ?').get(code.trim().toUpperCase())
+      ? db.prepare('SELECT * FROM campaigns WHERE invite_code = ? AND rehearsal_of IS NULL').get(code.trim().toUpperCase())
       : undefined;
   if (!row) return res.status(404).json({ error: 'Código de invitación no válido' });
 
@@ -494,7 +534,7 @@ campaignsRouter.get('/:id', (req, res) => {
     .map((member) => (row.solo_mode ? { ...member, role: 'jugador' } : member));
   const characters = db
     .prepare(
-      `SELECT id, user_id, name, kind, class_index, race_index, level, hp_current, hp_max, ac, avatar_path AS avatarUrl
+      `SELECT id, user_id, name, kind, status, class_index, race_index, level, hp_current, hp_max, ac, avatar_path AS avatarUrl
        FROM characters WHERE campaign_id = ?`
     )
     .all(row.id)
@@ -524,7 +564,7 @@ campaignsRouter.patch('/:id', (req, res) => {
 
   const {
     name, description, artStyle, lore, objectives, maxPlayers, hasWorldMap,
-    campaignType, status, wizardStep, startingLevel, clockEnabled,
+    campaignType, status, wizardStep, startingLevel, clockEnabled, guided,
   } = req.body ?? {};
   const sets = [];
   const values = [];
@@ -593,6 +633,11 @@ campaignsRouter.patch('/:id', (req, res) => {
     }
     sets.push('clock_enabled = ?');
     values.push(clockEnabled ? 1 : 0);
+  }
+  if (guided !== undefined) {
+    if (typeof guided !== 'boolean') return res.status(400).json({ error: 'La opción de guía no es válida' });
+    sets.push('guided = ?');
+    values.push(guided ? 1 : 0);
   }
   if (hasWorldMap !== undefined) {
     if (typeof hasWorldMap !== 'boolean') {
@@ -749,7 +794,7 @@ campaignsRouter.post('/:id/reloj', (req, res) => {
 campaignsRouter.post('/:id/invitacion/regenerar', (req, res) => {
   const row = db.prepare('SELECT * FROM campaigns WHERE id = ?').get(req.params.id);
   if (!row) return res.status(404).json({ error: 'Campaña no encontrada' });
-  if (row.dm_user_id !== req.user.id || row.solo_mode) {
+  if (row.dm_user_id !== req.user.id || row.solo_mode || row.rehearsal_of) {
     return res.status(403).json({ error: 'Solo el DM puede regenerar la invitación' });
   }
 
@@ -849,6 +894,10 @@ campaignsRouter.delete('/:id', (req, res) => {
     return res.status(403).json({ error: 'Solo el DM puede borrar la campaña' });
   }
 
+  const rehearsal = row.rehearsal_of ? row : findRehearsal(row.id);
+  if (rehearsal) endRehearsal(rehearsal);
+  if (row.rehearsal_of) return res.json({ ok: true });
+
   const narrativeImages = narrativeImagesForCampaign(row.id);
   db.transaction(() => {
     // active_map_id no tiene ON DELETE: se limpia antes de que caigan los mapas
@@ -856,6 +905,50 @@ campaignsRouter.delete('/:id', (req, res) => {
     db.prepare('DELETE FROM campaigns WHERE id = ?').run(row.id);
   })();
   narrativeImages.forEach(removeNarrativeImage);
+  res.json({ ok: true });
+});
+
+// --- Ensayo (issue #195) ---------------------------------------------------
+
+function endRehearsal(rehearsal) {
+  // Un turno enemigo a medias no debe caer sobre una mesa que ya no existe
+  resetLiveCombat(rehearsal.id);
+  discardRehearsal(rehearsal.id);
+}
+
+// La campaña que se puede ensayar: una propia con DM que no sea ya un ensayo
+function requireRehearsable(req, res) {
+  const campaign = requireDm(req, res);
+  if (campaign?.rehearsal_of) {
+    res.status(400).json({ error: 'Esto ya es un ensayo' });
+    return null;
+  }
+  return campaign;
+}
+
+campaignsRouter.get('/:id/ensayo', (req, res) => {
+  const campaign = requireRehearsable(req, res);
+  if (campaign) res.json({ rehearsal: serializeRehearsal(findRehearsal(campaign.id)) });
+});
+
+campaignsRouter.post('/:id/ensayo', (req, res) => {
+  const campaign = requireRehearsable(req, res);
+  if (!campaign) return;
+  const current = findRehearsal(campaign.id);
+  if (current) {
+    return res.status(409).json({ error: 'Ya hay un ensayo de esta campaña', rehearsal: serializeRehearsal(current) });
+  }
+  const characterId = req.body?.characterId ?? null;
+  const hero = characterId === null ? null : rehearsalHero(req.user.id, characterId);
+  if (characterId !== null && !hero) return res.status(400).json({ error: 'Elige un personaje tuyo que esté completo' });
+  res.status(201).json({ rehearsal: serializeRehearsal(startRehearsal(campaign, hero)) });
+});
+
+campaignsRouter.delete('/:id/ensayo', (req, res) => {
+  const campaign = requireRehearsable(req, res);
+  if (!campaign) return;
+  const rehearsal = findRehearsal(campaign.id);
+  if (rehearsal) endRehearsal(rehearsal);
   res.json({ ok: true });
 });
 
@@ -1167,9 +1260,16 @@ campaignsRouter.get('/:id/mapa-activo', (req, res) => {
     map:
       membership.role === 'dm' && !asPlayer
         ? serializeFullMap(map, req.params.id)
-        : serializeMapForPlayer(map, asPlayer ? null : req.user.id),
+        // En un ensayo el DM tiene héroe propio, y ve lo que vería su jugador
+        : serializeMapForPlayer(map, asPlayer && !isRehearsal(req.params.id) ? null : req.user.id),
   });
 });
+
+// En la silla del jugador (?vista=jugador), el DM renuncia a mover sin límite y
+// a abrirlo todo: así un ensayo se juega con las reglas de la mesa.
+const isRehearsal = (campaignId) =>
+  Boolean(db.prepare('SELECT 1 FROM campaigns WHERE id = ? AND rehearsal_of IS NOT NULL').get(campaignId));
+const actsAsDm = (membership, req) => membership.role === 'dm' && req.query.vista !== 'jugador';
 
 // Solo se devuelven el paso de salida y la referencia visible del rival.
 // Las opciones de ataque, fichas y alcances concretos se quedan en servidor.
@@ -1177,7 +1277,7 @@ campaignsRouter.post('/:id/mapa-activo/amenazas', (req, res) => {
   const campaignId = req.params.id;
   const membership = getMembership(campaignId, req.user.id);
   if (!membership) return res.status(403).json({ error: 'No perteneces a esta campaña' });
-  const isDm = membership.role === 'dm';
+  const isDm = actsAsDm(membership, req);
   const { characterId, mapTokenId, floorId, path } = req.body ?? {};
   const invalid = () => res.status(400).json({ error: 'No se ha podido comprobar ese recorrido' });
   if (!Array.isArray(path) || path.length < 2 || path.length > 151 ||
@@ -1223,7 +1323,7 @@ campaignsRouter.post('/:id/mapa-activo/amenazas', (req, res) => {
 campaignsRouter.post('/:id/mapa-activo/personajes/:characterId/mover', (req, res) => {
   const membership = getMembership(req.params.id, req.user.id);
   if (!membership) return res.status(403).json({ error: 'No perteneces a esta campaña' });
-  const isDm = membership.role === 'dm';
+  const isDm = actsAsDm(membership, req);
 
   const character = db
     .prepare('SELECT * FROM characters WHERE id = ? AND campaign_id = ?')
@@ -1404,7 +1504,7 @@ campaignsRouter.post('/:id/mapa-activo/personajes/:characterId/mover', (req, res
 campaignsRouter.post('/:id/puertas/:doorId/abrir', (req, res) => {
   const membership = getMembership(req.params.id, req.user.id);
   if (!membership) return res.status(403).json({ error: 'No perteneces a esta campaña' });
-  const isDm = membership.role === 'dm';
+  const isDm = actsAsDm(membership, req);
   const open = req.body?.open !== false;
 
   const activeMapId = getActiveMapId(req.params.id);
@@ -1593,7 +1693,7 @@ campaignsRouter.post('/:id/marcadores/:tokenId/saquear', (req, res) => {
 campaignsRouter.post('/:id/marcadores/:tokenId/interactuar', (req, res) => {
   const membership = getMembership(req.params.id, req.user.id);
   if (!membership) return res.status(403).json({ error: 'No perteneces a esta campaña' });
-  const isDm = membership.role === 'dm';
+  const isDm = actsAsDm(membership, req);
 
   const activeMapId = getActiveMapId(req.params.id);
   const token = activeMapId

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { db } from '../db.js';
 import { requireAuth } from '../auth.js';
+import { insertEvent } from '../services/events.js';
 
 // Biblioteca de eventos del DM (Fase 18): reutilizables en cualquier
 // campaña, igual que los objetos/hechizos propios. El evento define QUÉ pasa
@@ -39,15 +40,6 @@ export function cleanEventFields(body) {
   }
   const hidden = Number(Boolean(body?.hidden));
   return { name, description, effect, triggerKind, triggerEvery, hidden };
-}
-
-export function insertEvent(userId, fields) {
-  const info = db
-    .prepare(
-      'INSERT INTO dm_events (user_id, name, description, effect, trigger_kind, trigger_every, hidden) VALUES (?, ?, ?, ?, ?, ?, ?)'
-    )
-    .run(userId, fields.name, fields.description, fields.effect, fields.triggerKind, fields.triggerEvery, fields.hidden);
-  return db.prepare('SELECT * FROM dm_events WHERE id = ?').get(info.lastInsertRowid);
 }
 
 eventsRouter.get('/', (req, res) => {

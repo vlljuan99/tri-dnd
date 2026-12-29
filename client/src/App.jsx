@@ -12,6 +12,7 @@ import CrearSection from './features/hub/components/CrearSection.jsx';
 import EscaramuzasSection from './features/hub/components/EscaramuzasSection.jsx';
 import EscenariosSection from './features/hub/components/EscenariosSection.jsx';
 import DondeJuegoSection from './features/hub/components/DondeJuegoSection.jsx';
+import InvitationPage from './features/hub/pages/InvitationPage.jsx';
 import CharactersPage from './pages/CharactersPage.jsx';
 import BibliotecaPage from './pages/BibliotecaPage.jsx';
 import CompendiumPage from './pages/CompendiumPage.jsx';
@@ -22,6 +23,7 @@ import ParchmentShell from './components/ParchmentShell.jsx';
 import DiceOverlay from './components/DiceOverlay.jsx';
 import ConcentrationPrompt from './components/ConcentrationPrompt.jsx';
 import ToastStack from './components/ToastStack.jsx';
+import { isInvitation } from './lib/invitation.js';
 import { isDiceContext } from './lib/gameContext.js';
 
 const CampaignGamePage = lazy(() => import('./features/tactical-map/pages/CampaignGamePage.jsx'));
@@ -56,9 +58,11 @@ function ContextualDiceOverlay() {
 // Taller, las Crónicas y los editores quedan libres de controles de juego.
 function Protected() {
   const { user, loading } = useAuth();
+  const { pathname } = useLocation();
 
   if (loading) return <GameLoading>Cargando</GameLoading>;
-  if (!user) return <Navigate to="/acceso" replace />;
+  // Una invitación espera a que la persona entre o cree su cuenta
+  if (!user) return <Navigate to="/acceso" replace state={isInvitation(pathname) ? { destination: pathname } : null} />;
   return (
     <>
       <Outlet />
@@ -114,6 +118,14 @@ export default function App() {
           <Route path="escenarios" element={<EscenariosSection />} />
           <Route path="donde-juego" element={<DondeJuegoSection />} />
         </Route>
+        <Route
+          path="/unirse/:code"
+          element={
+            <ParchmentShell>
+              <InvitationPage />
+            </ParchmentShell>
+          }
+        />
         <Route
           path="/personajes"
           element={

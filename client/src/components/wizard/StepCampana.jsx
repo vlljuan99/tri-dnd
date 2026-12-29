@@ -14,7 +14,7 @@ export default function StepCampana({ char, patch, campaigns }) {
         <option value="">Sin campaña por ahora</option>
         {campaigns.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
       </select>
-      <span>La campaña fija tu nivel inicial y permite elegir las especies y clases que comparte tu DM.</span>
+      <span>La campaña fija hasta qué nivel subes al empezar y permite elegir las especies y clases que comparte tu DM.</span>
     </label>
     <div className="wizard-hint">
       <Sigil name="hero" size={30} />

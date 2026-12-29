@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { api } from '../../../api.js';
+import { useTableCharacter } from '../../../hooks/useTableCharacter.js';
 import { Sigil } from '../../main-menu/GameArt.jsx';
+import { buildMesaReturnSearch } from '../../../lib/characterReturn.js';
 import { play } from '../../../lib/sfx/index.js';
 
 /**
@@ -211,6 +213,7 @@ export default function CampScene({
   campaignId,
   elapsedDays = 0,
 }) {
+  const table = useTableCharacter(campaignId);
   const [panel, setPanel] = useState(null); // 'hoguera' | 'diario' | 'cofre'
   const scrollerRef = useRef(null);
   const reduced = useReducedMotion();
@@ -304,14 +307,17 @@ export default function CampScene({
                     {...spot}
                     label={character.name}
                     sublabel={character.user_id === user?.id ? 'tu tienda' : undefined}
-                    to={`/personajes/${character.id}`}
+                    to={character.status === 'draft' && character.user_id === user?.id
+                      ? `/personajes/${character.id}/asistente${buildMesaReturnSearch(campaignId)}`
+                      : `/personajes/${character.id}`}
                   />
                 );
               }
               // primera tienda libre: invita a montar la tuya si aún no tienes PJ
               if (!isDm && !ownCharacter && i === campers.length) {
                 return (
-                  <Hotspot key={i} {...spot} label="Monta tu tienda" sublabel="crea tu personaje" to="/personajes" />
+                  <Hotspot key={i} {...spot} label="Monta tu tienda" sublabel={table.error || 'crea tu personaje'}
+                    onClick={table.creating ? undefined : table.create} />
                 );
               }
               return <Hotspot key={i} {...spot} label="Tienda libre" dimmed />;
@@ -412,14 +418,14 @@ export default function CampScene({
             {(campaign?.campaignType ?? (campaign?.hasWorldMap ? 'campana' : 'escaramuza')) === 'campana' && (
               <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-gold/15 pt-3">
                 <Link
-                  to={isDm ? `/campanas/${campaignId}/taller/lore` : `/campanas/${campaignId}/archivo`}
+                  to={isDm ? `/campanas/${campaign?.rehearsalOf ?? campaignId}/taller/lore` : `/campanas/${campaignId}/archivo`}
                   className="rounded-sm border border-gold/35 px-3 py-1.5 font-display text-xs tracking-wide text-gold hover:bg-gold/10"
                 >
                   {isDm ? 'Abrir lore y trama (taller)' : 'Leer artículos publicados'}
                 </Link>
                 {isDm && (
                 <Link
-                  to={`/campanas/${campaignId}/taller`}
+                  to={`/campanas/${campaign?.rehearsalOf ?? campaignId}/taller`}
                   className="text-xs text-gold/70 underline hover:text-gold"
                 >
                   Taller de campaña

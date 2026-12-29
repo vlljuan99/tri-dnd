@@ -112,3 +112,13 @@ export function fireRoundEvents(campaignId, round) {
   }
   return firedCount;
 }
+
+// Alta en la biblioteca de eventos del DM
+export function insertEvent(userId, fields) {
+  const info = db
+    .prepare(
+      'INSERT INTO dm_events (user_id, name, description, effect, trigger_kind, trigger_every, hidden) VALUES (?, ?, ?, ?, ?, ?, ?)'
+    )
+    .run(userId, fields.name, fields.description, fields.effect, fields.triggerKind, fields.triggerEvery, fields.hidden);
+  return db.prepare('SELECT * FROM dm_events WHERE id = ?').get(info.lastInsertRowid);
+}

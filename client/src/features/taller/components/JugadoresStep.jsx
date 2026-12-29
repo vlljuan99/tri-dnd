@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { api } from '../../../api.js';
 import ConfirmationDialog from '../../../components/ConfirmationDialog.jsx';
 import GroupLevel from '../../../components/level-up/GroupLevel.jsx';
+import { inviteUrl } from '../../../lib/invitation.js';
+import { startingLevelText } from '../../../lib/startingLevel.js';
 import StepShell from './StepShell.jsx';
 
 // Paso 7 — Jugadores: el código de invitación y el estado del grupo. Los
@@ -9,7 +11,7 @@ import StepShell from './StepShell.jsx';
 // llegado y con qué personaje.
 export default function JugadoresStep({ progress }) {
   const { campaign, setCampaign, members, characters, refreshOverview } = progress;
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState(''); // 'enlace' | 'codigo'
   const [confirmation, setConfirmation] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -18,14 +20,16 @@ export default function JugadoresStep({ progress }) {
   const playerCharacters = characters.filter((character) => character.kind === 'pj');
   const characterByUser = new Map(playerCharacters.map((character) => [character.user_id, character]));
 
-  async function copyCode() {
+  const link = inviteUrl(campaign.inviteCode);
+
+  async function copy(what, text) {
     try {
-      await navigator.clipboard.writeText(campaign.inviteCode);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2500);
+      await navigator.clipboard.writeText(text);
+      setCopied(what);
+      setTimeout(() => setCopied(''), 2500);
     } catch {
-      // El portapapeles puede no estar disponible (http, permisos); el código
-      // queda visible para copiarlo a mano.
+      // El portapapeles puede no estar disponible (http, permisos); el enlace y
+      // el código quedan visibles para copiarlos a mano.
     }
   }
 
@@ -39,7 +43,7 @@ export default function JugadoresStep({ progress }) {
           method: 'POST',
         });
         setCampaign((current) => ({ ...current, inviteCode }));
-        setCopied(false);
+        setCopied('');
       } else {
         await api(`/campaigns/${campaign.id}/jugadores/${confirmation.player.id}`, {
           method: 'DELETE',
@@ -58,20 +62,37 @@ export default function JugadoresStep({ progress }) {
     <StepShell
       progress={progress}
       stepId="jugadores"
-      description="Comparte el código de invitación con tu grupo: cada persona se une desde el hub con «Unirse a una mesa» y trae su personaje."
+      description="Comparte el enlace de invitación con tu grupo: al abrirlo entran en esta mesa y crean o traen su personaje."
     >
       <div className="rounded-md border border-gold/20 bg-night-900/70 p-4">
-        <p className="text-xs uppercase tracking-wider text-bone/50">Código de invitación</p>
+        <label htmlFor="invite-link" className="text-xs uppercase tracking-wider text-bone/50">Enlace de invitación</label>
+        <div className="mt-2 flex flex-wrap items-center gap-3">
+          <input
+            id="invite-link"
+            readOnly
+            value={link}
+            onFocus={(event) => event.target.select()}
+            className="min-w-0 grow basis-64 rounded-sm border border-gold/30 bg-night-950 px-3 py-2 font-mono text-sm text-bone focus:border-gold focus:outline-none"
+          />
+          <button
+            type="button"
+            onClick={() => copy('enlace', link)}
+            className="rounded-sm bg-gold px-4 py-2 font-display text-sm text-night-950 hover:bg-gold/90"
+          >
+            {copied === 'enlace' ? 'Enlace copiado ✓' : 'Copiar enlace'}
+          </button>
+        </div>
+        <p className="mt-4 text-xs uppercase tracking-wider text-bone/50">O el código, para «Unirse a una mesa»</p>
         <div className="mt-2 flex flex-wrap items-center gap-3">
           <span className="rounded-sm border border-gold/30 bg-night-950 px-4 py-2 font-mono text-2xl tracking-[0.35em] text-gold">
             {campaign.inviteCode}
           </span>
           <button
             type="button"
-            onClick={copyCode}
+            onClick={() => copy('codigo', campaign.inviteCode)}
             className="rounded-sm border border-gold/30 px-3 py-2 text-sm text-gold/80 hover:bg-gold/10"
           >
-            {copied ? 'Copiado ✓' : 'Copiar'}
+            {copied === 'codigo' ? 'Copiado ✓' : 'Copiar código'}
           </button>
           <button
             type="button"
@@ -91,8 +112,8 @@ export default function JugadoresStep({ progress }) {
           </span>
         </div>
         <p className="mt-3 text-xs leading-relaxed text-bone/45">
-          Si el código acaba en un canal equivocado, regénéralo: el anterior dejará de aceptar nuevas
-          incorporaciones. Quienes ya están en la campaña no perderán el acceso.
+          Si el enlace o el código acaban en un canal equivocado, regenera el código: los anteriores
+          dejarán de aceptar nuevas incorporaciones. Quienes ya están en la campaña no perderán el acceso.
         </p>
       </div>
 
@@ -114,18 +135,16 @@ export default function JugadoresStep({ progress }) {
             refreshOverview?.();
           }}
         />
-        {(campaign.startingLevel ?? 1) > 1 && (
-          <p className="mt-3 text-xs text-bone/60">
-            Los personajes nuevos se crean a nivel 1 y suben hasta el {campaign.startingLevel} eligiendo cada nivel, o de golpe con lo recomendado.
-          </p>
-        )}
+        <p className="mt-3 text-xs text-bone/60">
+          {startingLevelText(campaign.startingLevel)} Después, cada nivel lo concedes tú.
+        </p>
       </section>
 
       <section className="mt-6">
         <h3 className="mb-3 font-display text-lg tracking-wide text-gold">El grupo</h3>
         {players.length === 0 ? (
           <p className="italic text-bone/50">
-            Nadie se ha unido todavía. Pasa el código por vuestro Discord y aparecerán aquí.
+            Nadie se ha unido todavía. Pasa el enlace por vuestro Discord y aparecerán aquí.
           </p>
         ) : (
           <ul className="space-y-2">
@@ -145,11 +164,13 @@ export default function JugadoresStep({ progress }) {
                     <p className="truncate font-display text-bone">{player.displayName}</p>
                     <p className="text-xs text-bone/50">
                       {character
-                        ? `${character.name} · nivel ${character.level}`
+                        ? character.status === 'draft'
+                          ? 'Está creando su personaje'
+                          : `${character.name} · nivel ${character.level}`
                         : 'Sin personaje en esta campaña todavía'}
                     </p>
                   </div>
-                  {character && (
+                  {character && character.status !== 'draft' && (
                     <span className="font-mono text-xs text-bone/50">
                       PG {character.hp_current}/{character.hp_max} · CA {character.ac}
                     </span>
@@ -180,7 +201,7 @@ export default function JugadoresStep({ progress }) {
         }
         description={
           confirmation?.type === 'regenerate'
-            ? 'El código actual dejará de funcionar inmediatamente y tendrás que compartir el nuevo con quien falte por unirse.'
+            ? 'El código actual y su enlace dejarán de funcionar inmediatamente y tendrás que compartir los nuevos con quien falte por unirse.'
             : 'Perderá el acceso a la campaña en este momento. Su ficha se conservará en su cuenta, pero se retirará de la mesa y del tracker.'
         }
         detail={

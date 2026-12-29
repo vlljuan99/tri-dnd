@@ -219,8 +219,9 @@ export function ensureCharacterTokens(map, campaignId) {
   // Solo PJ: un jefe (kind='boss') asignado por error a una campaña no debe
   // aparecer solo en el tablero como si fuera un personaje jugador — los
   // jefes se colocan a mano en el editor, enlazados a un marcador 'enemigo'.
+  // Un personaje a medio crear tampoco: todavía no tiene PG ni clase.
   const characters = db
-    .prepare("SELECT id FROM characters WHERE campaign_id = ? AND kind = 'pj'")
+    .prepare("SELECT id FROM characters WHERE campaign_id = ? AND kind = 'pj' AND status = 'complete'")
     .all(campaignId);
   if (!characters.length) return;
 

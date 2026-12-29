@@ -19,7 +19,7 @@ const DOOR_LABELS = { puerta: 'Puerta', escalera: 'Escalera', portal: 'Portal' }
  * El servidor ya validó adyacencia y turno antes de llegar aquí; si rechaza,
  * el error se muestra tal cual.
  */
-export default function InteractPanel({ type, target, campaignId, characterId, combat, onLooted, onClose }) {
+export default function InteractPanel({ type, target, campaignId, characterId, seatQuery = '', combat, onLooted, onClose }) {
   // Ventaja o desventaja que haya concedido el DM para esta tirada
   const grant = useRoom((s) => s.combat?.rollGrants?.[characterId] ?? null);
   const [char, setChar] = useState(null);
@@ -84,11 +84,11 @@ export default function InteractPanel({ type, target, campaignId, characterId, c
   async function request(roll) {
     try {
       return type === 'door'
-        ? await api(`/campaigns/${campaignId}/puertas/${target.id}/abrir`, {
+        ? await api(`/campaigns/${campaignId}/puertas/${target.id}/abrir${seatQuery}`, {
             method: 'POST',
             body: { open: true, characterId, roll },
           })
-        : await api(`/campaigns/${campaignId}/marcadores/${target.serverId}/interactuar`, {
+        : await api(`/campaigns/${campaignId}/marcadores/${target.serverId}/interactuar${seatQuery}`, {
             method: 'POST',
             body: { characterId, roll },
           });

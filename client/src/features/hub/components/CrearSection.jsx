@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import NewCampaignForm from './NewCampaignForm.jsx';
 import { Link, useOutletContext } from 'react-router-dom';
 
 // Todas las puertas de entrada en un sitio: campaña larga, escaramuza en
@@ -11,23 +12,7 @@ export default function CrearSection() {
   return (
     <div className="space-y-4">
       <section className="overflow-hidden rounded-lg border border-ochre/40 bg-parchment-100/75 shadow-md">
-        <div className="grid gap-5 p-5 sm:grid-cols-[1fr_auto] sm:items-center">
-          <div>
-            <p className="font-mono text-[0.65rem] uppercase tracking-[0.22em] text-ochre">El taller del DM</p>
-            <h3 className="mt-1 font-display text-2xl font-semibold text-ink">Crear una campaña</h3>
-            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink/70">
-              Da nombre a tu mundo, prepara el mapa y reúne al grupo cuando quieras.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => createCampaign('campana')}
-            disabled={creating}
-            className="rounded-sm bg-ember px-5 py-3 font-display text-lg tracking-wide text-parchment-100 hover:bg-ember/90 disabled:opacity-40"
-          >
-            + Nueva campaña
-          </button>
-        </div>
+        <NewCampaignForm creating={creating} onCreate={(options) => createCampaign('campana', options)} />
       </section>
 
       <section className="rounded-md border border-ochre/30 bg-parchment-100/60 p-4">

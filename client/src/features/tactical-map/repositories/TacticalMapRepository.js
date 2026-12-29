@@ -21,6 +21,8 @@ export class TacticalMapRepository {
     const { serverTokens, characterTokens, ...boardRest } = board;
     return {
       ...boardRest,
+      // Quien mira como jugador sin mandos de DM también actúa como jugador
+      seatQuery: role === 'dm' ? '' : query,
       id: `map-${activeMap.id}`,
       campaignId,
       serverMapId: activeMap.id,
@@ -38,7 +40,7 @@ export class TacticalMapRepository {
     const y = Math.floor(position.z / map.gridSize) + (map.origin?.y ?? 0);
 
     if (token.characterId) {
-      await api(`/campaigns/${map.campaignId}/mapa-activo/personajes/${token.characterId}/mover`, {
+      await api(`/campaigns/${map.campaignId}/mapa-activo/personajes/${token.characterId}/mover${map.seatQuery ?? ''}`, {
         method: 'POST',
         body: { x, y },
       });

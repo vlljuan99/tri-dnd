@@ -23,10 +23,19 @@ export function buildTallerReturnSearch(campaignId, step = 'reparto') {
   return `?${params.toString()}`;
 }
 
+// Quien crea su personaje desde la mesa vuelve a ella al terminar o al dejarlo
+export function buildMesaReturnSearch(campaignId) {
+  const id = safeCampaignId(campaignId);
+  return id ? `?${new URLSearchParams({ volver: 'mesa', campana: String(id) })}` : '';
+}
+
 export function resolveCharacterReturn(search) {
   const params = search instanceof URLSearchParams ? search : new URLSearchParams(search ?? '');
-  if (params.get('volver') !== 'taller') return null;
   const campaignId = safeCampaignId(params.get('campana'));
+  if (params.get('volver') === 'mesa' && campaignId) {
+    return { to: `/campanas/${campaignId}`, label: 'Volver a la mesa', search: buildMesaReturnSearch(campaignId) };
+  }
+  if (params.get('volver') !== 'taller') return null;
   const step = params.get('paso');
   if (!campaignId || !SAFE_TALLER_STEPS.has(step)) return null;
   return {
