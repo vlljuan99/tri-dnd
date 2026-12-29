@@ -4,7 +4,7 @@ function cleanName(value) {
   return String(value ?? 'Criatura desconocida').trim().slice(0, 80) || 'Criatura desconocida';
 }
 
-function creatureIdentity(creature) {
+export function creatureIdentity(creature) {
   const monsterIndex = typeof creature?.monster_index === 'string' && creature.monster_index
     ? creature.monster_index
     : typeof creature?.monsterIndex === 'string' && creature.monsterIndex
@@ -42,8 +42,8 @@ export function discoverCreatures(campaignId, creatures) {
   return unique.size;
 }
 
-export function campaignBestiary(campaignId) {
-  return db
+export function campaignBestiary(campaignId, { allowedKeys = null } = {}) {
+  const rows = db
     .prepare(
       `SELECT bestiary.*, entry.name_es, entry.name_en, entry.data,
               image.avatar_path AS custom_image
@@ -56,7 +56,9 @@ export function campaignBestiary(campaignId) {
        WHERE bestiary.campaign_id = ?
        ORDER BY bestiary.last_seen_at DESC, bestiary.display_name COLLATE NOCASE`
     )
-    .all(campaignId)
+    .all(campaignId);
+  return rows
+    .filter((row) => !allowedKeys || allowedKeys.has(row.creature_key))
     .map((row) => {
       let data = {};
       try {

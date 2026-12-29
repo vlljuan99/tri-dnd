@@ -4,9 +4,9 @@ import { useRoom } from '../../../store/socket.js';
 import { play } from '../../../lib/sfx/index.js';
 import { useBoardReducedMotion } from '../hooks/useBoardReducedMotion.js';
 
-export function Chest({ open, reduced }) {
+export function Chest({ open, reduced, className = 'mx-auto h-20 w-28' }) {
   return (
-    <svg viewBox="0 0 120 90" aria-hidden="true" className="mx-auto h-20 w-28">
+    <svg viewBox="0 0 120 90" aria-hidden="true" className={className}>
       <ellipse cx="60" cy="82" rx="50" ry="6" fill="#060507" opacity=".8" />
       {open && <g fill="#ffdb7c" style={{ filter: 'drop-shadow(0 0 5px #ff9a24)' }}>
         {[26, 44, 64, 84, 98].map((x, i) => <motion.path key={x}

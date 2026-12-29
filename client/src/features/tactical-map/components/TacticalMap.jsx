@@ -61,6 +61,7 @@ import TrapAlert from './TrapAlert.jsx';
 import Subtitles from './Subtitles.jsx';
 import FinisherPrompt from './FinisherPrompt.jsx';
 import BossIntro from './BossIntro.jsx';
+import DiscoveryNotice from './DiscoveryNotice.jsx';
 import WhisperNote from './WhisperNote.jsx';
 import CombatSummary from './CombatSummary.jsx';
 import { endTurnWarning, unspentTurnResources } from '../domain/endTurnWarning.js';
@@ -894,7 +895,7 @@ export default function TacticalMap({
   // Escape: primero cancela la vista previa, después deselecciona
   useEffect(() => {
     function onKeyDown(e) {
-      if (useRoom.getState().combatSummary) return;
+      if (e.defaultPrevented || useRoom.getState().combatSummary) return;
       if (e.key !== 'Escape' || document.querySelector('.hud-effects[data-open]')) return;
       if (endTurnConfirm) return setEndTurnConfirm(null);
       if (sheetOpen) return setSheetOpen(false);
@@ -1407,10 +1408,15 @@ export default function TacticalMap({
           </p>
         </div>
       )}
-      {/* Fase 4d: el DM como narrador */}
+      {/* Fase 4d + #88: narrador, jefe y descubrimientos autorizados */}
       <Subtitles />
       <FinisherPrompt />
       <BossIntro />
+      <DiscoveryNotice
+        map={map}
+        combatActive={combat.active}
+        onFocus={(point) => sendCameraCommand('focus', point)}
+      />
       {/* Fase 4 (añadido): susurro recibido y resumen del combate */}
       <WhisperNote />
       <CombatSummary onRetry={onRetry} />

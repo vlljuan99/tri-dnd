@@ -1,28 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
+import { collectRevealGlows } from '../domain/discoveries.js';
+import { useBoardReducedMotion } from '../hooks/useBoardReducedMotion.js';
 
-// Puertas y trampas que revelan (Fase 3, añadido del 23-sep-2026).
+// Puertas, trampas, botín y criaturas que revelan (Fase 3 + issue #88).
 //
 // - Al abrirse una sala nueva, la niebla no se apaga de golpe: un velo oscuro
 //   se retira en barrido desde la puerta abierta más cercana.
-// - Una trampa que acaba de aparecer (la has descubierto con Percepción) se
-//   ilumina con un aro que late unos segundos. Solo la ve quien la recibe del
-//   servidor, que es quien la ha encontrado.
+// - Una trampa, puerta, cofre con botín o criatura enemiga que acaba de quedar
+//   a la vista se ilumina con un aro que late unos segundos. Solo la ve quien
+//   la recibe del servidor, que ya filtró niebla y permisos.
 //
 // Solo lee el mapa que ya ha llegado: no revela nada que el servidor no haya
 // enviado, y todo lo que pinta encima desaparece solo.
 
 const BARRIDO_MS = 1300;
 const BRILLO_TRAMPA_MS = 2600;
-
-function prefiereMenosMovimiento() {
-  try {
-    return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-  } catch {
-    return false;
-  }
-}
 
 const VEIL_VERTEX = `
   varying vec2 vUv;
@@ -127,23 +121,12 @@ function sweepOrigin(room, doors) {
 export default function RevealEffects({ map }) {
   const [sweeps, setSweeps] = useState([]);
   const [glows, setGlows] = useState([]);
+  const reduced = useBoardReducedMotion();
   const seenRef = useRef({ floorId: null, rooms: null, discoveries: null });
 
   useEffect(() => {
     const revealedRooms = (map.rooms ?? []).filter((room) => room.revealed);
-    const discoveries = (map.tokens ?? [])
-      .filter((token) => token.visible !== false && (token.kind === 'trampa' || (token.kind === 'objeto' && token.hasLoot)))
-      .map((token) => ({ id: 't' + token.id, position: token.position, color: token.kind === 'trampa' ? '#ef9055' : '#e8c368' }));
-    for (const door of map.doors ?? []) {
-      if (door.visible === false) continue;
-      discoveries.push({
-        id: 'd' + door.id, color: '#80d8cc',
-        position: {
-          x: (door.col + 0.5 + (door.edge ? door.dirX * 0.5 : 0)) * map.gridSize,
-          z: (door.row + 0.5 + (door.edge ? door.dirY * 0.5 : 0)) * map.gridSize,
-        },
-      });
-    }
+    const discoveries = collectRevealGlows(map);
     const seen = seenRef.current;
     // Primera carga o cambio de planta: lo que ya estaba no se «revela»
     if (seen.floorId !== map.floorId || !seen.rooms) {
@@ -161,7 +144,7 @@ export default function RevealEffects({ map }) {
       rooms: new Set(revealedRooms.map((room) => room.id)),
       discoveries: new Set(discoveries.map((token) => token.id)),
     };
-    if (prefiereMenosMovimiento()) return;
+    if (reduced) return;
     const now = performance.now();
     if (freshRooms.length) {
       setSweeps((current) => [
@@ -175,7 +158,7 @@ export default function RevealEffects({ map }) {
         ...freshDiscoveries.map((token) => ({ id: `${token.id}-${now}`, position: token.position, color: token.color, start: now })),
       ]);
     }
-  }, [map]);
+  }, [map, reduced]);
 
   return (
     <>

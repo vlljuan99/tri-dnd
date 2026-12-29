@@ -19,11 +19,13 @@ import {
   postSystemMessage,
   evictCampaignMember,
   notifyBestiary,
+  notifyLootRevealed,
   notifyCampaignLevel,
   notifyCampaignMembers,
   notifyCampaignWorld,
   reactToMovement,
 } from '../services/liveMap.js';
+import { allowedBestiaryKeysForUser, userSeesMapPoint } from '../services/discoveries.js';
 import { ensureCombatantForCharacter, trySpendMovement, trySpendAction } from '../services/turnEconomy.js';
 import { listCustomRows, serializeCustomEntry } from '../services/customLibrary.js';
 import { lootMarkerInto } from '../services/loot.js';
@@ -505,7 +507,9 @@ campaignsRouter.get('/:id', (req, res) => {
 campaignsRouter.get('/:id/bestiario', (req, res) => {
   const membership = getMembership(req.params.id, req.user.id);
   if (!membership) return res.status(403).json({ error: 'No perteneces a esta campaña' });
-  res.json({ creatures: campaignBestiary(req.params.id) });
+  const allowedKeys =
+    membership.role === 'dm' ? null : allowedBestiaryKeysForUser(req.params.id, req.user.id);
+  res.json({ creatures: campaignBestiary(req.params.id, { allowedKeys }) });
 });
 
 // Editar campaña (solo el DM): lore de apertura, objetivos, plazas y si forma
@@ -1370,14 +1374,15 @@ campaignsRouter.post('/:id/mapa-activo/personajes/:characterId/mover', (req, res
     // alcance entera, hasta que otro evento refrescaba el combate.
     notifyCombat(req.params.id);
     reactToMovement(req.params.id, opportunities);
-  } else if (fluidResult.changed || hazardResult.changed) {
+  } else if (fluidResult.changed || hazardResult.changed || activeMap?.vision_mode !== 'sala') {
     notifyCombat(req.params.id);
   }
   if (newlyRevealed.length) {
     const spawned = spawnRoomEnemies(req.params.id, newlyRevealed);
     if (spawned.added > 0) {
       notifyCombat(req.params.id);
-      notifyBestiary(req.params.id);
+      const dmId = db.prepare('SELECT dm_user_id FROM campaigns WHERE id = ?').get(req.params.id)?.dm_user_id;
+      notifyBestiary(req.params.id, { userIds: [dmId] });
     }
     if (spawned.encounterStarted) notifyCombatStarted(req.params.id);
     fireRevealEvents(req.params.id, newlyRevealed);
@@ -1478,7 +1483,8 @@ campaignsRouter.post('/:id/puertas/:doorId/abrir', (req, res) => {
     const spawned = spawnRoomEnemies(req.params.id, newlyRevealed);
     if (spawned.added > 0) {
       notifyCombat(req.params.id);
-      notifyBestiary(req.params.id);
+      const dmId = db.prepare('SELECT dm_user_id FROM campaigns WHERE id = ?').get(req.params.id)?.dm_user_id;
+      notifyBestiary(req.params.id, { userIds: [dmId] });
     }
     if (spawned.encounterStarted) notifyCombatStarted(req.params.id);
     fireRevealEvents(req.params.id, newlyRevealed);
@@ -1502,6 +1508,7 @@ campaignsRouter.post('/:id/marcadores/:tokenId/saquear', (req, res) => {
   if (!membership) return res.status(403).json({ error: 'No perteneces a esta campaña' });
 
   const activeMapId = getActiveMapId(req.params.id);
+  const activeMap = activeMapId ? getMap(req.params.id, activeMapId) : null;
   const token = activeMapId
     ? db
         .prepare(
@@ -1513,6 +1520,17 @@ campaignsRouter.post('/:id/marcadores/:tokenId/saquear', (req, res) => {
         .get(req.params.tokenId, activeMapId)
     : undefined;
   if (!token || token.hidden) return res.status(404).json({ error: 'Botín no encontrado' });
+  if (
+    membership.role !== 'dm' &&
+    !userSeesMapPoint(activeMap, req.user.id, {
+      roomId: token.room_id,
+      x: token.x,
+      y: token.y,
+      hidden: Boolean(token.hidden),
+    })
+  ) {
+    return res.status(404).json({ error: 'Botín no encontrado' });
+  }
   const loot = JSON.parse(token.loot || '[]');
   if (!Array.isArray(loot) || !loot.length) {
     return res.status(400).json({ error: 'Ahí no hay nada que saquear' });
@@ -1548,9 +1566,17 @@ campaignsRouter.post('/:id/marcadores/:tokenId/saquear', (req, res) => {
     token,
     consequence
   );
+  notifyLootRevealed(req.params.id, {
+    map: activeMap,
+    token,
+    actorUserId: req.user.id,
+    recipientName: character.name,
+    items: transfer.details,
+    source: 'cofre',
+  });
   touchMap(activeMapId);
   notifyCampaignMap(req.params.id);
-  res.json({ ok: true, looted, consequence, consequenceScope });
+  res.json({ ok: true, looted, lootDetails: transfer.details, consequence, consequenceScope });
 });
 
 // Interactuar con un marcador de trampa/objeto del mapa activo: cuesta la

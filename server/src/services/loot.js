@@ -88,32 +88,63 @@ export function inventoryItemFromLoot(entry) {
   return inventoryItemFromEntry(found, qty);
 }
 
+const DAMAGE_TYPE_ES = {
+  slashing: 'cortante',
+  piercing: 'perforante',
+  bludgeoning: 'contundente',
+  fire: 'fuego',
+  cold: 'frío',
+  lightning: 'relámpago',
+  thunder: 'trueno',
+  acid: 'ácido',
+  poison: 'veneno',
+  necrotic: 'necrótico',
+  radiant: 'radiante',
+  force: 'fuerza',
+  psychic: 'psíquico',
+};
+
+function summarizeAuthorizedItem(item) {
+  if (item.weapon?.damageDice) {
+    const type = DAMAGE_TYPE_ES[item.weapon.damageType] ?? item.weapon.damageType ?? '';
+    return [item.weapon.damageDice, type].filter(Boolean).join(' ');
+  }
+  if (item.armor?.kind === 'shield') {
+    return `Escudo +${item.armor.acBonus ?? 2} CA`;
+  }
+  if (item.armor?.baseAc != null) {
+    return `CA ${item.armor.baseAc}`;
+  }
+  return null;
+}
+
 /**
  * Pasa el botín de un marcador al inventario de un personaje, en una sola
  * transacción: se relee el marcador dentro de ella, se escribe el inventario
  * y se borra el marcador a la vez. Dos saqueos del mismo cofre no pueden
  * duplicar nada — el segundo encuentra el marcador ya vacío.
  *
- * Devuelve `{ ok, error, looted }`. Es la única forma de meter un objeto del
- * mundo en una ficha: nadie más escribe `characters.inventory` desde el mapa.
+ * Devuelve `{ ok, error, looted, details }`. Es la única forma de meter un
+ * objeto del mundo en una ficha: nadie más escribe `characters.inventory`
+ * desde el mapa.
  */
 export function lootMarkerInto(tokenId, characterId) {
   return db.transaction(() => {
     const token = db.prepare('SELECT * FROM map_tokens WHERE id = ?').get(tokenId);
-    if (!token) return { ok: false, error: 'Ahí ya no hay nada que saquear', looted: [] };
+    if (!token) return { ok: false, error: 'Ahí ya no hay nada que saquear', looted: [], details: [] };
     const loot = JSON.parse(token.loot || '[]');
     if (!Array.isArray(loot) || !loot.length) {
-      return { ok: false, error: 'Ahí no hay nada que saquear', looted: [] };
+      return { ok: false, error: 'Ahí no hay nada que saquear', looted: [], details: [] };
     }
 
     const character = db.prepare('SELECT * FROM characters WHERE id = ?').get(characterId);
-    if (!character) return { ok: false, error: 'Personaje no válido', looted: [] };
+    if (!character) return { ok: false, error: 'Personaje no válido', looted: [], details: [] };
 
     const inventory = JSON.parse(character.inventory || '[]');
     const items = loot.map((entry) => inventoryItemFromLoot(entry));
     const next = [...inventory, ...items];
     if (!validateInventory(next)) {
-      return { ok: false, error: 'No te cabe: tu inventario está lleno', looted: [] };
+      return { ok: false, error: 'No te cabe: tu inventario está lleno', looted: [], details: [] };
     }
 
     db.prepare("UPDATE characters SET inventory = ?, updated_at = datetime('now') WHERE id = ?").run(
@@ -121,10 +152,25 @@ export function lootMarkerInto(tokenId, characterId) {
       character.id
     );
     db.prepare('DELETE FROM map_tokens WHERE id = ?').run(token.id);
+    const looted = items.map(({ name, qty, weapon, armor }) => ({
+      name,
+      qty,
+      equipable: Boolean(weapon || armor),
+    }));
+    const details = items.map((item) => {
+      const detail = summarizeAuthorizedItem(item);
+      return {
+        name: item.name,
+        qty: item.qty,
+        equipable: Boolean(item.weapon || item.armor),
+        ...(detail ? { detail } : {}),
+      };
+    });
     return {
       ok: true,
       error: null,
-      looted: items.map(({ name, qty, weapon, armor }) => ({ name, qty, equipable: Boolean(weapon || armor) })),
+      looted,
+      details,
     };
   })();
 }

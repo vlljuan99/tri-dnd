@@ -96,16 +96,34 @@ export function notifyCombatStarted(campaignId) {
   postSystemMessage(campaignId, 'El combate ha comenzado.');
 }
 
-// Presentación de jefe (Fase 4d): cada vez que el mapa cambia (sala revelada,
-// marcador que deja de estar oculto) sockets.js comprueba si hay un jefe que
-// acaba de quedar a la vista.
+// Presentación de jefes y primeras criaturas (Fase 4d + #88): cada vez que el
+// mapa cambia (sala revelada, marcador destapado, movimiento con niebla)
+// sockets.js comprueba qué jefes o criaturas nuevas ve cada socket autorizado.
 let bossIntroChecker = null;
 export function bindBossIntroChecker(fn) {
   bossIntroChecker = fn;
 }
 
+let lootRevealNotifier = null;
+export function bindLootRevealNotifier(fn) {
+  lootRevealNotifier = fn;
+}
+
+export function notifyLootRevealed(campaignId, payload) {
+  lootRevealNotifier?.(Number(campaignId), payload);
+}
+
 export function notifyCampaignMap(campaignId) {
   ioRef?.to(`campaign:${campaignId}`).emit('mapa:actualizado');
+  // La lista de combate se recorta con la misma visión que el mapa: si cambia
+  // el mapa (puertas, luces, marcadores ocultos), también cambia la lista.
+  setImmediate(() => {
+    try {
+      combatBroadcaster?.(campaignId);
+    } catch (error) {
+      console.error('[combate] no se pudo actualizar tras el mapa:', error);
+    }
+  });
   if (bossIntroChecker) {
     setImmediate(() => {
       try {
@@ -169,8 +187,17 @@ function publicVisual(visual) {
   return { ...rest, from: null };
 }
 
-export function notifyBestiary(campaignId) {
-  ioRef?.to(`campaign:${campaignId}`).emit('bestiario:actualizado');
+export function notifyBestiary(campaignId, { userIds = null } = {}) {
+  const room = `campaign:${campaignId}`;
+  if (!Array.isArray(userIds)) {
+    ioRef?.to(room).emit('bestiario:actualizado');
+    return;
+  }
+  const wanted = new Set(userIds.filter((id) => id != null).map(Number));
+  for (const sid of ioRef?.sockets.adapter.rooms.get(room) ?? []) {
+    const socket = ioRef.sockets.sockets.get(sid);
+    if (socket && wanted.has(Number(socket.data.user.id))) socket.emit('bestiario:actualizado');
+  }
 }
 
 // Notifica solo si el mapa tocado es el que está en la mesa

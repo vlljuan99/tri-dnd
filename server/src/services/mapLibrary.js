@@ -97,9 +97,14 @@ export function serializeToken(row, { forPlayer = false } = {}) {
     // Jefe (personaje kind='boss') enlazado, si lo hay: se pinta con su
     // avatar en vez del marcador genérico. Sin jefe, la figura de un escenario
     // de fábrica usa la imagen del administrador, y un monstruo del compendio
-    // la personalizada que el DM le puso en el bestiario
+    // la personalizada que el DM le puso en el bestiario. Con nombre oculto
+    // (`true_name`), la imagen de monstruo/escenario no viaja al jugador para
+    // no delatar qué criatura es antes de revelarla.
     characterId: forPlayer ? undefined : row.character_id ?? null,
-    avatarUrl: row.boss_avatar_path ?? row.figure_avatar_path ?? row.monster_avatar_path ?? null,
+    avatarUrl:
+      forPlayer && row.true_name
+        ? row.boss_avatar_path ?? null
+        : row.boss_avatar_path ?? row.figure_avatar_path ?? row.monster_avatar_path ?? null,
     // Igual que en la puerta: skill público (sabes qué tiras), dc secreto
     // hasta resolver el intento de interactuar (trampa/objeto).
     skill: row.skill ?? null,
@@ -561,12 +566,11 @@ function fogWalls(rooms, seen) {
   return byRoom;
 }
 
-// Vista del jugador: solo salas reveladas (sin notas del DM) y las puertas
-// que tocan una sala visible, siempre que no sean de control del DM aún
-// cerradas (una puerta secreta cerrada no existe para el jugador). La sala
-// donde está un personaje del propio usuario siempre es visible para él,
-// aunque el DM la tenga sin revelar: nunca pierdes de vista a tu personaje.
-export function serializeMapForPlayer(map, userId) {
+// Calcula exactamente qué salas, casillas y marcadores ve un usuario en este
+// mapa. Lo reutilizan la serialización de `/mapa-activo`, el saqueo y los
+// descubrimientos de criaturas/jefes para que ningún canal discrepe sobre la
+// niebla de guerra.
+export function playerVisibilityForMap(map, userId, { strictIndividual = false } = {}) {
   const { floors, rooms, doors, tokens } = loadMapContents(map);
   const characterTokens = loadCharacterTokens(map.id);
   const visible = new Set(rooms.filter((r) => r.revealed).map((r) => r.id));
@@ -575,31 +579,21 @@ export function serializeMapForPlayer(map, userId) {
   }
   const roomById = new Map(rooms.map((r) => [r.id, r]));
   const fluidEffects = normalizeFluidEffects(map.fluid_effects);
-  const round = db.prepare('SELECT combat_round FROM game_tables WHERE campaign_id = ?').get(map.campaign_id)?.combat_round ?? 1;
-  const hazardZones = db
-    .prepare('SELECT id, name, visual_type, cells, expires_round FROM combat_zones WHERE map_id = ? AND expires_round >= ? ORDER BY id')
-    .all(map.id, round)
-    .map((zone) => ({
-      id: zone.id,
-      name: zone.name,
-      visualType: zone.visual_type,
-      cells: JSON.parse(zone.cells || '[]'),
-      expiresRound: zone.expires_round,
-    }));
 
   // Niebla fina: con visión 'compartida' o 'individual', dentro de las
   // salas visibles solo se ve lo que alcanzan los tokens (la del grupo o
   // solo los del propio usuario). La visión nunca añade salas: solo recorta.
-  // Sin tokens propios (espectador), se ve a nivel de sala.
-  // userId null = vista previa del DM ("ver como jugador"): visión del
-  // grupo entero, sin sala propia añadida
+  // Sin tokens propios (espectador), `/mapa-activo` enseña a nivel de sala;
+  // con `strictIndividual` (eventos de descubrimiento), un usuario sin ojos
+  // propios en modo individual no recibe descubrimientos privados.
   const viewers =
     map.vision_mode === 'compartida' || (map.vision_mode === 'individual' && userId == null)
       ? characterTokens
       : map.vision_mode === 'individual'
         ? characterTokens.filter((t) => t.user_id === userId)
         : [];
-  const useFog = (map.vision_mode === 'compartida' || map.vision_mode === 'individual') && viewers.length > 0;
+  const blindInIndividual = strictIndividual && map.vision_mode === 'individual' && userId != null && viewers.length === 0;
+  const useFog = blindInIndividual || ((map.vision_mode === 'compartida' || map.vision_mode === 'individual') && viewers.length > 0);
 
   const normalByFloor = new Map();
   let visionByFloor = null;
@@ -627,7 +621,7 @@ export function serializeMapForPlayer(map, userId) {
         const radius = Math.max(map.vision_radius, t.darkvision || 0);
         return { x: t.x, y: t.y, radius: limit ? Math.min(radius, limit) : radius };
       });
-      const project = (viewers) => computeFloorVision({ rooms: floorRooms, doors: floorDoors, viewers });
+      const project = (list) => computeFloorVision({ rooms: floorRooms, doors: floorDoors, viewers: list });
       visionByFloor.set(floor.id, project(eyes));
       // Diferencia de proyecciones. En visión compartida basta que un
       // miembro vea en color. Nunca se envían radios ni casillas ocultas.
@@ -638,10 +632,62 @@ export function serializeMapForPlayer(map, userId) {
   }
 
   const cellVisible = (roomId, x, y) => {
-    if (!useFog) return true;
     const room = roomById.get(roomId);
+    if (!room || !visible.has(roomId)) return false;
+    if (!useFog) return true;
     return visionByFloor.get(room.floor_id)?.has(`${x},${y}`) ?? false;
   };
+
+  const isTokenVisible = (token) => Boolean(token && !token.hidden && cellVisible(token.room_id, token.x, token.y));
+
+  return {
+    floors,
+    rooms,
+    doors,
+    tokens,
+    characterTokens,
+    roomById,
+    fluidEffects,
+    visible,
+    useFog,
+    visionByFloor,
+    normalByFloor,
+    cellVisible,
+    isTokenVisible,
+  };
+}
+
+// Vista del jugador: solo salas reveladas (sin notas del DM) y las puertas
+// que tocan una sala visible, siempre que no sean de control del DM aún
+// cerradas (una puerta secreta cerrada no existe para el jugador). La sala
+// donde está un personaje del propio usuario siempre es visible para él,
+// aunque el DM la tenga sin revelar: nunca pierdes de vista a tu personaje.
+export function serializeMapForPlayer(map, userId) {
+  const {
+    floors,
+    rooms,
+    doors,
+    tokens,
+    characterTokens,
+    fluidEffects,
+    visible,
+    useFog,
+    visionByFloor,
+    normalByFloor,
+    cellVisible,
+    isTokenVisible,
+  } = playerVisibilityForMap(map, userId);
+  const round = db.prepare('SELECT combat_round FROM game_tables WHERE campaign_id = ?').get(map.campaign_id)?.combat_round ?? 1;
+  const hazardZones = db
+    .prepare('SELECT id, name, visual_type, cells, expires_round FROM combat_zones WHERE map_id = ? AND expires_round >= ? ORDER BY id')
+    .all(map.id, round)
+    .map((zone) => ({
+      id: zone.id,
+      name: zone.name,
+      visualType: zone.visual_type,
+      cells: JSON.parse(zone.cells || '[]'),
+      expiresRound: zone.expires_round,
+    }));
 
   // Con niebla, las casillas de la sala fuera de visión viajan como
   // desactivadas (el cliente las pinta como vacío) y sin nada de lo que haya
@@ -715,7 +761,7 @@ export function serializeMapForPlayer(map, userId) {
     // Un marcador oculto (trampa, tesoro) no existe para el jugador aunque
     // la sala esté visible; con niebla, tampoco los que quedan fuera de visión
     tokens: tokens
-      .filter((t) => visible.has(t.room_id) && !t.hidden && cellVisible(t.room_id, t.x, t.y))
+      .filter(isTokenVisible)
       .map((t) => serializeToken(t, { forPlayer: true })),
     characterTokens: characterTokens
       .filter(

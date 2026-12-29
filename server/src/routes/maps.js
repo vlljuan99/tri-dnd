@@ -23,6 +23,7 @@ import {
 } from '../services/mapLibrary.js';
 import { placeGroupAtBoard } from '../services/atlas.js';
 import { notifyCampaignMap, notifyCampaignWorld, notifyIfActive, notifyCombat, notifyCombatStarted, notifyBestiary } from '../services/liveMap.js';
+import { clearBossDiscoveries } from '../services/discoveries.js';
 import { trySpendEnemyMovement } from '../services/turnEconomy.js';
 import { movementRoute } from '../services/movementRoute.js';
 import { primordial } from '../services/primordial.js';
@@ -58,7 +59,8 @@ function joinTracker(map, roomId, tokenId) {
   const { added } = spawnRoomEnemies(map.campaign_id, [roomId], { startCombat: false, tokenId });
   if (!added) return;
   notifyCombat(map.campaign_id);
-  notifyBestiary(map.campaign_id);
+  const dmId = db.prepare('SELECT dm_user_id FROM campaigns WHERE id = ?').get(map.campaign_id)?.dm_user_id;
+  notifyBestiary(map.campaign_id, { userIds: [dmId] });
 }
 
 function touchAndNotify(map) {
@@ -669,7 +671,10 @@ mapsRouter.patch('/:mapId/salas/:roomId', (req, res) => {
   if (becameRevealed && getActiveMapId(req.params.campaignId) === map.id) {
     const spawned = spawnRoomEnemies(map.campaign_id, [room.id]);
     if (spawned.added > 0) notifyCombat(map.campaign_id);
-    if (spawned.added > 0) notifyBestiary(map.campaign_id);
+    if (spawned.added > 0) {
+      const dmId = db.prepare('SELECT dm_user_id FROM campaigns WHERE id = ?').get(map.campaign_id)?.dm_user_id;
+      notifyBestiary(map.campaign_id, { userIds: [dmId] });
+    }
     if (spawned.encounterStarted) notifyCombatStarted(map.campaign_id);
     fireRevealEvents(map.campaign_id, [room.id]);
   }
@@ -1075,6 +1080,7 @@ mapsRouter.patch('/:mapId/fichas/:tokenId', (req, res) => {
   if (hidden === false || kind === 'enemigo') joinTracker(map, roomId, token.id);
   if (bossIntro !== undefined || bossTitle !== undefined) {
     const enabling = bossIntro === true && !token.boss_intro;
+    if (enabling) clearBossDiscoveries(map.campaign_id, token.id);
     db.prepare(
       'UPDATE map_tokens SET boss_intro = ?, boss_title = ?, boss_intro_shown = CASE WHEN ? THEN 0 ELSE boss_intro_shown END WHERE id = ?'
     ).run(

@@ -1693,6 +1693,32 @@ export const migrations = [
   `
   ALTER TABLE map_rooms ADD COLUMN painted_cells TEXT NOT NULL DEFAULT '[]';
   `,
+
+  // v94 — Descubrimientos persistentes por usuario en la mesa (issue #88).
+  // Guarda qué primeras criaturas y presentaciones de jefe ha visto ya cada
+  // miembro en una campaña: cerrar y volver no duplica avisos ni sonidos, y
+  // un jugador sin visión no recibe nada antes de ver el marcador.
+  `
+  CREATE TABLE table_discoveries (
+    campaign_id INTEGER NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    discovery_key TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (campaign_id, user_id, discovery_key)
+  );
+  INSERT OR IGNORE INTO table_discoveries (campaign_id, user_id, discovery_key)
+  SELECT cm.campaign_id, cm.user_id, 'boss:' || t.id
+    FROM map_tokens t
+    JOIN map_rooms r ON r.id = t.room_id
+    JOIN map_floors f ON f.id = r.floor_id
+    JOIN maps m ON m.id = f.map_id
+    JOIN campaign_members cm ON cm.campaign_id = m.campaign_id
+   WHERE t.boss_intro = 1 AND t.boss_intro_shown = 1;
+  INSERT OR IGNORE INTO table_discoveries (campaign_id, user_id, discovery_key)
+  SELECT b.campaign_id, cm.user_id, 'creature:' || b.creature_key
+    FROM campaign_bestiary b
+    JOIN campaign_members cm ON cm.campaign_id = b.campaign_id;
+  `,
 ];
 
 export function runMigrations() {
