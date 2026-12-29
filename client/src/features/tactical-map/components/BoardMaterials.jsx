@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState } from 
 import * as THREE from 'three';
 import { gridDimensions } from '../domain/cells.js';
 import { buildBoardField, fieldKey, fieldScale } from '../lib/boardField.js';
-import { patchArtShader, patchFloorShader } from '../lib/surfaceShader.js';
+import { artUniforms, patchArtShader, patchFloorShader, updateArtUniforms } from '../lib/surfaceShader.js';
 import { resolveFloorMaterial } from '../../../../../shared/floorMaterials.mjs';
 
 const MaterialsContext = createContext(null);
@@ -301,12 +301,10 @@ export function FloorMaterial({ material, ...props }) {
 
 // La misma piedra, teñida por la ilustración de su sala.
 export function ArtRockMaterial({ texture, room, gridSize, ...props }) {
-  const uniforms = useMemo(() => ({
-    artMap: { value: texture },
-    artRoom: { value: new THREE.Vector4(room.col, room.row, room.width, room.height).multiplyScalar(gridSize) },
-    // El nivel de detalle en el que una muestra abarca más o menos una casilla
-    artLod: { value: Math.max(0, Math.log2((texture.image?.width || 1) / room.width)) },
-  }), [texture, room.col, room.row, room.width, room.height, gridSize]);
+  // El material se compila una vez y conserva estos mismos objetos: si cambia
+  // la ilustración o la sala, cambian sus valores.
+  const uniforms = useMemo(artUniforms, []);
+  updateArtUniforms(uniforms, texture, room, gridSize);
   return <RockMaterial onBeforeCompile={(shader) => patchArtShader(shader, uniforms)} {...props} />;
 }
 

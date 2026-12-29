@@ -1,4 +1,4 @@
-import { ShaderChunk } from 'three';
+import { ShaderChunk, Vector4 } from 'three';
 
 // Acabado común de los suelos: visión nocturna, sombra de contacto y borde.
 // La piedra añade además manchas grandes y humedad, que rompen la repetición.
@@ -76,6 +76,19 @@ export function patchArtShader(shader, uniforms) {
     vec3 artHue = clamp(art / max(artLight, .004), .45, 1.9);
     diffuseColor.rgb = mix(diffuseColor.rgb, ownLight * artHue, .6);
     diffuseColor.rgb *= clamp(sqrt(artLight / .09), .56, 1.1);`);
+}
+
+export const artUniforms = () => ({
+  artMap: { value: null },
+  artRoom: { value: new Vector4() },
+  artLod: { value: 0 },
+});
+
+export function updateArtUniforms(uniforms, texture, room, gridSize) {
+  uniforms.artMap.value = texture;
+  uniforms.artRoom.value.set(room.col, room.row, room.width, room.height).multiplyScalar(gridSize);
+  // El nivel de detalle en el que una muestra abarca más o menos una casilla
+  uniforms.artLod.value = Math.max(0, Math.log2((texture.image?.width || 1) / room.width));
 }
 
 export function patchFloorShader(shader, uniforms, stone) {
