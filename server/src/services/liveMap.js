@@ -115,6 +115,15 @@ export function notifyLootRevealed(campaignId, payload) {
 
 export function notifyCampaignMap(campaignId) {
   ioRef?.to(`campaign:${campaignId}`).emit('mapa:actualizado');
+  // La lista de combate se recorta con la misma visión que el mapa: si cambia
+  // el mapa (puertas, luces, marcadores ocultos), también cambia la lista.
+  setImmediate(() => {
+    try {
+      combatBroadcaster?.(campaignId);
+    } catch (error) {
+      console.error('[combate] no se pudo actualizar tras el mapa:', error);
+    }
+  });
   if (bossIntroChecker) {
     setImmediate(() => {
       try {

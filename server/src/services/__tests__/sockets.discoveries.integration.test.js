@@ -547,3 +547,42 @@ test('el reparto de botín tras combate solo notifica a quien tiene visión o re
     await server.stop();
   }
 });
+
+for (const [caso, accion] of [
+  ['abrir puerta entre salas reveladas', 'abrir'],
+  ['ocultar un enemigo', 'ocultar'],
+  ['volver a mostrar un enemigo', 'mostrar'],
+]) {
+  test(`el combate sigue a la visión: ${caso}`, { timeout: 30000 }, async () => {
+    const server = await startTestServer();
+    try {
+      const ctx = await createIndividualVisionCampaign(server, accion);
+      const db = new Database(path.join(server.dataDir, 'tri-dnd.db'));
+      let doorId, tokenId;
+      try {
+        const roomC = Number(db.prepare("INSERT INTO map_rooms (floor_id, name, x, y, width, height, revealed) VALUES (?, 'Contigua', 56, 50, 6, 6, 1)").run(ctx.floorId).lastInsertRowid);
+        db.prepare('UPDATE map_character_tokens SET x = 54 WHERE character_id = ?').run(ctx.viewerCharId);
+        doorId = Number(db.prepare("INSERT INTO map_doors (map_id, from_room_id, to_room_id, from_x, from_y, to_x, to_y, is_open) VALUES (?, ?, ?, 55, 51, 56, 51, 0)").run(ctx.mapId, ctx.roomA, roomC).lastInsertRowid);
+        const enC = accion === 'abrir';
+        tokenId = Number(db.prepare("INSERT INTO map_tokens (room_id, kind, name, x, y, hidden, loot) VALUES (?, 'enemigo', 'Orco', ?, 51, ?, '[]')").run(enC ? roomC : ctx.roomA, enC ? 57 : 53, accion === 'mostrar' ? 1 : 0).lastInsertRowid);
+        db.prepare("INSERT INTO combatants (campaign_id, kind, name, initiative, hp_current, hp_max, ac, map_token_id) VALUES (?, 'enemigo', 'Orco', 10, 7, 7, 12, ?)").run(ctx.campaignId, tokenId);
+      } finally { db.close(); }
+      // Mesa ya en marcha: los PJ están en la lista antes de la acción
+      for (const c of [ctx.viewerCookie, ctx.blindCookie, ctx.dmCookie]) await apiFetch(server.baseUrl, c, 'GET', `/api/campaigns/${ctx.campaignId}/mapa-activo`);
+      const viewer = await connectSocket(server, ctx.viewerCookie);
+      let combat = null;
+      viewer.on('combat:state', (c) => { combat = c; });
+      const joined = await joinRoom(viewer, ctx.campaignId);
+      combat = joined?.combat ?? combat;
+      const r = accion === 'abrir'
+        ? await apiFetch(server.baseUrl, ctx.dmCookie, 'POST', `/api/campaigns/${ctx.campaignId}/puertas/${doorId}/abrir`, {})
+        : await apiFetch(server.baseUrl, ctx.dmCookie, 'PATCH', `/api/campaigns/${ctx.campaignId}/mapas/${ctx.mapId}/fichas/${tokenId}`, { hidden: accion === 'ocultar' });
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      await new Promise((ok) => setTimeout(ok, 700));
+      const map = await apiFetch(server.baseUrl, ctx.viewerCookie, 'GET', `/api/campaigns/${ctx.campaignId}/mapa-activo`);
+      const enMapa = JSON.stringify(map.body).includes('Orco');
+      const enCombate = Boolean(combat?.combatants?.some((c) => c.name === 'Orco'));
+      assert.equal(enCombate, enMapa, 'el combate y el tablero deben enseñar lo mismo');
+    } finally { await server.stop(); }
+  });
+}
