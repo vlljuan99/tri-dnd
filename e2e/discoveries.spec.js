@@ -1,8 +1,7 @@
 import { test, expect } from '@playwright/test';
-import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { createSkirmish, joinCampaign, registerInContext, uniqueUser } from './helpers.js';
+import { E2E_DATA_DIR, createSkirmish, joinCampaign, registerInContext, uniqueUser } from './helpers.js';
 
 const Database = createRequire(path.resolve('server/package.json'))('better-sqlite3');
 
@@ -16,7 +15,7 @@ test('descubrimiento de criatura, botín autorizado, 390px, teclado, movimiento 
   const dmContext = await browser.newContext({ viewport: { width: 1280, height: 720 } });
   const viewerContext = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
   const blindContext = await browser.newContext({ viewport: { width: 1280, height: 720 }, reducedMotion: 'reduce' });
-  const db = new Database(path.join(os.tmpdir(), 'tridnd-e2e-data', 'tri-dnd.db'), { fileMustExist: true });
+  const db = new Database(path.join(E2E_DATA_DIR, 'tri-dnd.db'), { fileMustExist: true });
 
   try {
     const dmUser = uniqueUser('dm');

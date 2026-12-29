@@ -7,6 +7,8 @@ const API = `http://localhost:${Number(process.env.API_PORT) || 4000}`;
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  // Cada copia de la app con su caché: dos a la vez chocan al renombrarla y Vite se cae
+  cacheDir: process.env.API_PORT ? `node_modules/.vite-${process.env.PORT}` : undefined,
   build: {
     chunkSizeWarningLimit: 800,
     rollupOptions: {
