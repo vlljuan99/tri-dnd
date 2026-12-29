@@ -39,6 +39,9 @@ export default function ArchiveBlockCard({
 }) {
   const fileRef = useRef(null);
   const uploadingRef = useRef(false);
+  const replacingRef = useRef(false);
+  const blockRef = useRef(block);
+  blockRef.current = block;
   // Con una imagen subida, la URL no se autoguarda: guardarla borra la subida,
   // y una dirección a medio escribir no puede hacer eso sola.
   const [replacementUrl, setReplacementUrl] = useState('');
@@ -50,7 +53,7 @@ export default function ArchiveBlockCard({
     validate: (value) => (block.hasPrivateImage ? '' : urlProblem(value.url)),
     save: (value) => {
       const { url, ...rest } = blockBody(value);
-      const keepsUpload = block.hasPrivateImage || uploadingRef.current;
+      const keepsUpload = uploadingRef.current || (block.hasPrivateImage && !replacingRef.current);
       return onSave({ type: block.type, ...rest, ...(keepsUpload ? {} : { url }) });
     },
     registerGuard,
@@ -74,11 +77,18 @@ export default function ArchiveBlockCard({
     const problem = urlProblem(replacementUrl);
     setReplaceError(problem);
     if (problem) return;
-    try {
-      await onSave({ url: replacementUrl.trim() });
+    // Pasa por el autoguardado: por su cuenta, lo que se escribiera mientras
+    // tanto se guardaría después con la URL vacía y la borraría.
+    replacingRef.current = true;
+    change({ url: replacementUrl.trim() });
+    const saved = await flush();
+    replacingRef.current = false;
+    // Puede haber fallado solo lo escrito después, con la imagen ya sustituida
+    if (saved || !blockRef.current.hasPrivateImage) {
       setReplacementUrl('');
-    } catch (error) {
-      setReplaceError(error.message);
+    } else {
+      change({ url: '' });
+      setReplaceError('No se pudo sustituir la imagen. Vuelve a intentarlo.');
     }
   }
 
