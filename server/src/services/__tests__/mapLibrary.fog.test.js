@@ -169,3 +169,25 @@ test('el servidor sigue validando el movimiento con la sala completa', () => {
   // (4,1) es un obstáculo que el jugador no recibe
   assert.equal(movementRoute(map(), room, { x: 0, y: 0 }, { x: 4, y: 1 }, { player: true }), null);
 });
+
+test('una zona de peligro solo llega en las casillas que ve el jugador', () => {
+  const secret = db.prepare("SELECT x, y FROM map_rooms WHERE name = 'Secreta'").get();
+  const addZone = (name, cells) => id(
+    `INSERT INTO combat_zones (campaign_id, map_id, name, cells, save_ability, save_dc, damage_dice, damage_type, expires_round)
+     VALUES (?, ?, ?, ?, 'dex', 12, '1d6', 'fire', 99)`,
+    campaign, mapId, name, JSON.stringify(cells.map(([x, y]) => ({ floorId: floor, x, y })))
+  );
+  const partial = addZone('Llamas', [[1, 0], [5, 0]]);
+  const hidden = addZone('Fuego de la cripta secreta', [[secret.x, secret.y]]);
+  const zones = () => serializeMapForPlayer(map(), user).hazardZones;
+  try {
+    assert.deepEqual(zones().map(({ id: zoneId, cells }) => [zoneId, cells]), [[partial, [{ floorId: floor, x: 1, y: 0 }]]]);
+    // Sin niebla se ven enteras las salas reveladas, pero no la oculta
+    db.prepare("UPDATE maps SET vision_mode = 'sala' WHERE id = ?").run(mapId);
+    assert.deepEqual(zones().map(({ id: zoneId, cells }) => [zoneId, cells.length]), [[partial, 2]]);
+    assert.equal(serializeFullMap(map(), campaign).hazardZones.length, 2);
+  } finally {
+    db.prepare("UPDATE maps SET vision_mode = 'individual' WHERE id = ?").run(mapId);
+    db.prepare('DELETE FROM combat_zones WHERE id IN (?, ?)').run(partial, hidden);
+  }
+});

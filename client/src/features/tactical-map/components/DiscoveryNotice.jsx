@@ -64,7 +64,8 @@ export default function DiscoveryNotice({ map, combatActive = false, onFocus }) 
     return () => clearTimeout(timer);
   }, [visible, current?.id, current?.kind, dismiss]);
 
-  // Permitir cerrar con Escape sin propagar al resto de atajos de la mesa.
+  // Escape cierra solo el aviso. En captura, porque la mesa ya escuchaba antes
+  // y cerraría además el panel que hubiera detrás.
   useEffect(() => {
     if (!visible || !current) return undefined;
     function onKeyDown(event) {
@@ -72,8 +73,8 @@ export default function DiscoveryNotice({ map, combatActive = false, onFocus }) 
       event.preventDefault();
       dismiss(current.id);
     }
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [visible, current?.id, dismiss]);
 
   const isLoot = current?.kind === 'botin';

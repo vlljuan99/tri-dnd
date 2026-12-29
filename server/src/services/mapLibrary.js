@@ -521,8 +521,8 @@ export function serializeFullMap(map, campaignId) {
 }
 
 // Capas de una sala con una entrada por casilla ([col, fila, ...])
-const CELL_LAYERS = ['paintedCells', 
-  'terrainCells', 'obstacleCells', 'spawnCells', 'elevationCells', 'fluidCells', 'lightCells',
+const CELL_LAYERS = [
+  'terrainCells', 'obstacleCells', 'paintedCells', 'spawnCells', 'elevationCells', 'fluidCells', 'lightCells',
 ];
 
 // Casilla al otro lado de cada borde, y cómo se llama ese borde desde ella
@@ -678,6 +678,12 @@ export function serializeMapForPlayer(map, userId) {
     isTokenVisible,
   } = playerVisibilityForMap(map, userId);
   const round = db.prepare('SELECT combat_round FROM game_tables WHERE campaign_id = ?').get(map.campaign_id)?.combat_round ?? 1;
+  // Una zona de peligro solo existe para el jugador en las casillas que ve:
+  // ni su nombre ni su forma pueden anticipar una sala oculta.
+  const seesCell = ({ floorId, x, y }) => rooms.some((room) =>
+    room.floor_id === floorId &&
+    x >= room.x && x < room.x + room.width && y >= room.y && y < room.y + room.height &&
+    cellVisible(room.id, x, y));
   const hazardZones = db
     .prepare('SELECT id, name, visual_type, cells, expires_round FROM combat_zones WHERE map_id = ? AND expires_round >= ? ORDER BY id')
     .all(map.id, round)
@@ -685,9 +691,10 @@ export function serializeMapForPlayer(map, userId) {
       id: zone.id,
       name: zone.name,
       visualType: zone.visual_type,
-      cells: JSON.parse(zone.cells || '[]'),
+      cells: JSON.parse(zone.cells || '[]').filter(seesCell),
       expiresRound: zone.expires_round,
-    }));
+    }))
+    .filter((zone) => zone.cells.length);
 
   // Con niebla, las casillas de la sala fuera de visión viajan como
   // desactivadas (el cliente las pinta como vacío) y sin nada de lo que haya
