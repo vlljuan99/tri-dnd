@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { io } from 'socket.io-client';
 import { toastInfo } from './toast.js';
 import { conditionLabel } from '../features/tactical-map/domain/conditions.js';
+import { mergeMessages } from '../features/tactical-map/domain/combatLog.js';
 import { sfxForCombatVisual } from '../features/tactical-map/domain/attackFlow.js';
 import { statusChanges } from '../features/tactical-map/domain/combatFeedback.js';
 import { spellFlightMs } from '../features/tactical-map/domain/spellFx.js';
@@ -111,6 +112,7 @@ export const useRoom = create((set, get) => ({
               role: resp.role,
               isLive: resp.isLive,
               campaignName: resp.campaignName,
+              messages: mergeMessages(s.messages, resp.messages),
               online: resp.members,
               combat: resp.combat ?? s.combat,
               pendingRolls: resp.pendingRolls ?? [],
@@ -133,7 +135,8 @@ export const useRoom = create((set, get) => ({
       useReveal.getState().recibir(message);
       afterDice(get().campaignId, () => {
         set((s) => ({
-          messages: [...s.messages.slice(-199), message],
+          // Retenido por un dado, puede haber llegado ya con una reconexión
+          messages: s.messages.some(({ id }) => id === message.id) ? s.messages : [...s.messages.slice(-199), message],
           // Un susurro para ti se lee además como nota secreta sobre el tablero
           ...(message.recipient && Number(message.recipient.id) === Number(useAuth.getState().user?.id)
             ? { whisperNote: { id: message.id, text: message.body, from: message.author?.name ?? '—' } }
