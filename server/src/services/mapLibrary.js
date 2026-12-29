@@ -1,6 +1,7 @@
 import { tableMiniature } from './miniature.js';
 import { db } from '../db.js';
 import { computeFloorVision } from './vision.js';
+import { wallEdgeKey } from './walls.js';
 import { rollInitiativeDetailed, ensureTurnStarted, activateTurnMode } from './turnEconomy.js';
 import { fluidTypeAtRoomPosition, normalizeFluidEffects } from './fluidRules.js';
 import { syncBossResources } from './bossActions.js';
@@ -501,6 +502,52 @@ export function serializeFullMap(map, campaignId) {
   };
 }
 
+// Capas de una sala con una entrada por casilla ([col, fila, ...])
+const CELL_LAYERS = [
+  'terrainCells', 'obstacleCells', 'spawnCells', 'elevationCells', 'fluidCells', 'lightCells',
+];
+
+// Casilla al otro lado de cada borde, y cómo se llama ese borde desde ella
+const ACROSS = { n: [0, -1, 's'], s: [0, 1, 'n'], e: [1, 0, 'o'], o: [-1, 0, 'e'] };
+
+// Paredes de una planta con niebla: solo las que limitan una casilla visible,
+// cada una anclada a una casilla visible. Una pared compartida puede estar
+// guardada en la casilla vecina oculta (incluso en una sala que no se envía):
+// en ese caso viaja descrita desde el lado que sí se ve.
+// - rooms: filas de map_rooms que el jugador conoce en esa planta
+// - seen: Map de id de sala a Set de sus casillas visibles ('col,fila')
+function fogWalls(rooms, seen) {
+  const roomAt = new Map();
+  for (const room of rooms) {
+    for (const cell of seen.get(room.id) ?? []) {
+      const [c, r] = cell.split(',').map(Number);
+      roomAt.set(`${room.x + c},${room.y + r}`, room);
+    }
+  }
+  const byRoom = new Map();
+  const added = new Set();
+  for (const room of rooms) {
+    for (const [c, r, side] of JSON.parse(room.wall_edges || '[]')) {
+      let anchor = room;
+      let entry = [c, r, side];
+      if (!seen.get(room.id)?.has(`${c},${r}`)) {
+        const [dc, dr, opposite] = ACROSS[side];
+        const x = room.x + c + dc;
+        const y = room.y + r + dr;
+        anchor = roomAt.get(`${x},${y}`);
+        if (!anchor) continue;
+        entry = [x - anchor.x, y - anchor.y, opposite];
+      }
+      const key = wallEdgeKey(room.x + c, room.y + r, side);
+      if (added.has(key)) continue;
+      added.add(key);
+      if (!byRoom.has(anchor.id)) byRoom.set(anchor.id, []);
+      byRoom.get(anchor.id).push(entry);
+    }
+  }
+  return byRoom;
+}
+
 // Vista del jugador: solo salas reveladas (sin notas del DM) y las puertas
 // que tocan una sala visible, siempre que no sean de control del DM aún
 // cerradas (una puerta secreta cerrada no existe para el jugador). La sala
@@ -584,33 +631,45 @@ export function serializeMapForPlayer(map, userId) {
   };
 
   // Con niebla, las casillas de la sala fuera de visión viajan como
-  // desactivadas (el cliente las pinta como vacío); una sala sin ninguna
-  // casilla visible no se envía.
-  const serializeFoggedRoom = (room) => {
+  // desactivadas (el cliente las pinta como vacío) y sin nada de lo que haya
+  // en ellas; una sala sin ninguna casilla visible no se envía.
+  const serializeFoggedRoom = (room, seen) => {
     const base = serializeRoom(room, { forPlayer: true });
-    if (!useFog) return base;
     const vision = visionByFloor.get(room.floor_id) ?? new Set();
     const disabled = new Set(base.disabledCells.map(([c, r]) => `${c},${r}`));
     const normal = normalByFloor.get(room.floor_id);
     const nightCells = [];
-    let anyVisible = false;
+    const visibleCells = new Set();
     for (let r = 0; r < room.height; r += 1) {
       for (let c = 0; c < room.width; c += 1) {
         if (disabled.has(`${c},${r}`)) continue;
         const key = (room.x + c) + ',' + (room.y + r);
         if (vision.has(key)) {
-          anyVisible = true;
+          visibleCells.add(c + ',' + r);
           if (normal && !normal.has(key)) nightCells.push([c, r]);
         } else disabled.add(c + ',' + r);
       }
     }
-    if (!anyVisible) return null;
+    if (!visibleCells.size) return null;
+    seen.set(room.id, visibleCells);
     return {
       ...base,
       ...(nightCells.length ? { nightCells } : {}),
-      lightCells: base.lightCells.filter(([c, r]) => !disabled.has(c + ',' + r)),
+      ...Object.fromEntries(CELL_LAYERS.map((layer) => [
+        layer,
+        base[layer].filter(([c, r]) => visibleCells.has(c + ',' + r)),
+      ])),
       disabledCells: [...disabled].map((entry) => entry.split(',').map(Number)),
     };
+  };
+
+  const serializeFloorRooms = (floorId) => {
+    const floorRooms = rooms.filter((r) => r.floor_id === floorId && visible.has(r.id));
+    if (!useFog) return floorRooms.map((r) => serializeRoom(r, { forPlayer: true }));
+    const seen = new Map();
+    const fogged = floorRooms.map((r) => serializeFoggedRoom(r, seen)).filter(Boolean);
+    const walls = fogWalls(floorRooms, seen);
+    return fogged.map((r) => ({ ...r, wallEdges: walls.get(r.id) ?? [] }));
   };
 
   return {
@@ -629,10 +688,7 @@ export function serializeMapForPlayer(map, userId) {
       id: f.id,
       name: f.name,
       position: f.position,
-      rooms: rooms
-        .filter((r) => r.floor_id === f.id && visible.has(r.id))
-        .map(serializeFoggedRoom)
-        .filter(Boolean),
+      rooms: serializeFloorRooms(f.id),
     })),
     doors: doors
       .filter(
