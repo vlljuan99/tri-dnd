@@ -8,6 +8,7 @@ import { MAP_UPLOADS_DIR } from '../config.js';
 import { generateMapImage } from '../services/mapImageGeneration.js';
 import { extensionForMimeType } from '../utils/uploads.js';
 import {
+  createMap,
   getActiveMapId,
   getMap,
   getFloor,
@@ -20,12 +21,15 @@ import {
   serializeFullMap,
   spawnRoomEnemies,
 } from '../services/mapLibrary.js';
-import { notifyCampaignMap, notifyIfActive, notifyCombat, notifyCombatStarted, notifyBestiary } from '../services/liveMap.js';
+import { placeGroupAtBoard } from '../services/atlas.js';
+import { notifyCampaignMap, notifyCampaignWorld, notifyIfActive, notifyCombat, notifyCombatStarted, notifyBestiary } from '../services/liveMap.js';
+import { clearBossDiscoveries } from '../services/discoveries.js';
 import { trySpendEnemyMovement } from '../services/turnEconomy.js';
 import { movementRoute } from '../services/movementRoute.js';
 import { primordial } from '../services/primordial.js';
 import { bodyPose } from '../services/dragonFootprint.js';
 import { queueOpportunityAttacks } from '../services/opportunityAttacks.js';
+import { isFloorMaterial } from '../../../shared/floorMaterials.mjs';
 import { isValidWallEdges } from '../services/walls.js';
 import { fireRevealEvents } from '../services/events.js';
 import { mergeFluidEffects } from '../services/fluidRules.js';
@@ -55,7 +59,8 @@ function joinTracker(map, roomId, tokenId) {
   const { added } = spawnRoomEnemies(map.campaign_id, [roomId], { startCombat: false, tokenId });
   if (!added) return;
   notifyCombat(map.campaign_id);
-  notifyBestiary(map.campaign_id);
+  const dmId = db.prepare('SELECT dm_user_id FROM campaigns WHERE id = ?').get(map.campaign_id)?.dm_user_id;
+  notifyBestiary(map.campaign_id, { userIds: [dmId] });
 }
 
 function touchAndNotify(map) {
@@ -166,16 +171,7 @@ mapsRouter.post('/', (req, res) => {
   const { name } = req.body ?? {};
   const cleanName =
     typeof name === 'string' && name.trim() ? name.trim().slice(0, 80) : 'Mapa sin título';
-  const create = db.transaction(() => {
-    const info = db
-      .prepare('INSERT INTO maps (campaign_id, name) VALUES (?, ?)')
-      .run(req.params.campaignId, cleanName);
-    db.prepare("INSERT INTO map_floors (map_id, name, position) VALUES (?, 'Planta 1', 0)").run(
-      info.lastInsertRowid
-    );
-    return info.lastInsertRowid;
-  });
-  const map = getMap(req.params.campaignId, create());
+  const map = getMap(req.params.campaignId, createMap(req.params.campaignId, cleanName));
   res.status(201).json({ map: serializeFullMap(map, req.params.campaignId) });
 });
 
@@ -365,6 +361,7 @@ mapsRouter.post('/:mapId/activar', (req, res) => {
   db.prepare(
     "UPDATE game_tables SET active_map_id = ?, updated_at = datetime('now') WHERE campaign_id = ?"
   ).run(map.id, req.params.campaignId);
+  if (placeGroupAtBoard(map.campaign_id, map.id)) notifyCampaignWorld(map.campaign_id);
   notifyCampaignMap(map.campaign_id);
   res.json({ map: serializeFullMap(map, req.params.campaignId) });
 });
@@ -528,6 +525,7 @@ mapsRouter.patch('/:mapId/salas/:roomId', (req, res) => {
   const {
     name, x, y, width, height, disabledCells, obstacleCells, spawnCells,
     terrainCells, wallEdges, elevationCells, lightCells, fluidCells, notes, revealed,
+    floorMaterial, paintedCells,
   } = req.body ?? {};
   if (name !== undefined && (typeof name !== 'string' || !name.trim())) {
     return res.status(400).json({ error: 'La sala necesita un nombre' });
@@ -545,6 +543,9 @@ mapsRouter.patch('/:mapId/salas/:roomId', (req, res) => {
   }
   if (obstacleCells !== undefined && !isValidDisabledCells(obstacleCells)) {
     return res.status(400).json({ error: 'Lista de obstáculos no válida' });
+  }
+  if (paintedCells !== undefined && !isValidDisabledCells(paintedCells)) {
+    return res.status(400).json({ error: 'Lista de obstáculos pintados no válida' });
   }
   if (spawnCells !== undefined && !isValidDisabledCells(spawnCells)) {
     return res.status(400).json({ error: 'Lista de puntos de aparición no válida' });
@@ -592,6 +593,10 @@ mapsRouter.patch('/:mapId/salas/:roomId', (req, res) => {
   if (notes !== undefined && typeof notes !== 'string') {
     return res.status(400).json({ error: 'Las notas deben ser texto' });
   }
+  // null devuelve la sala al material automático del mapa
+  if (floorMaterial !== undefined && floorMaterial !== null && !isFloorMaterial(floorMaterial)) {
+    return res.status(400).json({ error: 'Material de suelo no válido' });
+  }
 
   const nextWidth = width ?? room.width;
   const nextHeight = height ?? room.height;
@@ -600,6 +605,11 @@ mapsRouter.patch('/:mapId/salas/:roomId', (req, res) => {
   const insideRoom = ([col, row]) => col < nextWidth && row < nextHeight;
   const nextDisabled = (disabledCells ?? JSON.parse(room.disabled_cells || '[]')).filter(insideRoom);
   const nextObstacles = (obstacleCells ?? JSON.parse(room.obstacle_cells || '[]')).filter(insideRoom);
+  // Solo se puede dar por pintado lo que es un obstáculo: quitar el bloqueo
+  // quita también la marca
+  const obstacleKeys = new Set(nextObstacles.map(([c, r]) => `${c},${r}`));
+  const nextPainted = (paintedCells ?? JSON.parse(room.painted_cells || '[]'))
+    .filter(([c, r]) => obstacleKeys.has(`${c},${r}`));
   const nextSpawns = (spawnCells ?? JSON.parse(room.spawn_cells || '[]')).filter(insideRoom);
   const nextTerrain = (terrainCells ?? JSON.parse(room.terrain_cells || '[]')).filter(insideRoom);
   const nextWalls = (wallEdges ?? JSON.parse(room.wall_edges || '[]')).filter(insideRoom);
@@ -620,7 +630,7 @@ mapsRouter.patch('/:mapId/salas/:roomId', (req, res) => {
       `UPDATE map_rooms SET name = ?, x = ?, y = ?, width = ?, height = ?,
          disabled_cells = ?, obstacle_cells = ?, spawn_cells = ?, terrain_cells = ?,
          wall_edges = ?, elevation_cells = ?, light_cells = ?, fluid_cells = ?,
-         notes = ?, revealed = ? WHERE id = ?`
+         notes = ?, revealed = ?, floor_material = ?, painted_cells = ? WHERE id = ?`
     ).run(
       name !== undefined ? name.trim().slice(0, 80) : room.name,
       nextX,
@@ -637,6 +647,8 @@ mapsRouter.patch('/:mapId/salas/:roomId', (req, res) => {
       JSON.stringify(nextFluids),
       notes ?? room.notes,
       revealed !== undefined ? Number(Boolean(revealed)) : room.revealed,
+      floorMaterial !== undefined ? floorMaterial : room.floor_material,
+      JSON.stringify(nextPainted),
       room.id
     );
 
@@ -659,7 +671,10 @@ mapsRouter.patch('/:mapId/salas/:roomId', (req, res) => {
   if (becameRevealed && getActiveMapId(req.params.campaignId) === map.id) {
     const spawned = spawnRoomEnemies(map.campaign_id, [room.id]);
     if (spawned.added > 0) notifyCombat(map.campaign_id);
-    if (spawned.added > 0) notifyBestiary(map.campaign_id);
+    if (spawned.added > 0) {
+      const dmId = db.prepare('SELECT dm_user_id FROM campaigns WHERE id = ?').get(map.campaign_id)?.dm_user_id;
+      notifyBestiary(map.campaign_id, { userIds: [dmId] });
+    }
     if (spawned.encounterStarted) notifyCombatStarted(map.campaign_id);
     fireRevealEvents(map.campaign_id, [room.id]);
   }
@@ -1065,6 +1080,7 @@ mapsRouter.patch('/:mapId/fichas/:tokenId', (req, res) => {
   if (hidden === false || kind === 'enemigo') joinTracker(map, roomId, token.id);
   if (bossIntro !== undefined || bossTitle !== undefined) {
     const enabling = bossIntro === true && !token.boss_intro;
+    if (enabling) clearBossDiscoveries(map.campaign_id, token.id);
     db.prepare(
       'UPDATE map_tokens SET boss_intro = ?, boss_title = ?, boss_intro_shown = CASE WHEN ? THEN 0 ELSE boss_intro_shown END WHERE id = ?'
     ).run(

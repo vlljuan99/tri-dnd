@@ -2,8 +2,10 @@ import { create } from 'zustand';
 import { io } from 'socket.io-client';
 import { toastInfo } from './toast.js';
 import { conditionLabel } from '../features/tactical-map/domain/conditions.js';
+import { mergeMessages } from '../features/tactical-map/domain/combatLog.js';
 import { sfxForCombatVisual } from '../features/tactical-map/domain/attackFlow.js';
 import { statusChanges } from '../features/tactical-map/domain/combatFeedback.js';
+import { enqueueDiscovery } from '../features/tactical-map/domain/discoveries.js';
 import { spellFlightMs } from '../features/tactical-map/domain/spellFx.js';
 import { loadOverrides, play } from '../lib/sfx/index.js';
 import { api } from '../api.js';
@@ -55,6 +57,8 @@ export const useRoom = create((set, get) => ({
   // Contador que sube cuando el servidor avisa de que el mapa activo cambió;
   // quien muestre el mapa lo observa y vuelve a pedir /mapa-activo
   mapVersion: 0,
+  // Sube cuando alguien se une a la campaña o la deja
+  membersVersion: 0,
   // Igual, pero para el mapa de mundo (viajar, editar ubicaciones): la mesa
   // repide /mundo y, si cambió la ubicación actual, muestra el lore de destino
   worldVersion: 0,
@@ -90,6 +94,8 @@ export const useRoom = create((set, get) => ({
   subtitle: null,
   finisherRequest: null,
   bossIntro: null, presentedBossIds: [],
+  // Descubrimientos autorizados (issue #88): primeras criaturas y botín
+  discoveries: [],
   // Fase 4 (añadido): el susurro que te acaba de llegar (nota secreta sobre
   // el tablero) y la tarjeta de resumen al acabar un combate
   whisperNote: null,
@@ -111,10 +117,12 @@ export const useRoom = create((set, get) => ({
               role: resp.role,
               isLive: resp.isLive,
               campaignName: resp.campaignName,
+              messages: mergeMessages(s.messages, resp.messages),
               online: resp.members,
               combat: resp.combat ?? s.combat,
               pendingRolls: resp.pendingRolls ?? [],
               mapVersion: s.mapVersion + 1,
+              membersVersion: s.membersVersion + 1,
             }));
           }
         });
@@ -133,7 +141,8 @@ export const useRoom = create((set, get) => ({
       useReveal.getState().recibir(message);
       afterDice(get().campaignId, () => {
         set((s) => ({
-          messages: [...s.messages.slice(-199), message],
+          // Retenido por un dado, puede haber llegado ya con una reconexión
+          messages: s.messages.some(({ id }) => id === message.id) ? s.messages : [...s.messages.slice(-199), message],
           // Un susurro para ti se lee además como nota secreta sobre el tablero
           ...(message.recipient && Number(message.recipient.id) === Number(useAuth.getState().user?.id)
             ? { whisperNote: { id: message.id, text: message.body, from: message.author?.name ?? '—' } }
@@ -283,6 +292,12 @@ export const useRoom = create((set, get) => ({
         presentedBossIds: [...new Set([...state.presentedBossIds, boss.id])],
       })));
     });
+    socket.on('mesa:descubrimiento', (discovery) => {
+      // Solo llegan descubrimientos ya filtrados por visión en el servidor.
+      afterDice(get().campaignId, () => set((state) => ({
+        discoveries: enqueueDiscovery(state.discoveries, discovery),
+      })));
+    });
     socket.on('trampa:activada', (trap) => {
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       set({ trapAlert: { id, ...trap } });
@@ -294,6 +309,7 @@ export const useRoom = create((set, get) => ({
       afterDice(get().campaignId, () => set((s) => ({ mapVersion: s.mapVersion + 1 })))
     );
     socket.on('mundo:actualizado', () => set((s) => ({ worldVersion: s.worldVersion + 1 })));
+    socket.on('campana:miembros', () => set((s) => ({ membersVersion: s.membersVersion + 1 })));
     socket.on('mapa:ping', (ping) => {
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       const entry = { id, createdAt: Date.now(), ...ping };
@@ -327,7 +343,7 @@ export const useRoom = create((set, get) => ({
     set({
       campaignId, messages: [], online: [], joinError: null, removedCampaignId: null,
       worldTravel: null, spellAims: [], spellFx: [], combatVisuals: [], recentEffects: [], pendingRolls: [], pendingResults: [], trapAlert: null,
-      subtitle: null, finisherRequest: null, bossIntro: null, presentedBossIds: [], whisperNote: null, combatSummary: null,
+      subtitle: null, finisherRequest: null, bossIntro: null, presentedBossIds: [], discoveries: [], whisperNote: null, combatSummary: null,
     });
     s.emit('room:join', { campaignId }, (resp) => {
       if (resp?.error) {
@@ -372,6 +388,7 @@ export const useRoom = create((set, get) => ({
       subtitle: null,
       finisherRequest: null,
       bossIntro: null, presentedBossIds: [],
+      discoveries: [],
       whisperNote: null,
       combatSummary: null,
     });
@@ -426,6 +443,12 @@ export const useRoom = create((set, get) => ({
 
   clearBossIntro() {
     set({ bossIntro: null });
+  },
+
+  dismissDiscovery(id) {
+    set((s) => ({
+      discoveries: id ? s.discoveries.filter((entry) => entry.id !== id) : s.discoveries.slice(1),
+    }));
   },
 
   /** Comparte una entrada SRD en una mesa en vivo sin cambiar la sala actual. */

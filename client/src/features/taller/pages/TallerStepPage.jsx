@@ -2,7 +2,7 @@ import { Navigate, useOutletContext, useParams } from 'react-router-dom';
 import { stepsForCampaign } from '../steps.js';
 import IdentidadStep from '../components/IdentidadStep.jsx';
 import LoreStep from '../components/LoreStep.jsx';
-import MundoStep from '../components/MundoStep.jsx';
+import AtlasStep from '../../atlas/components/AtlasStep.jsx';
 import RepartoStep from '../components/RepartoStep.jsx';
 import MapasStep from '../components/MapasStep.jsx';
 import EventosStep from '../components/EventosStep.jsx';
@@ -11,7 +11,7 @@ import JugadoresStep from '../components/JugadoresStep.jsx';
 const PANELS = {
   identidad: IdentidadStep,
   lore: LoreStep,
-  mundo: MundoStep,
+  atlas: AtlasStep,
   reparto: RepartoStep,
   mapas: MapasStep,
   eventos: EventosStep,
@@ -25,6 +25,10 @@ export default function TallerStepPage() {
   const progress = useOutletContext();
   const steps = stepsForCampaign(progress.campaign);
   const step = steps.find((candidate) => candidate.id === seccion);
+  // Mundo y Mapas eran dos pasos antes del Atlas: sus enlaces siguen valiendo
+  if (!step && ['mundo', 'mapas'].includes(seccion) && steps.some((candidate) => candidate.id === 'atlas')) {
+    return <Navigate to={`/campanas/${id}/taller/atlas`} replace />;
+  }
   if (!step) return <Navigate to={`/campanas/${id}/taller`} replace />;
   const Panel = PANELS[step.id];
   return <Panel progress={progress} />;

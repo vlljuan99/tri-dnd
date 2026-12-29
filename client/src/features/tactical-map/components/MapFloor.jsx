@@ -4,7 +4,7 @@ import { useFrame, useLoader } from '@react-three/fiber';
 import * as THREE from 'three';
 import { disabledCellsToSet, cellKey } from '../domain/cells.js';
 import { FLUID_TYPE_KEYS } from '../domain/fluids.js';
-import { BoardMaterials, RockMaterial, StoneMaterial } from './BoardMaterials.jsx';
+import { ArtRockMaterial, BoardMaterials, FloorMaterial, ImageFloorMaterial, RockMaterial, useBoardUniforms } from './BoardMaterials.jsx';
 import {
   buildElevationGeometry,
   buildObstacleGeometry,
@@ -14,6 +14,7 @@ import {
   wallEdgeKey,
 } from '../lib/structureGeometry.js';
 import { buildTerrainSurface } from '../lib/terrainGeometry.js';
+import { fluidFragmentShader, fluidVertexShader } from '../lib/fluidShader.js';
 import { cellGroundY } from '../domain/elevation.js';
 import DungeonDepth from './DungeonDepth.jsx';
 import TorchGlow from './TorchGlow.jsx';
@@ -50,37 +51,22 @@ function boardDoorEdges(doors = []) {
   return edges;
 }
 
-// La máscara ya viene recortada por la niebla. Se aplica al suelo tras
-// iluminarlo para conservar las sombras, el relieve y la textura.
-function nightShader(shader) {
-  shader.vertexShader = 'attribute float nightVision; varying float night;\n' +
-    shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nnight = nightVision;');
-  shader.fragmentShader = 'varying float night;\n' +
-    shader.fragmentShader.replace('#include <opaque_fragment>',
-      'outgoingLight = mix(outgoingLight, vec3(dot(outgoingLight,vec3(.2126,.7152,.0722)) * .72), night);\n#include <opaque_fragment>');
-}
-
-function RoomImageFloor({ room, gridSize }) {
+function useRoomArt(room) {
   const texture = useLoader(THREE.TextureLoader, room.backgroundUrl);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 8;
+  return texture;
+}
+
+function RoomImageFloor({ room, gridSize }) {
+  const texture = useRoomArt(room);
   const geometry = useRoomGeometry(room, gridSize);
 
   return (
     <mesh geometry={geometry} receiveShadow raycast={() => null}>
-      {/* Conservamos StandardMaterial para que antorchas y relieve sigan
-          afectando al arte, pero la misma textura emite un 20 % de sí: así la
-          ilustración mantiene detalle mínimo sin convertirse en un plano sin luz. */}
-      <meshStandardMaterial
-        map={texture}
-        onBeforeCompile={nightShader}
-        vertexColors
-        emissive="#ffffff"
-        emissiveMap={texture}
-        emissiveIntensity={0.25}
-        roughness={1}
-        {...dimmedProps(room)}
-      />
+      {/* La misma textura emite una parte de sí: la ilustración mantiene un
+          detalle mínimo de noche sin convertirse en un plano sin luz. */}
+      <ImageFloorMaterial texture={texture} {...dimmedProps(room)} />
     </mesh>
   );
 }
@@ -89,7 +75,7 @@ function RoomPlainFloor({ room, gridSize }) {
   const geometry = useRoomGeometry(room, gridSize, true);
   return (
     <mesh geometry={geometry} receiveShadow raycast={() => null}>
-      <StoneMaterial vertexColors onBeforeCompile={nightShader} {...dimmedProps(room)} />
+      <FloorMaterial material={room.floorMaterial} vertexColors {...dimmedProps(room)} />
     </mesh>
   );
 }
@@ -97,12 +83,20 @@ function RoomPlainFloor({ room, gridSize }) {
 // Una malla por familia y sala, con materiales/texturas compartidos. El
 // detalle de cada piedra no añade draw calls ni captura clics del tablero. El
 // tono de cada pieza viaja en el color de vértice, así que el material es blanco.
-function StructureMesh({ geometry, room }) {
+function StructureMesh({ geometry, room, gridSize }) {
   useEffect(() => () => geometry.dispose(), [geometry]);
   if (!geometry.getAttribute('position')?.count) return null;
+  const mesh = { geometry, castShadow: room.revealed !== false, receiveShadow: true, raycast: () => null };
+  const plain = <mesh {...mesh}><RockMaterial vertexColors {...dimmedProps(room)} /></mesh>;
+  if (!room.backgroundUrl) return plain;
+  return <Suspense fallback={plain}><ArtStructureMesh mesh={mesh} room={room} gridSize={gridSize} /></Suspense>;
+}
+
+function ArtStructureMesh({ mesh, room, gridSize }) {
+  const texture = useRoomArt(room);
   return (
-    <mesh geometry={geometry} castShadow={room.revealed !== false} receiveShadow raycast={() => null}>
-      <RockMaterial color="#ffffff" vertexColors {...dimmedProps(room)} />
+    <mesh {...mesh}>
+      <ArtRockMaterial texture={texture} room={room} gridSize={gridSize} vertexColors {...dimmedProps(room)} />
     </mesh>
   );
 }
@@ -111,8 +105,8 @@ function StructureMesh({ geometry, room }) {
 // obstáculo. Bloquean paso y visión en el servidor; aquí solo se pintan.
 function RoomObstacles({ room, gridSize, look }) {
   const geometry = useMemo(() => buildObstacleGeometry(room, gridSize, look),
-    [room.col, room.row, room.width, room.height, room.obstacleCells, room.disabledCells, room.elevationCells, gridSize, look]);
-  return <StructureMesh geometry={geometry} room={room} />;
+    [room.col, room.row, room.width, room.height, room.obstacleCells, room.paintedCells, room.disabledCells, room.elevationCells, gridSize, look]);
+  return <StructureMesh geometry={geometry} room={room} gridSize={gridSize} />;
 }
 
 // Paredes por arista de la sala: sillería o piedra seca según el estilo del
@@ -120,7 +114,7 @@ function RoomObstacles({ room, gridSize, look }) {
 function RoomWalls({ room, gridSize, doorEdges, look }) {
   const geometry = useMemo(() => buildWallGeometry(room, gridSize, doorEdges, look),
     [room.col, room.row, room.wallEdges, room.elevationCells, gridSize, doorEdges, look]);
-  return <StructureMesh geometry={geometry} room={room} />;
+  return <StructureMesh geometry={geometry} room={room} gridSize={gridSize} />;
 }
 
 // El suelo ya sigue la altura: aquí se cierran los desniveles expuestos con un
@@ -129,7 +123,7 @@ function RoomWalls({ room, gridSize, doorEdges, look }) {
 function RoomElevation({ room, gridSize, look }) {
   const geometry = useMemo(() => buildElevationGeometry(room, gridSize, look),
     [room.col, room.row, room.width, room.height, room.disabledCells, room.elevationCells, gridSize, look]);
-  return <StructureMesh geometry={geometry} room={room} />;
+  return <StructureMesh geometry={geometry} room={room} gridSize={gridSize} />;
 }
 
 // Los fluidos comparten un único shader barato. Cada tipo presente construye
@@ -137,92 +131,12 @@ function RoomElevation({ room, gridSize, look }) {
 // casilla, pero solo un draw-call por tipo y sin texturas, luces ni ruido.
 const FLUID_LAYER_Y = 0.045;
 const FLUID_CONFIG = {
-  agua: { kind: 0, colorA: '#1c3e45', colorB: '#789b9c', opacity: 0.52 },
-  lava: { kind: 1, colorA: '#5e0e08', colorB: '#ff7a18', opacity: 0.82 },
+  agua: { kind: 0, colorA: '#0c3038', colorB: '#4f7d7a', opacity: 0.86 },
+  lava: { kind: 1, colorA: '#5e0e08', colorB: '#ff7a18', opacity: 0.94 },
   niebla: { kind: 2, colorA: '#315b32', colorB: '#a4cf68', opacity: 0.3 },
   veneno: { kind: 3, colorA: '#26351d', colorB: '#71823b', opacity: 0.64 },
   arcana: { kind: 4, colorA: '#155da0', colorB: '#d5f8ff', opacity: 0.68 },
 };
-
-const fluidVertexShader = `
-  attribute float aOpacity;
-  varying vec2 vCoord;
-  varying float vOpacity;
-
-  void main() {
-    vCoord = uv;
-    vOpacity = aOpacity;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-  }
-`;
-
-const fluidFragmentShader = `
-  precision highp float;
-
-  uniform float uTime;
-  uniform float uKind;
-  uniform float uOpacity;
-  uniform vec3 uColorA;
-  uniform vec3 uColorB;
-  varying vec2 vCoord;
-  varying float vOpacity;
-
-  float noise(vec2 p) {
-    vec2 cell = floor(p);
-    vec2 blend = fract(p);
-    blend = blend * blend * (3.0 - 2.0 * blend);
-    float a = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
-    float b = fract(sin(dot(cell + vec2(1.0, 0.0), vec2(127.1, 311.7))) * 43758.5453);
-    float c = fract(sin(dot(cell + vec2(0.0, 1.0), vec2(127.1, 311.7))) * 43758.5453);
-    float d = fract(sin(dot(cell + vec2(1.0, 1.0), vec2(127.1, 311.7))) * 43758.5453);
-    return mix(mix(a, b, blend.x), mix(c, d, blend.x), blend.y);
-  }
-
-  void main() {
-    float waveA = sin(vCoord.x * 3.7 + uTime * 0.75);
-    float waveB = sin(vCoord.y * 4.3 - uTime * 0.58);
-    float waveC = sin((vCoord.x + vCoord.y) * 2.8 + uTime * 0.34);
-    float crossed = (waveA + waveB + waveC) / 3.0;
-    float mixValue = 0.5 + crossed * 0.24;
-    float alphaFactor = 1.0;
-    vec3 color = mix(uColorA, uColorB, mixValue);
-
-    if (uKind < 0.5) {
-      // Ondas irregulares y reflejos cortos: el agua deja ver el arte bajo
-      // su superficie sin bandas diagonales uniformes sobre cada casilla.
-      float drift = noise(vCoord * 2.6 + vec2(uTime * 0.07, -uTime * 0.04));
-      float detail = noise(vCoord * 8.0 - vec2(uTime * 0.1, uTime * 0.03));
-      float glint = smoothstep(0.72, 0.94, drift * 0.65 + detail * 0.35);
-      color = mix(uColorA, uColorB, 0.2 + drift * 0.42);
-      color += vec3(0.18, 0.22, 0.22) * glint;
-      alphaFactor = 0.76 + drift * 0.2;
-    } else if (uKind < 1.5) {
-      // Lava: base naranja-roja con vetas oscuras de flujo lento.
-      float vein = abs(sin(vCoord.x * 3.2 + vCoord.y * 5.4 - uTime * 0.28) + waveC * 0.38);
-      float darkVein = 1.0 - smoothstep(0.08, 0.42, vein);
-      color = mix(color, vec3(0.12, 0.015, 0.005), darkVein * 0.82);
-      color += vec3(0.2, 0.035, 0.0) * (1.0 - darkVein);
-    } else if (uKind < 2.5) {
-      // Niebla tóxica: humo lento, difuso y deliberadamente tenue.
-      float smoke = 0.5 + 0.5 * sin(vCoord.x * 2.1 - vCoord.y * 2.7 + uTime * 0.2 + waveB * 0.7);
-      color = mix(uColorA, uColorB, 0.2 + smoke * 0.5);
-      alphaFactor = 0.55 + smoke * 0.35;
-    } else if (uKind < 3.5) {
-      // Veneno/cieno: desplazamiento viscoso con burbujas que ascienden.
-      float bubbleBand = sin(vCoord.x * 8.0 + sin(vCoord.y * 3.0) - uTime * 0.38);
-      float bubbles = smoothstep(0.92, 1.0, bubbleBand) * (0.5 + 0.5 * sin(vCoord.y * 7.0 - uTime * 0.55));
-      color = mix(color, uColorB * 1.25, bubbles * 0.75);
-      alphaFactor = 0.88 + bubbles * 0.12;
-    } else {
-      // Agua arcana: pulso azul-blanco emisivo sin consumir luces reales.
-      float pulse = 0.5 + 0.5 * sin(uTime * 1.15 + (vCoord.x + vCoord.y) * 1.7);
-      color = mix(color, uColorB * 1.35, pulse * 0.35);
-      alphaFactor = 0.85 + pulse * 0.15;
-    }
-
-    gl_FragColor = vec4(color, uOpacity * vOpacity * alphaFactor);
-  }
-`;
 
 function buildFluidGeometries(rooms, gridSize) {
   const buffers = new Map();
@@ -287,10 +201,13 @@ function buildFluidGeometries(rooms, gridSize) {
 }
 
 function FluidMesh({ type, geometry }) {
+  const board = useBoardUniforms();
+  const reduced = useBoardReducedMotion();
   const material = useMemo(() => {
     const config = FLUID_CONFIG[type];
     return new THREE.ShaderMaterial({
       uniforms: {
+        ...board,
         uTime: { value: 0 },
         uKind: { value: config.kind },
         uOpacity: { value: config.opacity },
@@ -303,11 +220,11 @@ function FluidMesh({ type, geometry }) {
       depthWrite: false,
       toneMapped: false,
     });
-  }, [type]);
+  }, [type, board]);
 
   useEffect(() => () => material.dispose(), [material]);
   useFrame(({ clock }) => {
-    material.uniforms.uTime.value = clock.elapsedTime;
+    material.uniforms.uTime.value = reduced ? 0 : clock.elapsedTime;
   });
 
   return <mesh geometry={geometry} material={material} raycast={() => null} renderOrder={1} />;
@@ -394,14 +311,14 @@ function BoardLights({ map, elevation }) {
               <meshStandardMaterial color="#39352e" metalness={0.62} roughness={0.65} />
             </mesh>
           )}
-          <mesh scale={[0.75, 1.45, 0.75]} raycast={() => null}>
-            <sphereGeometry args={[map.gridSize * 0.08, 8, 8]} />
-            <meshStandardMaterial
-              color="#ffcf6e"
-              emissive="#ff8c1a"
-              emissiveIntensity={light.dim ? 0.6 : 2.4}
-            />
-          </mesh>
+          {/* La llama encendida la dibuja TorchGlow; aquí solo la brasa que ve el
+              DM en las salas sin revelar. */}
+          {light.dim && (
+            <mesh scale={[0.75, 1.45, 0.75]} raycast={() => null}>
+              <sphereGeometry args={[map.gridSize * 0.08, 8, 8]} />
+              <meshStandardMaterial color="#ffcf6e" emissive="#ff8c1a" emissiveIntensity={0.6} />
+            </mesh>
+          )}
           {index < MAX_REAL_LIGHTS && !light.dim && (
             <FlameLight size={map.gridSize} seed={light.x + light.z * 7} />
           )}
@@ -425,7 +342,7 @@ function PendingFloor({ pending, room, gridSize }) {
 
 export default function MapFloor({ map, pending, elevation }) {
   // Compatibilidad con mapas sin salas (datos de prueba): un solo rectángulo
-  const rooms = map.rooms?.length
+  const rooms = useMemo(() => map.rooms?.length
     ? map.rooms
     : [
         {
@@ -437,7 +354,7 @@ export default function MapFloor({ map, pending, elevation }) {
           backgroundUrl: map.backgroundUrl || null,
           disabledCells: map.disabledCells ?? [],
         },
-      ];
+      ], [map]);
   const doorEdges = useMemo(() => boardDoorEdges(map.doors), [map.doors]);
   // Estilo y color de la piedra, y si el tablero es tan grande que conviene
   // aligerar los muros. Un objeto estable: cambiarlo reconstruye las mallas.
@@ -448,7 +365,7 @@ export default function MapFloor({ map, pending, elevation }) {
   );
 
   return (
-    <BoardMaterials>
+    <BoardMaterials map={map} rooms={rooms}>
       <DungeonDepth map={map} />
       {rooms.map((room) => (
         <group key={room.id}>

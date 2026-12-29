@@ -10,7 +10,7 @@ import { useTacticalMap } from '../hooks/useTacticalMap.js';
 import { useWorldState } from '../../world-map/hooks/useWorldState.js';
 import WorldMapView from '../../world-map/components/WorldMapView.jsx';
 import LoreScreen from '../../world-map/components/LoreScreen.jsx';
-import { initialCampaignScreen } from '../../../lib/gameContext.js';
+import { announcesTurn, initialCampaignScreen } from '../../../lib/gameContext.js';
 import { GameLoading, SceneFade, Sigil } from '../../main-menu/GameArt.jsx';
 import { rememberTable } from '../../main-menu/menu.js';
 import { play } from '../../../lib/sfx/index.js';
@@ -23,6 +23,7 @@ export default function CampaignGamePage() {
   const joinRoom = useRoom((s) => s.joinRoom);
   const mapVersion = useRoom((s) => s.mapVersion);
   const worldVersion = useRoom((s) => s.worldVersion);
+  const membersVersion = useRoom((s) => s.membersVersion);
   const pings = useRoom((s) => s.pings);
   const sendPing = useRoom((s) => s.sendPing);
   const isLive = useRoom((s) => s.isLive);
@@ -110,6 +111,15 @@ export default function CampaignGamePage() {
     setCampaignCharacters(characters ?? []);
     setCampaignMembers(members ?? []);
   }
+
+  // Alguien se ha unido o ha salido: solo se repiden miembros y fichas, sin
+  // volver a la pantalla de carga.
+  const seenMembersVersion = useRef(membersVersion);
+  useEffect(() => {
+    if (seenMembersVersion.current === membersVersion) return;
+    seenMembersVersion.current = membersVersion;
+    loadCharacters().catch(() => {});
+  }, [membersVersion]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const {
     map,
@@ -217,12 +227,13 @@ export default function CampaignGamePage() {
     if (!hasWorldMap || !world) return;
     const isFirstLoad = seenLocationRef.current === undefined;
     if (currentLocationId === seenLocationRef.current) return;
+    // Lo que el DM recoloque con la sesión cerrada, el jugador lo vive al abrirse
+    if (!isFirstLoad && !isDm && !isLive) return;
     seenLocationRef.current = currentLocationId;
     if (isFirstLoad) {
       setScreen(initialCampaignScreen({ hasWorldMap, currentLocationId, currentLocation }));
       return;
     }
-    if (!isDm && !isLive) return;
     setScreen(currentLocationId ? 'locationLore' : 'world');
   }, [hasWorldMap, world, currentLocationId, isDm, isLive]);
 
@@ -355,7 +366,7 @@ export default function CampaignGamePage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-          {combat.active && activeCombatant && (
+          {activeCombatant && announcesTurn({ combat, isLive, isSolo }) && (
             <span className="hud-header-turn font-display text-sm uppercase tracking-widest text-gold/90">
               Ronda {combat.round}
               {' · '}
@@ -370,6 +381,14 @@ export default function CampaignGamePage() {
                 </span>
               )}
             </span>
+          )}
+          {isDm && !isSolo && (
+            <Link
+              to={`/campanas/${campaignId}/taller`}
+              className="flex items-center gap-2 border border-gold/40 px-2 py-1.5 font-display text-sm tracking-wide text-[#e2bd82] hover:bg-gold/10"
+            >
+              <Sigil name="tools" size={18} /> Taller
+            </Link>
           )}
           {screen !== 'camp' && (
             <button
@@ -528,9 +547,15 @@ export default function CampaignGamePage() {
                   <p className="font-display text-xs uppercase tracking-widest text-gold/70">Tablero</p>
                   {currentLocation?.mapId ? (
                     <p className="mt-1">
-                      {currentLocation.mapName} — {currentLocation.floorCount} planta
-                      {currentLocation.floorCount === 1 ? '' : 's'}, {currentLocation.roomCount} sala
-                      {currentLocation.roomCount === 1 ? '' : 's'}
+                      {currentLocation.mapName}
+                      {/* Los totales solo le llegan al DM */}
+                      {currentLocation.roomCount != null && (
+                        <>
+                          {' '}— {currentLocation.floorCount} planta
+                          {currentLocation.floorCount === 1 ? '' : 's'}, {currentLocation.roomCount} sala
+                          {currentLocation.roomCount === 1 ? '' : 's'}
+                        </>
+                      )}
                     </p>
                   ) : (
                     <p className="mt-1 italic text-bone/50">Sin tablero asignado a esta ubicación.</p>
@@ -563,7 +588,9 @@ export default function CampaignGamePage() {
             <h2 className="mt-2 font-display text-2xl text-gold/90">{emptyMessage}</h2>
             <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-bone/60">
               {campaign?.role === 'dm'
-                ? 'Crea el primero o elige cuál quieres llevar a la mesa desde el paso Mapas del Taller.'
+                ? hasWorldMap
+                  ? 'Elige en el Atlas el lugar donde empieza el grupo, o dibuja su tablero.'
+                  : 'Crea el primero o elige cuál quieres llevar a la mesa desde el paso Mapas del Taller.'
                 : 'Puedes visitar el campamento mientras el DM termina de prepararlo.'}
             </p>
             <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
@@ -577,7 +604,7 @@ export default function CampaignGamePage() {
               )}
               {campaign?.role === 'dm' && (
                 <Link
-                  to={`/campanas/${campaignId}/taller/mapas`}
+                  to={`/campanas/${campaignId}/taller/${hasWorldMap ? 'atlas' : 'mapas'}`}
                   className="rounded-sm bg-gold px-4 py-2 font-display text-sm tracking-wide text-night-950 hover:bg-gold/90"
                 >
                   Crear o elegir tablero →

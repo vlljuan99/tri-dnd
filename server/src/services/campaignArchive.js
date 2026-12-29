@@ -162,6 +162,21 @@ export function narrativeImagesForCampaign(campaignId) {
     .map((row) => row.image_path);
 }
 
+// El Archivo se guarda solo mientras el DM escribe. Una copia completa (con sus
+// imágenes) por cada pausa llenaría el disco, así que las ediciones de texto
+// comparten una cada diez minutos. Antes de borrar o sustituir algo se sigue
+// copiando siempre.
+const EDIT_BACKUP_INTERVAL_MS = 10 * 60 * 1000;
+const lastEditBackup = new Map();
+
+export function writeEditBackup(campaignId, reason, now = Date.now()) {
+  const last = lastEditBackup.get(Number(campaignId));
+  if (last != null && now - last < EDIT_BACKUP_INTERVAL_MS) return null;
+  const written = writeNarrativeBackup(campaignId, reason);
+  lastEditBackup.set(Number(campaignId), now);
+  return written;
+}
+
 // Instantánea completa y privada del archivo. Se escribe de forma atómica
 // para no dejar JSON a medias si el proceso se interrumpe. También copia las
 // imágenes privadas referenciadas a una carpeta hermana, de modo que una

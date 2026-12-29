@@ -15,6 +15,7 @@ import {
   serializeNarrativeNode,
   validateRasterImage,
   wouldCreateNarrativeCycle,
+  writeEditBackup,
   writeNarrativeBackup,
 } from '../services/campaignArchive.js';
 
@@ -341,7 +342,7 @@ campaignArchiveRouter.patch('/nodos/:nodeId', requireArchiveDm, (req, res) => {
       db.prepare(`UPDATE campaign_narrative_nodes SET ${sets.join(', ')} WHERE id = ?`).run(...values, node.id);
       if (parentChanged) normalizeNodePositions(req.campaign.id, node.parent_id);
     })();
-    writeNarrativeBackup(req.campaign.id, 'actualizar-articulo');
+    writeEditBackup(req.campaign.id, 'actualizar-articulo');
   }
   res.json({ node: serializeOneNode(req.campaign.id, node.id) });
 });
@@ -469,7 +470,7 @@ campaignArchiveRouter.patch('/bloques/:blockId', requireArchiveDm, (req, res) =>
     db.prepare(`UPDATE campaign_narrative_blocks SET ${sets.join(', ')} WHERE id = ?`).run(...values, block.id);
   }
   if (removeOldImage) removeNarrativeImage(block.image_path);
-  if (sets.length) writeNarrativeBackup(req.campaign.id, 'actualizar-bloque');
+  if (sets.length) writeEditBackup(req.campaign.id, 'actualizar-bloque');
   res.json({ block: serializeNarrativeBlock(getBlock(req.campaign.id, block.id), req.campaign.id) });
 });
 

@@ -3,7 +3,7 @@ import { useFrame } from '@react-three/fiber';
 import { useReducedMotion } from 'framer-motion';
 import * as THREE from 'three';
 
-// Un solo lote de halos y ascuas, sin añadir luces reales ni proyectar sombras.
+// Un solo lote de llamas, halos y ascuas, por encima de los fluidos y sin añadir luces reales ni proyectar sombras.
 export default function TorchGlow({ lights, size }) {
   const mesh = useRef(null);
   const reduced = useReducedMotion();
@@ -21,7 +21,7 @@ export default function TorchGlow({ lights, size }) {
   });
   if (!sources.length) return null;
   return (
-    <instancedMesh ref={mesh} args={[null, null, sources.length]} frustumCulled={false} raycast={() => null}>
+    <instancedMesh ref={mesh} args={[null, null, sources.length]} frustumCulled={false} renderOrder={3} raycast={() => null}>
       <planeGeometry args={[2, 2]} />
       <shaderMaterial transparent depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false}
         uniforms={uniforms}
@@ -44,7 +44,13 @@ export default function TorchGlow({ lights, size }) {
             float pulse = 0.88 + 0.08 * sin(seed + time * 8.) + 0.04 * sin(seed + time * 17.);
             float radius = length(coord) / pulse;
             float halo = pow(max(0., 1. - radius), 3.);
-            vec3 color = vec3(1., 0.32, 0.048) * halo * 0.72;
+            vec3 color = vec3(1., 0.32, 0.048) * halo * 0.5;
+            // Lengua de fuego: se estrecha y ondea más cuanto más sube.
+            float rise = (coord.y + 0.09) / 0.42;
+            float sway = (sin(seed + time * 6.3 + rise * 5.) * 0.6 + sin(seed * 2. + time * 11. + rise * 9.) * 0.4) * 0.045 * max(rise, 0.);
+            float girth = 0.115 * sqrt(max(rise, 0.)) * pow(max(0., 1. - rise / pulse), 0.8) * 1.9;
+            float tongue = smoothstep(girth, girth * 0.35, abs(coord.x + sway)) * step(0.001, girth);
+            color += mix(vec3(1., 0.78, 0.36), vec3(0.95, 0.24, 0.03), clamp(rise * 1.15, 0., 1.)) * tongue;
             for (int i = 0; i < 4; i++) {
               float n = seed + float(i) * 2.4;
               float t = fract(n + time * 0.56);

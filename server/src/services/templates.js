@@ -1,3 +1,4 @@
+import { isFloorMaterial } from '../../../shared/floorMaterials.mjs';
 import { db } from '../db.js';
 import { cleanRouteLabel, normalizeRouteCost } from './worldRoutes.js';
 import { normalizeFluidEffects } from './fluidRules.js';
@@ -49,8 +50,10 @@ export function snapshotRoom(row) {
     width: row.width,
     height: row.height,
     backgroundUrl: row.background_url ?? null,
+    floorMaterial: row.floor_material ?? null,
     disabledCells: JSON.parse(row.disabled_cells || '[]'),
     obstacleCells: JSON.parse(row.obstacle_cells || '[]'),
+    paintedCells: JSON.parse(row.painted_cells || '[]'),
     spawnCells: JSON.parse(row.spawn_cells || '[]'),
     terrainCells: JSON.parse(row.terrain_cells || '[]'),
     wallEdges: JSON.parse(row.wall_edges || '[]'),
@@ -212,8 +215,8 @@ export function instantiateRoom(userId, floorId, x, y, data) {
     .prepare(
       `INSERT INTO map_rooms (floor_id, name, x, y, width, height, background_url,
          disabled_cells, obstacle_cells, spawn_cells, terrain_cells, wall_edges, elevation_cells,
-         light_cells, fluid_cells, notes, revealed)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`
+         light_cells, fluid_cells, notes, floor_material, painted_cells, revealed)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`
     )
     .run(
       floorId,
@@ -232,6 +235,8 @@ export function instantiateRoom(userId, floorId, x, y, data) {
       JSON.stringify(data.lightCells ?? []),
       JSON.stringify(data.fluidCells ?? []),
       data.notes ?? '',
+      isFloorMaterial(data.floorMaterial) ? data.floorMaterial : null,
+      JSON.stringify(data.paintedCells ?? [])
     );
   const roomId = info.lastInsertRowid;
   for (const token of data.tokens ?? []) {

@@ -32,6 +32,7 @@ import {
   bindRollPoster,
   postRollMessage,
   bindBossIntroChecker,
+  bindLootRevealNotifier,
   bindEnemyReactor,
   reactToMovement,
   postSystemMessage,
@@ -41,8 +42,18 @@ import {
   notifyCombatStarted,
   notifyCombatVisual,
   notifyBestiary,
+  notifyCampaignWorld,
 } from './services/liveMap.js';
-import { getActiveMapId, spawnRoomEnemies, touchMap } from './services/mapLibrary.js';
+import { discoverGroupPlace } from './services/atlas.js';
+import {
+  ensureCharacterTokens,
+  getActiveMapId,
+  getMap,
+  playerVisibilityForMap,
+  spawnRoomEnemies,
+  touchMap,
+} from './services/mapLibrary.js';
+import { collectUserMapDiscoveries, lootDiscoveryPayload, userSeesMapPoint } from './services/discoveries.js';
 import { projectileKind } from './services/projectiles.js';
 import { rollLoot, dropLootMarker, lootMarkerInto } from './services/loot.js';
 import { buildFallDamageRoll, fallDiceForFeet } from './services/fallDamage.js';
@@ -489,12 +500,32 @@ function combatStateFor(campaignId, { isDm = false, userId = null } = {}) {
     )
     .get(campaignId);
   const round = table?.combat_round ?? 1;
+  let activeMapTokenIds = null;
+  let visibleTokens = null;
+  if (!isDm && userId != null) {
+    const activeMapId = getActiveMapId(campaignId);
+    const activeMap = activeMapId ? getMap(campaignId, activeMapId) : null;
+    if (activeMap) {
+      const vis = playerVisibilityForMap(activeMap, userId, { strictIndividual: true });
+      activeMapTokenIds = new Set(vis.tokens.map((t) => t.id));
+      visibleTokens = new Set(vis.tokens.filter(vis.isTokenVisible).map((t) => t.id));
+    }
+  }
+  const combatants = orderedCombatants(campaignId)
+    .filter((row) => {
+      if (isDm || row.kind === 'pj' || row.map_token_id == null || !activeMapTokenIds) return true;
+      if (!activeMapTokenIds.has(row.map_token_id)) return true;
+      return visibleTokens.has(row.map_token_id);
+    })
+    .map((r) => combatantView(r, { isDm, round }));
+  const turnVisible =
+    table?.combat_turn_id == null || isDm || combatants.some((c) => c.id === table.combat_turn_id);
   return {
     active: Boolean(table?.combat_active),
     round,
-    turnId: table?.combat_turn_id ?? null,
+    turnId: turnVisible ? table?.combat_turn_id ?? null : null,
     enemyAiEnabled: Boolean(table?.enemy_ai_enabled),
-    combatants: orderedCombatants(campaignId).map((r) => combatantView(r, { isDm, round })),
+    combatants,
     opportunities: opportunitiesForViewer(campaignId, { isDm, userId }),
     rollGrants: rollGrants(campaignId),
   };
@@ -2458,35 +2489,77 @@ export function setupSockets(io) {
     emitToUsers(campaignId, [userId], 'golpe-final:pedir', { campaignId: Number(campaignId), enemyName });
   }
 
-  // Presentación de jefe: la primera vez que un marcador marcado por el DM
-  // queda a la vista de la mesa (sala revelada y marcador sin ocultar), un
-  // cartel para todos. Solo una vez por marcador.
+  // Presentación de jefes y descubrimiento de primeras criaturas (Fase 4d +
+  // issue #88): se evalúa por usuario con la misma visibilidad/niebla que
+  // `/mapa-activo`. Un jugador sin visión no recibe nombre, imagen, sonido ni
+  // evento, y lo ya visto queda persistido en `table_discoveries`.
   function presentBosses(campaignId) {
     const mapId = getActiveMapId(campaignId);
-    if (!mapId) return;
-    const bosses = db
-      .prepare(
-        `SELECT t.id, t.name, t.boss_title, ch.avatar_path AS boss_avatar, mi.avatar_path AS monster_avatar
-         FROM map_tokens t
-         JOIN map_rooms r ON r.id = t.room_id
-         JOIN map_floors f ON f.id = r.floor_id
-         LEFT JOIN characters ch ON ch.id = t.character_id
-         LEFT JOIN campaigns cp ON cp.id = ?
-         LEFT JOIN monster_images mi ON mi.user_id = cp.dm_user_id AND mi.monster_idx = t.monster_index
-         WHERE f.map_id = ? AND t.boss_intro = 1 AND t.boss_intro_shown = 0 AND t.hidden = 0 AND r.revealed = 1`
-      )
-      .all(campaignId, mapId);
-    for (const boss of bosses) {
-      db.prepare('UPDATE map_tokens SET boss_intro_shown = 1 WHERE id = ?').run(boss.id);
-      io.to(roomName(campaignId)).emit('jefe:presentacion', {
-        id: boss.id,
-        name: boss.name,
-        title: boss.boss_title ?? null,
-        imageUrl: boss.boss_avatar ?? boss.monster_avatar ?? null,
+    const map = mapId ? getMap(campaignId, mapId) : null;
+    if (!map) return;
+    ensureCharacterTokens(map, campaignId);
+    const byUser = new Map();
+    for (const sid of io.sockets.adapter.rooms.get(roomName(campaignId)) ?? []) {
+      const memberSocket = io.sockets.sockets.get(sid);
+      if (!memberSocket) continue;
+      const uid = Number(memberSocket.data.user.id);
+      const membership = getMembership(campaignId, uid);
+      if (!membership) continue;
+      if (!byUser.has(uid)) byUser.set(uid, { isDm: membership.role === 'dm', sockets: [] });
+      byUser.get(uid).sockets.push(memberSocket);
+    }
+    let anyBestiary = false;
+    for (const [uid, entry] of byUser) {
+      const { bosses, discoveries, bestiaryUpdated } = collectUserMapDiscoveries(campaignId, map, {
+        userId: uid,
+        isDm: entry.isDm,
       });
+      if (bestiaryUpdated) anyBestiary = true;
+      for (const memberSocket of entry.sockets) {
+        for (const boss of bosses) memberSocket.emit('jefe:presentacion', boss);
+        for (const item of discoveries) memberSocket.emit('mesa:descubrimiento', item);
+        if (bestiaryUpdated) memberSocket.emit('bestiario:actualizado');
+      }
+    }
+    if (anyBestiary) {
+      const dmEntry = byUser.get(Number(campaignDmId(campaignId)));
+      if (dmEntry?.isDm) {
+        for (const dmSocket of dmEntry.sockets) dmSocket.emit('bestiario:actualizado');
+      }
     }
   }
   bindBossIntroChecker(presentBosses);
+
+  // Detalle de botín autorizado (issue #88): solo llega al DM, al dueño del
+  // personaje que recibe el botín y a los jugadores con visión de esa casilla.
+  function broadcastLootReveal(
+    campaignId,
+    { map = null, token = null, actorUserId = null, recipientName = null, items = [], source = 'cofre' } = {}
+  ) {
+    if (!token || !items?.length) return;
+    const activeMapId = getActiveMapId(campaignId);
+    const activeMap = map ?? (activeMapId ? getMap(campaignId, activeMapId) : null);
+    const payload = lootDiscoveryPayload({ token, floorId: token.floor_id, items, recipientName, source });
+    for (const sid of io.sockets.adapter.rooms.get(roomName(campaignId)) ?? []) {
+      const memberSocket = io.sockets.sockets.get(sid);
+      if (!memberSocket) continue;
+      const uid = Number(memberSocket.data.user.id);
+      const membership = getMembership(campaignId, uid);
+      if (!membership) continue;
+      const allowed =
+        membership.role === 'dm' ||
+        (actorUserId != null && uid === Number(actorUserId)) ||
+        (activeMap &&
+          userSeesMapPoint(activeMap, uid, {
+            roomId: token.room_id,
+            x: token.x,
+            y: token.y,
+            hidden: Boolean(token.hidden),
+          }));
+      if (allowed) memberSocket.emit('mesa:descubrimiento', payload);
+    }
+  }
+  bindLootRevealNotifier(broadcastLootReveal);
 
   // --- Resumen de combate (Fase 4, añadido) -----------------------------
   // Al acabar el combate, una tarjeta para toda la mesa. Los números de los
@@ -2558,6 +2631,19 @@ export function setupSockets(io) {
       socket.join(roomName(campaignId));
       socket.data.campaigns = socket.data.campaigns ?? new Set();
       socket.data.campaigns.add(Number(campaignId));
+
+      const activeMapId = getActiveMapId(campaignId);
+      const activeMap = activeMapId ? getMap(campaignId, activeMapId) : null;
+      if (activeMap) {
+        ensureCharacterTokens(activeMap, campaignId);
+        const { bosses, discoveries, bestiaryUpdated } = collectUserMapDiscoveries(campaignId, activeMap, {
+          userId: user.id,
+          isDm: membership.role === 'dm',
+        });
+        for (const boss of bosses) socket.emit('jefe:presentacion', boss);
+        for (const item of discoveries) socket.emit('mesa:descubrimiento', item);
+        if (bestiaryUpdated) socket.emit('bestiario:actualizado');
+      }
 
       io.to(roomName(campaignId)).emit('room:members', onlineMembers(campaignId));
       cb?.({
@@ -2688,14 +2774,16 @@ export function setupSockets(io) {
     });
 
     // Nombre oculto (Fase 4d): el DM revela quién era de verdad. Desde aquí
-    // el nombre real es el de todos y la criatura entra en el bestiario.
+    // el nombre real es el de todos los que tienen visión de la criatura y la
+    // criatura entra en el bestiario (filtrado por visión en el servidor).
     socket.on('combat:revelar-nombre', ({ campaignId, tokenId }, cb) => {
       const membership = getMembership(campaignId, user.id);
       if (membership?.role !== 'dm') return cb?.({ error: 'Solo el DM puede revelar un nombre' });
       const mapId = getActiveMapId(campaignId);
+      const activeMap = mapId ? getMap(campaignId, mapId) : null;
       const token = db
         .prepare(
-          `SELECT t.* FROM map_tokens t JOIN map_rooms r ON r.id = t.room_id JOIN map_floors f ON f.id = r.floor_id
+          `SELECT t.*, r.revealed FROM map_tokens t JOIN map_rooms r ON r.id = t.room_id JOIN map_floors f ON f.id = r.floor_id
            JOIN maps m ON m.id = f.map_id WHERE t.id = ? AND m.campaign_id = ?`
         )
         .get(tokenId, campaignId);
@@ -2710,11 +2798,22 @@ export function setupSockets(io) {
           token.id
         );
       })();
+      const isSecretOnBoard = Boolean(token.hidden || !token.revealed);
+      const members = db.prepare('SELECT user_id, role FROM campaign_members WHERE campaign_id = ?').all(campaignId);
+      const players = members.filter((m) => m.role !== 'dm');
+      const seeingPlayers = isSecretOnBoard || !activeMap
+        ? []
+        : players.filter((m) =>
+            userSeesMapPoint(activeMap, m.user_id, { roomId: token.room_id, x: token.x, y: token.y })
+          );
+      const allPlayersSee = !isSecretOnBoard && (players.length === 0 || seeingPlayers.length === players.length);
       if (token.monster_index) {
         discoverCreatures(campaignId, [{ ...token, name: token.true_name }]);
-        notifyBestiary(campaignId);
+        notifyBestiary(campaignId, { userIds: [user.id, ...seeingPlayers.map((m) => m.user_id)] });
       }
-      postSystemMessage(campaignId, `${shownAs} se revela: es ${token.true_name}.`);
+      postSystemMessage(campaignId, `${shownAs} se revela: es ${token.true_name}.`, {
+        hidden: !allPlayersSee,
+      });
       if (mapId) touchMap(mapId);
       notifyCampaignMap(campaignId);
       broadcastCombat(campaignId);
@@ -2899,6 +2998,8 @@ export function setupSockets(io) {
         isLive ? 1 : 0,
         campaignId
       );
+      // Al abrir la sesión, el sitio donde está el grupo deja de ser secreto
+      if (isLive && discoverGroupPlace(campaignId)) notifyCampaignWorld(campaignId);
       io.to(roomName(campaignId)).emit('table:live', { isLive: Boolean(isLive) });
       const note = insertMessage({
         campaignId,
@@ -4312,14 +4413,29 @@ export function setupSockets(io) {
       if (!ids?.has(tokenId) || combatIsActive(campaignId) || !Number.isInteger(characterId)) {
         return cb?.({ error: 'Este reparto ya no está disponible' });
       }
-      const target = db.prepare("SELECT name FROM characters WHERE id=? AND kind='pj' AND campaign_id=? AND status='complete'").get(characterId, campaignId);
-      const marker = db.prepare(`SELECT t.id FROM map_tokens t JOIN map_rooms r ON r.id=t.room_id JOIN map_floors f ON f.id=r.floor_id
-        WHERE t.id=? AND t.kind='objeto' AND t.hidden=0 AND f.map_id=?`).get(tokenId, getActiveMapId(campaignId));
+      const target = db.prepare("SELECT id, user_id, name FROM characters WHERE id=? AND kind='pj' AND campaign_id=? AND status='complete'").get(characterId, campaignId);
+      const activeMapId = getActiveMapId(campaignId);
+      const marker = db.prepare(`SELECT t.*, r.floor_id FROM map_tokens t JOIN map_rooms r ON r.id=t.room_id JOIN map_floors f ON f.id=r.floor_id
+        WHERE t.id=? AND t.kind='objeto' AND t.hidden=0 AND f.map_id=?`).get(tokenId, activeMapId);
       if (!target || !marker) return cb?.({ error: 'El destinatario o el botín ya no está disponible' });
       const transfer = lootMarkerInto(tokenId, characterId);
       if (!transfer.ok) return cb?.({ error: transfer.error });
       ids.delete(tokenId);
-      postSystemMessage(campaignId, target.name + ' recibe ' + transfer.looted.map((item) => item.name + ' ×' + item.qty).join(', ') + '.');
+      const activeMap = activeMapId ? getMap(campaignId, activeMapId) : null;
+      const restrictChat = activeMap?.vision_mode === 'individual';
+      postSystemMessage(
+        campaignId,
+        target.name + ' recibe ' + transfer.looted.map((item) => item.name + ' ×' + item.qty).join(', ') + '.',
+        restrictChat ? { hidden: true, userId: target.user_id } : undefined
+      );
+      broadcastLootReveal(campaignId, {
+        map: activeMap,
+        token: marker,
+        actorUserId: target.user_id,
+        recipientName: target.name,
+        items: transfer.details,
+        source: 'recompensa',
+      });
       notifyCampaignMap(campaignId);
       cb?.({ ok: true });
     });

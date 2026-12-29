@@ -595,7 +595,8 @@ export function buildObstacleGeometry(room, gridSize, { style, color } = {}) {
   // Las rocas tienen su propio tono mineral; las columnas son de la misma
   // piedra que los muros del mapa.
   const palette = natural ? stonePalette(ROCK_COLOR) : stonePalette(color).multiplyScalar(1.05);
-  const seen = new Set();
+  // Lo que la ilustración ya trae pintado cuenta como visto: no lleva pieza
+  const seen = new Set((room.paintedCells ?? []).map(([c, r]) => cellKey(c, r)));
   for (const [c, r] of room.obstacleCells ?? []) {
     const key = cellKey(c, r);
     if (disabled.has(key) || seen.has(key) || c < 0 || r < 0 || c >= room.width || r >= room.height) continue;

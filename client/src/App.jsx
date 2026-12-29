@@ -26,7 +26,6 @@ import { isDiceContext } from './lib/gameContext.js';
 
 const CampaignGamePage = lazy(() => import('./features/tactical-map/pages/CampaignGamePage.jsx'));
 const MapEditorPage = lazy(() => import('./features/map-editor/pages/MapEditorPage.jsx'));
-const WorldMapEditorPage = lazy(() => import('./features/world-map/pages/WorldMapEditorPage.jsx'));
 const CampaignArchivePage = lazy(() => import('./features/campaign-archive/pages/CampaignArchivePage.jsx'));
 const TallerLayout = lazy(() => import('./features/taller/pages/TallerLayout.jsx'));
 const TallerStepPage = lazy(() => import('./features/taller/pages/TallerStepPage.jsx'));
@@ -191,20 +190,7 @@ export default function App() {
             </Suspense>
           }
         />
-        <Route
-          path="/campanas/:id/mundo"
-          element={
-            <Suspense
-              fallback={
-                <div className="flex h-full items-center justify-center bg-night-950 text-bone">
-                  <p className="font-display text-lg tracking-wide text-gold">Cargando mapa de mundo...</p>
-                </div>
-              }
-            >
-              <WorldMapEditorPage />
-            </Suspense>
-          }
-        />
+        <Route path="/campanas/:id/mundo" element={<RedirectToTaller seccion="atlas" />} />
         <Route
           path="/campanas/:id/editor"
           element={

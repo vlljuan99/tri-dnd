@@ -20,3 +20,14 @@ export function initialCampaignScreen({ hasWorldMap, currentLocationId, currentL
   if (!currentLocationId || currentLocation?.targetMapId) return 'world';
   return currentLocation?.mapId ? 'board' : 'world';
 }
+
+// Toda mesa nace por turnos, así que `combat.active` no basta para anunciar un
+// turno. Mismo criterio que `in_combat` en el hub: sesión abierta (o partida sin
+// DM), alguien con el turno y algún enemigo en pie. El jugador no recibe los PG
+// exactos, solo la etiqueta de salud.
+export function announcesTurn({ combat, isLive, isSolo }) {
+  if (!combat?.active || combat.turnId == null || !(isLive || isSolo)) return false;
+  return (combat.combatants ?? []).some(
+    (c) => c.kind === 'enemigo' && c.healthLabel !== 'caído' && (c.hpCurrent == null || c.hpCurrent > 0)
+  );
+}

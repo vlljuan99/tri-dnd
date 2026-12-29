@@ -42,7 +42,7 @@ export default function InteractPanel({ type, target, campaignId, characterId, c
         method: 'POST',
         body: { characterId },
       });
-      setLooted(resp.looted ?? []);
+      setLooted(resp.lootDetails ?? resp.looted ?? []);
       // El botín ya está en la ficha: el hotbar y el panel de inventario
       // tienen que volver a leerla para poder equiparlo ahora mismo (Fase E).
       onLooted?.();
@@ -173,6 +173,7 @@ export default function InteractPanel({ type, target, campaignId, characterId, c
                   <li key={i}>
                     {l.name}
                     {l.qty > 1 ? ` ×${l.qty}` : ''}
+                    {l.detail && <span className="ml-1.5 text-bone/60">· {l.detail}</span>}
                     {l.equipable && <span className="ml-1.5 text-gold/70">se puede equipar</span>}
                   </li>
                 ))

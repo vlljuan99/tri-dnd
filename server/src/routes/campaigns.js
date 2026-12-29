@@ -19,10 +19,13 @@ import {
   postSystemMessage,
   evictCampaignMember,
   notifyBestiary,
+  notifyLootRevealed,
   notifyCampaignLevel,
+  notifyCampaignMembers,
   notifyCampaignWorld,
   reactToMovement,
 } from '../services/liveMap.js';
+import { allowedBestiaryKeysForUser, userSeesMapPoint } from '../services/discoveries.js';
 import { ensureCombatantForCharacter, trySpendMovement, trySpendAction } from '../services/turnEconomy.js';
 import { listCustomRows, serializeCustomEntry } from '../services/customLibrary.js';
 import { lootMarkerInto } from '../services/loot.js';
@@ -33,6 +36,7 @@ import { pendingCorrections } from '../services/levelCorrections.js';
 import { restCampaign, setCampaignClock } from '../services/rest.js';
 import { movementRoute, pathInView } from '../services/movementRoute.js';
 import { previewOpportunities, queueOpportunityAttacks } from '../services/opportunityAttacks.js';
+import { eventFitsTarget } from '../rules/eventTargets.js';
 import { fireRevealEvents } from '../services/events.js';
 import { resolveFluidMovement } from '../services/fluidEffects.js';
 import { resolveHazardMovement } from '../services/hazardZones.js';
@@ -356,6 +360,7 @@ campaignsRouter.post('/join', (req, res) => {
     row.id,
     req.user.id
   );
+  notifyCampaignMembers(row.id);
   res.status(201).json({ campaign: serializeCampaign(row, 'jugador', req.user.id) });
 });
 
@@ -502,7 +507,9 @@ campaignsRouter.get('/:id', (req, res) => {
 campaignsRouter.get('/:id/bestiario', (req, res) => {
   const membership = getMembership(req.params.id, req.user.id);
   if (!membership) return res.status(403).json({ error: 'No perteneces a esta campaña' });
-  res.json({ creatures: campaignBestiary(req.params.id) });
+  const allowedKeys =
+    membership.role === 'dm' ? null : allowedBestiaryKeysForUser(req.params.id, req.user.id);
+  res.json({ creatures: campaignBestiary(req.params.id, { allowedKeys }) });
 });
 
 // Editar campaña (solo el DM): lore de apertura, objetivos, plazas y si forma
@@ -791,6 +798,7 @@ function removePlayerFromCampaign(row, userId) {
   })();
 
   evictCampaignMember(row.id, userId);
+  notifyCampaignMembers(row.id);
   notifyCombat(row.id);
   notifyCampaignMap(row.id);
   return { ok: true, playerCount: countPlayers(row.id) };
@@ -1027,6 +1035,8 @@ campaignsRouter.get('/:id/eventos', (req, res) => {
                   ? routeTargetLabel(l)
                   : 'Ruta borrada'
               : 'Toda la campaña',
+      // Enlaces antiguos, o cuyo evento cambió de disparador después
+      canFire: eventFitsTarget(l.trigger_kind, l.target_type),
       fired: Boolean(l.fired),
       lastFiredRound: l.last_fired_round,
     })),
@@ -1049,6 +1059,14 @@ campaignsRouter.post('/:id/eventos', (req, res) => {
   const event = db.prepare('SELECT id, trigger_kind FROM dm_events WHERE id = ? AND user_id = ?').get(eventId, req.user.id);
   if (!event) return res.status(404).json({ error: 'Evento no encontrado' });
   if (!EVENT_TARGET_TYPES.has(targetType)) return res.status(400).json({ error: 'Destino no válido' });
+  if (!eventFitsTarget(event.trigger_kind, targetType)) {
+    return res.status(400).json({
+      error:
+        targetType === 'ruta'
+          ? 'Los eventos automáticos de ruta deben usar el disparador de viaje'
+          : 'Ese evento salta al revelarse una sala, al llegar a una ubicación o al recorrer una ruta: elige uno de esos sitios',
+    });
+  }
 
   let cleanTargetId = null;
   if (targetType === 'sala') {
@@ -1077,9 +1095,6 @@ campaignsRouter.post('/:id/eventos', (req, res) => {
     if (!location) return res.status(400).json({ error: 'Ubicación no válida' });
     cleanTargetId = location.id;
   } else if (targetType === 'ruta') {
-    if (event.trigger_kind !== 'revelar') {
-      return res.status(400).json({ error: 'Los eventos automáticos de ruta deben usar el disparador de viaje' });
-    }
     const route = db
       .prepare('SELECT id FROM world_routes WHERE id = ? AND campaign_id = ?')
       .get(targetId, campaign.id);
@@ -1359,14 +1374,15 @@ campaignsRouter.post('/:id/mapa-activo/personajes/:characterId/mover', (req, res
     // alcance entera, hasta que otro evento refrescaba el combate.
     notifyCombat(req.params.id);
     reactToMovement(req.params.id, opportunities);
-  } else if (fluidResult.changed || hazardResult.changed) {
+  } else if (fluidResult.changed || hazardResult.changed || activeMap?.vision_mode !== 'sala') {
     notifyCombat(req.params.id);
   }
   if (newlyRevealed.length) {
     const spawned = spawnRoomEnemies(req.params.id, newlyRevealed);
     if (spawned.added > 0) {
       notifyCombat(req.params.id);
-      notifyBestiary(req.params.id);
+      const dmId = db.prepare('SELECT dm_user_id FROM campaigns WHERE id = ?').get(req.params.id)?.dm_user_id;
+      notifyBestiary(req.params.id, { userIds: [dmId] });
     }
     if (spawned.encounterStarted) notifyCombatStarted(req.params.id);
     fireRevealEvents(req.params.id, newlyRevealed);
@@ -1467,7 +1483,8 @@ campaignsRouter.post('/:id/puertas/:doorId/abrir', (req, res) => {
     const spawned = spawnRoomEnemies(req.params.id, newlyRevealed);
     if (spawned.added > 0) {
       notifyCombat(req.params.id);
-      notifyBestiary(req.params.id);
+      const dmId = db.prepare('SELECT dm_user_id FROM campaigns WHERE id = ?').get(req.params.id)?.dm_user_id;
+      notifyBestiary(req.params.id, { userIds: [dmId] });
     }
     if (spawned.encounterStarted) notifyCombatStarted(req.params.id);
     fireRevealEvents(req.params.id, newlyRevealed);
@@ -1491,6 +1508,7 @@ campaignsRouter.post('/:id/marcadores/:tokenId/saquear', (req, res) => {
   if (!membership) return res.status(403).json({ error: 'No perteneces a esta campaña' });
 
   const activeMapId = getActiveMapId(req.params.id);
+  const activeMap = activeMapId ? getMap(req.params.id, activeMapId) : null;
   const token = activeMapId
     ? db
         .prepare(
@@ -1502,6 +1520,17 @@ campaignsRouter.post('/:id/marcadores/:tokenId/saquear', (req, res) => {
         .get(req.params.tokenId, activeMapId)
     : undefined;
   if (!token || token.hidden) return res.status(404).json({ error: 'Botín no encontrado' });
+  if (
+    membership.role !== 'dm' &&
+    !userSeesMapPoint(activeMap, req.user.id, {
+      roomId: token.room_id,
+      x: token.x,
+      y: token.y,
+      hidden: Boolean(token.hidden),
+    })
+  ) {
+    return res.status(404).json({ error: 'Botín no encontrado' });
+  }
   const loot = JSON.parse(token.loot || '[]');
   if (!Array.isArray(loot) || !loot.length) {
     return res.status(400).json({ error: 'Ahí no hay nada que saquear' });
@@ -1537,9 +1566,17 @@ campaignsRouter.post('/:id/marcadores/:tokenId/saquear', (req, res) => {
     token,
     consequence
   );
+  notifyLootRevealed(req.params.id, {
+    map: activeMap,
+    token,
+    actorUserId: req.user.id,
+    recipientName: character.name,
+    items: transfer.details,
+    source: 'cofre',
+  });
   touchMap(activeMapId);
   notifyCampaignMap(req.params.id);
-  res.json({ ok: true, looted, consequence, consequenceScope });
+  res.json({ ok: true, looted, lootDetails: transfer.details, consequence, consequenceScope });
 });
 
 // Interactuar con un marcador de trampa/objeto del mapa activo: cuesta la

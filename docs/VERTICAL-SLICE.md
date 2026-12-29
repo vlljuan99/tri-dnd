@@ -347,29 +347,31 @@ resto del proyecto.
 ## 6. Deuda técnica y conflictos con este diseño
 
 Detectado al revisar el repositorio. Cada punto dice dónde está y qué fase lo paga.
+*(Tabla conciliada el 28-dic-2026 contra `master` `8e5cf32`, PR `#8` y las pruebas actuales;
+las filas abiertas enlazan al [índice #15](https://github.com/vlljuan99/tri-dnd/issues/15).)*
 
 | # | Deuda / conflicto | Dónde | Se paga en |
 | --- | --- | --- | --- |
-| 1 | `equipped: bool` está asumido en cliente **y** servidor; el servidor filtra el arma por ese campo | `sockets.js` (`characterWeapon`), `weaponSlots.js`, ficha, `InventoryPanel` | A |
-| 2 | El inventario es JSON casi sin validar (`Array.isArray` + límite de tamaño) | `routes/characters.js` | A |
-| 3 | El ataque **presupone competencia siempre** | `lib/dnd.js` (`weaponAttackBonus`), `opportunityAttacks.js` | B |
-| 4 | `abilityModifier` / `proficiencyBonus` duplicados en cinco archivos | `lib/dnd.js`, `concentration.js`, `opportunityAttacks.js`, `perception.js`, `turnEconomy.js` | B |
-| 5 | La CA es un entero editable calculado **una sola vez** al terminar el asistente (10 + DES); la armadura del inventario no hace nada | `CharacterWizardPage.finish()`, ficha | A |
-| 6 | `characters.spells.slots` existe en el modelo y **nadie lo consume**: los conjuros se lanzan sin límite | modelo + `sockets.js` | C → D → F |
-| 7 | No existen descansos ni dados de golpe en ninguna parte | — | F |
+| 1 | `equipped: bool` está asumido en cliente **y** servidor; el servidor filtra el arma por ese campo | `sockets.js` (`characterWeapon`), `weaponSlots.js`, ficha, `InventoryPanel` | ~~A~~ pagada (v69, `equipment.test.js`) |
+| 2 | El inventario es JSON casi sin validar (`Array.isArray` + límite de tamaño) | `routes/characters.js` | ~~A~~ pagada (`rules/equipment.js`, `characters.rules.integration.test.js`) |
+| 3 | El ataque **presupone competencia siempre** | `lib/dnd.js` (`weaponAttackBonus`), `opportunityAttacks.js` | ~~B~~ pagada (`rules/proficiency.js`, `proficiency.test.js`) |
+| 4 | `abilityModifier` / `proficiencyBonus` duplicados en cinco archivos | `lib/dnd.js`, `concentration.js`, `opportunityAttacks.js`, `perception.js`, `turnEconomy.js` | ~~B~~ pagada (`rules/abilities.js`) |
+| 5 | La CA es un entero editable calculado **una sola vez** al terminar el asistente (10 + DES); la armadura del inventario no hace nada | `CharacterWizardPage.finish()`, ficha | ~~A~~ pagada (CA derivada en servidor + `ac_override`) |
+| 6 | `characters.spells.slots` existe en el modelo y **nadie lo consume**: los conjuros se lanzan sin límite | modelo + `sockets.js` | ~~C → D → F~~ pagada (24-dic-2026, `spellSlots.integration.test.js`, `e2e/spell-slots.spec.js`) |
+| 7 | No existen descansos ni dados de golpe en ninguna parte | — | ~~F~~ pagada (v73, `rest.test.js`, `rest.integration.test.js`) |
 | 8 | La progresión de clase (`class_levels`) llega como URL sin expandir: no hay espacios de conjuro ni mejoras por nivel | `sync-srd.js` | ~~C~~ pagada (tabla propia `class_levels`, v71, en vez de categoría nueva del compendio: ver riesgo 5) |
-| 9 | El nivel es libre y editable, y cambiarlo no cambia nada salvo el bonificador de competencia | `StepIdentidad.jsx`, `CharacterSheetPage.jsx:510`, `routes/characters.js` | ~~D~~ pagada |
-| 10 | El botín entra en el inventario **sin datos de arma** | `services/loot.js` | ~~E~~ pagada |
-| 11 | El cliente hace `PUT` del **inventario completo**: con contenedores y comercio es duplicación o pérdida garantizada | ficha + `routes/characters.js` | A (forma) / E (transferencias) |
-| 12 | `PUT /characters/:id` acepta campos derivados (CA, PG máximos, nivel) escritos por el cliente | `routes/characters.js` | A, B, D |
-| 13 | `characters` mezcla PJ, jefes y PNJ; toda regla nueva debe distinguir `kind`/`dm_category` | modelo | D (y refuerza «NPC ligero» del backlog) |
+| 9 | El nivel es libre y editable, y cambiarlo no cambia nada salvo el bonificador de competencia | `StepIdentidad.jsx`, `CharacterSheetPage.jsx:510`, `routes/characters.js` | ~~D~~ pagada (`leveling.integration.test.js`, `levelUp.integration.test.js`) |
+| 10 | El botín entra en el inventario **sin datos de arma** | `services/loot.js` | ~~E~~ pagada (`loot.integration.test.js`) |
+| 11 | El cliente hace `PUT` del **inventario completo**: con contenedores y comercio es duplicación o pérdida garantizada | ficha + `routes/characters.js` | ~~A (forma) / E (transferencias de cofre)~~ pagada para saqueo; contenedores completos en [#28](https://github.com/vlljuan99/tri-dnd/issues/28) |
+| 12 | `PUT /characters/:id` acepta campos derivados (CA, PG máximos, nivel) escritos por el cliente | `routes/characters.js` | ~~A, B, D~~ pagada (incl. PG iniciales en servidor, [#62](https://github.com/vlljuan99/tri-dnd/issues/62) / PR [#178](https://github.com/vlljuan99/tri-dnd/pull/178)) |
+| 13 | `characters` mezcla PJ, jefes y PNJ; toda regla nueva debe distinguir `kind`/`dm_category` | modelo | ~~D~~ mitigada por `kind`/`dm_category`; «NPC ligero» sigue en [#29](https://github.com/vlljuan99/tri-dnd/issues/29) |
 | 14 | Los escenarios de fábrica declaran nivel recomendado en texto y vinculan un PJ existente | `services/skirmishPresets.js`, `skirmishes.js` | ~~D~~ pagada (`suggestedLevelFloor` lee el extremo bajo; el PJ que ya existe no se recalcula) |
 | 15 | Regla de `CLAUDE.md` ya matizada por la Fase 26 («los rasgos de clase son texto libre») | `CLAUDE.md`, `AGENTS.md` | ya corregida en esta tarea |
 | 16 | **Categorías de equipo y competencias sin traducir**: el asistente enseñaba «Martial Weapons», «All armor», «Simple Weapons» en inglés | `server/data/translations/es.json` + `npm run sync-srd` | **pagada**: 39 categorías y 117 competencias traducidas y resincronizadas; el paso de Competencias las pide al compendio en vez de leerlas del `data` inglés de la clase |
 | 17 | **La migración v70 borraba la tabla `characters`**: el próximo despliegue al VPS se habría llevado por delante las fichas jugadas de la beta | `server/src/db.js` (v70) | **pagada**: ahora deriva la competencia de cada ficha desde su clase en vez de borrarlas, con prueba sobre base temporal (`migrations.test.js`) |
 | 18 | La desventaja por armadura sin competencia solo llegaba a los ataques con arma y a lanzar conjuros | `rules/proficiency.js`, ficha | **pagada**: `armorPenaltyAppliesTo` cubre pruebas, salvaciones y habilidades de FUE/DES en la ficha y en las salvaciones ambientales del servidor (zonas de peligro y fluidos) |
-| 19 | ~~Nada consume espacios de conjuro~~ (pagado el 24-dic-2026). **Nada consume recursos de clase**, y por eso la Fase F no pudo devolverlos | `characters.spells.slotsUsed`, lanzar conjuros en `sockets.js` | siguiente rebanada: es el hueco más visible del bucle |
-| 20 | El compendio tiene categorías enteras sin traducir (rasgos, dotes, objetos mágicos, trasfondos): se enseñan en inglés con etiqueta «EN» | `server/data/translations/es.json` | traducción por lotes, pendiente |
+| 19 | ~~Nada consume espacios de conjuro~~ (24-dic-2026) y ~~nada consume recursos de clase~~ (26-dic-2026) | `characters.spells.slotsUsed`, `services/classResources.js`, `sockets.js` | **pagada** (v83–v86, `classResources.integration.test.js`, `classFeatures.integration.test.js`, `spellcasterResources.integration.test.js`, `e2e/class-resources.spec.js`); rasgos pendientes en [#18](https://github.com/vlljuan99/tri-dnd/issues/18) |
+| 20 | El compendio tiene categorías enteras sin traducir (rasgos, dotes, objetos mágicos, trasfondos): se enseñan en inglés con etiqueta «EN» | `server/data/translations/es.json` | pendiente: informe de huecos en PR [#180](https://github.com/vlljuan99/tri-dnd/pull/180) ([#103](https://github.com/vlljuan99/tri-dnd/issues/103)); traducción por lotes en [#25](https://github.com/vlljuan99/tri-dnd/issues/25) e [índice #15](https://github.com/vlljuan99/tri-dnd/issues/15) |
 
 ---
 

@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import ArchiveIcon from './ArchiveIcon.jsx';
 import ArchiveIconPicker from './ArchiveIconPicker.jsx';
 import { inferArchiveIcon } from '../lib/archiveIcons.js';
@@ -100,6 +100,8 @@ export default function ArchiveTree({
   onChangeIcon,
   canEdit = true,
 }) {
+  // Plegado por defecto: abierto se come la lista en pantallas bajas
+  const [editing, setEditing] = useState(false);
   const selected = sections.find((section) => section.id === selectedId) ?? null;
   const entryCounts = useMemo(() => {
     const counts = new Map();
@@ -161,10 +163,17 @@ export default function ArchiveTree({
       </div>
 
       {selected && canEdit && (
-        <div className="space-y-2 border-t border-gold/15 p-3">
-          <p className="truncate text-xs text-bone/50" title={selected.title}>
-            Editar «{selected.title}»
-          </p>
+        <div className="max-h-[60%] shrink-0 space-y-2 overflow-y-auto border-t border-gold/15 p-3">
+          <button
+            type="button"
+            aria-expanded={editing}
+            onClick={() => setEditing((open) => !open)}
+            title={selected.title}
+            className="block w-full truncate text-left text-xs text-gold/80 hover:text-gold"
+          >
+            {editing ? '▾' : '▸'} Editar «{selected.title}»
+          </button>
+          {editing && (<>
           <div className="grid grid-cols-2 gap-1.5">
             <button
               type="button"
@@ -217,6 +226,7 @@ export default function ArchiveTree({
           >
             Borrar sección
           </button>
+          </>)}
         </div>
       )}
     </section>

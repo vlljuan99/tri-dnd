@@ -69,7 +69,7 @@ export const SFX_EVENTS = [
     key: 'dice.fumble',
     group: 'dados',
     label: 'Pifia (1 natural)',
-    hint: 'Aquí es donde acabará el "BRUH" de Dani.',
+    hint: 'Sonido de pifia ("BRUH" configurado; usa la síntesis si no hay sample).',
     gain: 0.5,
     recipe: { kind: 'tone', duration: 0.55, wave: 'sawtooth', from: 220, to: 70, attack: 0.01, decay: 0.5 },
   },

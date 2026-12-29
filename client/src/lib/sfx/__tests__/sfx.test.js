@@ -49,6 +49,14 @@ test('las claves desconocidas no existen', () => {
   assert.equal(sfxEvent('no.existe'), null);
 });
 
+test('dice.fumble conserva su configuración sin anunciar una grabación pendiente (#146)', () => {
+  const fumble = sfxEvent('dice.fumble');
+  assert.ok(fumble);
+  assert.equal(fumble.gain, 0.5);
+  assert.equal(fumble.recipe.kind, 'tone');
+  assert.doesNotMatch(fumble.hint, /acabar[aá]|pendiente|grabar/i);
+});
+
 test('los ajustes se guardan y se recuperan acotados', () => {
   const storage = fakeStorage();
   writeSettings(storage, { volume: 0.42, muted: true });

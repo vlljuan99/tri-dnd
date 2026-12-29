@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Vector3 } from 'three';
+import { paintedObstacles } from '../domain/cells.js';
 import { ELEV_STEP } from '../domain/elevation.js';
 import {
   DENSE_WALL_EDGES,
@@ -190,4 +191,11 @@ test('los desniveles de ambos estilos cubren el corte sin pisar la plataforma', 
   }
   const flat = buildElevationGeometry(room({ elevationCells: [[0, 0, -2]] }), 1);
   assert.equal(flat.getAttribute('position'), undefined, 'un foso no levanta paredes');
+});
+
+test('un obstáculo ya pintado no lleva pieza, se señala y la niebla lo calla', () => {
+  const fixture = room({ obstacleCells: [[0, 0], [3, 2]], paintedCells: [[0, 0], [3, 2], [1, 1]] });
+  assert.equal(buildObstacleGeometry(fixture, 1).getAttribute('position')?.count ?? 0, 0);
+  assert.deepEqual(paintedObstacles([fixture]), [{ col: 2, row: 3 }, { col: 5, row: 5 }]);
+  assert.deepEqual(paintedObstacles([{ ...fixture, disabledCells: [[3, 2]] }]), [{ col: 2, row: 3 }]);
 });

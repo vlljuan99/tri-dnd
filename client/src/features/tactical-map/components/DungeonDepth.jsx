@@ -3,7 +3,11 @@ import { useFrame } from '@react-three/fiber';
 import { useReducedMotion } from 'framer-motion';
 import * as THREE from 'three';
 import { mistTexture, RockMaterial } from './BoardMaterials.jsx';
+import { fbm } from '../lib/structureGeometry.js';
 import { disabledCellsToSet, cellKey, gridDimensions } from '../domain/cells.js';
+
+const CLIFF_ROWS = 5;
+const CLIFF_STEPS = 3;
 
 // El corte de roca se genera solo en el contorno del suelo recibido. No
 // depende de puertas, obstáculos ni de la forma de salas por descubrir.
@@ -12,18 +16,35 @@ function buildCliffs(map) {
   const blocked = disabledCellsToSet(map.disabledCells);
   const active = (x, z) => x >= 0 && z >= 0 && x < cols && z < rows && !blocked.has(cellKey(x, z));
   const vertices = [], colors = [], uv = [], indices = [];
+  // El desplazamiento depende solo del punto: dos frentes comparten esquina
+  // sin abrir grietas entre ellos.
+  function point(x, y, z) {
+    const swell = Math.min(1, -y * 1.6) * 0.34;
+    return [x + (fbm(x * 1.7, y * 2.3, z * 1.7, 3) - 0.5) * swell, y,
+      z + (fbm(x * 1.7 + 40, y * 2.3, z * 1.7 + 11, 3) - 0.5) * swell];
+  }
   function edge(x, z, dx, dz) {
     const index = vertices.length / 3;
-    for (const side of [0, 1]) {
-      const px = x + dx * side;
-      const pz = z + dz * side;
-      const depth = 1.15 + Math.sin(px * 32 + pz * 73) * 0.34;
-      const shade = 0.32 + Math.sin(px * 7 - pz * 5) * 0.09;
-      vertices.push(px, 0, pz, px, -depth, pz);
-      colors.push(shade, shade * 0.93, shade * 0.82, 0.017, 0.021, 0.032);
-      uv.push(side * 0.45, 0, side * 0.45, depth * 0.29);
+    for (let row = 0; row <= CLIFF_ROWS; row++) {
+      for (let step = 0; step <= CLIFF_STEPS; step++) {
+        const px = x + dx * step / CLIFF_STEPS;
+        const pz = z + dz * step / CLIFF_STEPS;
+        const depth = (1.5 + (fbm(px * 0.9, 3, pz * 0.9, 2) - 0.5) * 1.1) * row / CLIFF_ROWS;
+        vertices.push(...point(px, -depth, pz));
+        // Estratos arriba y roca que se pierde en la oscuridad al bajar.
+        const fall = (1 - row / CLIFF_ROWS) ** 1.5;
+        const shade = (0.16 + fbm(px * 2, depth * 7, pz * 2, 2) * 0.24) * fall;
+        colors.push(shade * 1.02 + 0.002, shade * 0.97 + 0.003, shade * 0.9 + 0.006);
+        uv.push((dx ? px : pz) * 0.5, -depth * 0.5);
+      }
     }
-    indices.push(index, index + 1, index + 2, index + 2, index + 1, index + 3);
+    const line = CLIFF_STEPS + 1;
+    for (let row = 0; row < CLIFF_ROWS; row++) {
+      for (let step = 0; step < CLIFF_STEPS; step++) {
+        const a = index + row * line + step;
+        indices.push(a, a + line, a + 1, a + 1, a + line, a + line + 1);
+      }
+    }
   }
   for (let z = 0; z < rows; z++) {
     for (let x = 0; x < cols; x++) {
@@ -65,7 +86,7 @@ export default function DungeonDepth({ map }) {
   return (
     <>
       <mesh geometry={cliffs} scale={map.gridSize} raycast={() => null}>
-        <RockMaterial vertexColors side={THREE.DoubleSide} />
+        <RockMaterial vertexColors flatShading side={THREE.DoubleSide} />
       </mesh>
       {/* Al fondo del búfer de profundidad, por detrás de todo el tablero.
           No vela pasillos, casillas, texto ni indicadores de alcance. */}
