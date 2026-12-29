@@ -63,6 +63,8 @@ export default function MapEditorPage() {
   const [selection, setSelection] = useState(null); // { type: 'room'|'door', id }
   const [toolId, setToolId] = useState(null); // null = seleccionar
   const [moreOpen, setMoreOpen] = useState(false);
+  const toolIdRef = useRef(toolId);
+  toolIdRef.current = toolId;
   const tool = toolById(toolId);
   const mode = tool?.mode ?? 'select';
   const [template, setTemplate] = useState(ROOM_TEMPLATES[0]);
@@ -208,6 +210,14 @@ export default function MapEditorPage() {
     return template.key === 'libre' ? customSize : { width: template.width, height: template.height };
   }
 
+  // Abre la pieza recién puesta, salvo que mientras se guardaba el DM haya
+  // elegido otra herramienta: esa elección manda.
+  function showPlaced(placed) {
+    if (toolIdRef.current !== toolId) return;
+    setSelection(placed);
+    setToolId(null);
+  }
+
   async function placeRoom(cellPos) {
     if (!activeFloor) return;
     // Sala de la biblioteca de plantillas: se estampa entera (capas, suelo y
@@ -218,8 +228,7 @@ export default function MapEditorPage() {
         x: cellPos.x,
         y: cellPos.y,
       });
-      setSelection({ type: 'room', id: room.id });
-      setToolId(null);
+      showPlaced({ type: 'room', id: room.id });
       return;
     }
     const { width, height } = templateSize();
@@ -231,8 +240,7 @@ export default function MapEditorPage() {
       height,
       name: template.key === 'libre' ? 'Sala sin nombre' : template.label.split(' ')[0],
     });
-    setSelection({ type: 'room', id: room.id });
-    setToolId(null);
+    showPlaced({ type: 'room', id: room.id });
   }
 
   async function placeToken(target) {
@@ -243,7 +251,7 @@ export default function MapEditorPage() {
         x: target.x,
         y: target.y,
       });
-      setSelection({ type: 'token', id: token.id });
+      if (toolIdRef.current === toolId) setSelection({ type: 'token', id: token.id });
       return;
     }
     const boss = CHARACTER_LINKABLE.has(tokenKind) ? bosses.find((b) => b.id === Number(tokenBossId)) : null;
@@ -264,8 +272,7 @@ export default function MapEditorPage() {
       // el selector se pueden saquear y las plantillas ya conservan `loot`.
       loot: tokenKind === 'objeto' ? buildObjectMarkerLoot(tokenItem) : undefined,
     });
-    setSelection({ type: 'token', id: token.id });
-    setToolId(null);
+    showPlaced({ type: 'token', id: token.id });
   }
 
   // Pinta o borra un obstáculo en la casilla pulsada de la sala
@@ -458,8 +465,7 @@ export default function MapEditorPage() {
       kind: fromFloor === toFloor ? 'portal' : 'escalera',
     });
     setDoorDraft(null);
-    setSelection({ type: 'door', id: door.id });
-    setToolId(null);
+    showPlaced({ type: 'door', id: door.id });
   }
 
   const hasRooms = (activeFloor?.rooms.length ?? 0) > 0;

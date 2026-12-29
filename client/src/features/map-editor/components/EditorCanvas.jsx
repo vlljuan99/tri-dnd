@@ -175,6 +175,7 @@ export default function EditorCanvas({
   // Al seleccionar en el móvil la cabecera puede crecer y desplazar el plano
   // antes del clic: el gesto que empezó en una pieza no la deselecciona.
   const pressedPieceRef = useRef(false);
+  const waitingClicksRef = useRef([]);
   // { type: 'room'|'token', id, startX, startY, origX, origY, dx, dy, moved }
   const [drag, setDrag] = useState(null);
   // El trazo se conserva hasta que el guardado agrupado termina para que su
@@ -369,7 +370,20 @@ export default function EditorCanvas({
   function handleCanvasClick(e) {
     // El gesto de pared se resuelve con Pointer Events; se ignora el click
     // sintético que el navegador emite después de soltar mouse o dedo.
-    if (mode === 'wall' || busy || drag?.moved) return;
+    if (mode === 'wall' || drag?.moved) return;
+    if (busy) {
+      // Se guarda la pieza anterior: el clic espera. El segundo de un doble
+      // clic no cuenta, o desharía el primero.
+      if (mode !== 'select' && !(e.detail > 1)) {
+        const rect = svgRef.current.getBoundingClientRect();
+        waitingClicksRef.current.push({
+          mode,
+          x: (e.clientX - rect.left) / cell + bounds.minX,
+          y: (e.clientY - rect.top) / cell + bounds.minY,
+        });
+      }
+      return;
+    }
     const cellPos = eventCell(e);
     const room = roomAt(cellPos);
 
@@ -461,6 +475,20 @@ export default function EditorCanvas({
       onSelect(null);
     }
   }
+
+  // Clics hechos mientras se guardaba, de uno en uno y ya con el plano al día.
+  // Cambiar de herramienta los descarta.
+  useEffect(() => {
+    if (busy) return;
+    waitingClicksRef.current = waitingClicksRef.current.filter((click) => click.mode === mode);
+    const click = waitingClicksRef.current.shift();
+    if (!click) return;
+    const rect = svgRef.current.getBoundingClientRect();
+    handleCanvasClick({
+      clientX: rect.left + (click.x - bounds.minX) * cell,
+      clientY: rect.top + (click.y - bounds.minY) * cell,
+    });
+  }, [busy, mode]);
 
   function startDrag(e, type, id, origX, origY) {
     pressedPieceRef.current = true;
