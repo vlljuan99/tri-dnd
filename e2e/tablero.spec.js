@@ -132,7 +132,7 @@ test('salir o cambiar de tablero guarda lo escrito y borrar pregunta antes', asy
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
-for (const [width, height] of [[390, 844], [768, 1024], [1024, 768]]) {
+for (const [width, height] of [[390, 844], [412, 915], [768, 1024], [1024, 768]]) {
   test(`a ${width} px el panel no tapa las herramientas`, async ({ page, context }) => {
     await page.setViewportSize({ width, height });
     const { url, board, maps, boardId, send } = await createBoard(context);
