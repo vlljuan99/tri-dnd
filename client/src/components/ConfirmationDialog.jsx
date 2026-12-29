@@ -1,10 +1,13 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { matchesRequiredText } from '../lib/confirmations.js';
 
 // Confirmación visual compartida para acciones que cambian la mesa o borran
 // contenido. El texto obligatorio permite proteger operaciones irreversibles
 // sin depender de window.confirm ni de la apariencia del navegador. Con `field`
 // ({ label, initial, maxLength }) pide un texto y lo entrega a onConfirm.
+// Vive en <body>: dentro de un panel con desenfoque, `fixed` no cubriría la
+// pantalla. El foco no sale mientras está abierto y vuelve a su sitio al cerrar.
 export default function ConfirmationDialog({
   open,
   title,
@@ -23,6 +26,7 @@ export default function ConfirmationDialog({
   const [typed, setTyped] = useState('');
   const titleId = useId();
   const descriptionId = useId();
+  const dialogRef = useRef(null);
   const inputRef = useRef(null);
   const cancelRef = useRef(null);
   const onCancelRef = useRef(onCancel);
@@ -32,18 +36,39 @@ export default function ConfirmationDialog({
 
   useEffect(() => {
     if (!open) return undefined;
+    const opener = document.activeElement;
+    return () => {
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return undefined;
     setTyped(field?.initial ?? '');
     const focusId = window.requestAnimationFrame(() => {
       (requiredText || field ? inputRef.current : cancelRef.current)?.focus();
       if (field) inputRef.current?.select();
     });
+    // En captura: lo que haya detrás no debe reaccionar a estas teclas
     function onKeyDown(event) {
-      if (event.key === 'Escape' && !busyRef.current) onCancelRef.current();
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (!busyRef.current) onCancelRef.current();
+      } else if (event.key === 'Tab') {
+        event.stopImmediatePropagation();
+        const stops = [...dialogRef.current.querySelectorAll('input:enabled, button:enabled')];
+        const index = stops.indexOf(document.activeElement);
+        const edge = event.shiftKey ? 0 : stops.length - 1;
+        if (index !== -1 && index !== edge) return;
+        event.preventDefault();
+        (event.shiftKey ? stops.at(-1) : stops[0])?.focus();
+      }
     }
-    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
     return () => {
       window.cancelAnimationFrame(focusId);
-      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keydown', onKeyDown, true);
     };
     // Solo al abrir: `field` llega como objeto nuevo en cada pintado
   }, [open, requiredText]);
@@ -52,9 +77,15 @@ export default function ConfirmationDialog({
   const canConfirm = !busy && (field ? Boolean(typed.trim()) : matchesRequiredText(typed, requiredText));
   const warning = Boolean(field) || tone === 'warning';
 
-  return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-night-950/80 p-4 backdrop-blur-sm">
+  return createPortal(
+    // React sube los eventos del portal a quien lo pinta: se quedan aquí
+    <div
+      onClick={(event) => event.stopPropagation()}
+      onKeyDown={(event) => event.stopPropagation()}
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-night-950/80 p-4 backdrop-blur-sm"
+    >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
@@ -72,6 +103,7 @@ export default function ConfirmationDialog({
           className="space-y-4 p-5"
           onSubmit={(event) => {
             event.preventDefault();
+            event.stopPropagation();
             if (canConfirm) onConfirm(field ? typed.trim() : undefined);
           }}
         >
@@ -136,6 +168,7 @@ export default function ConfirmationDialog({
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { motion, useReducedMotion } from 'framer-motion';
 import { api } from '../api.js';
+import { useDialog } from '../hooks/useDialog.jsx';
 import { applyRacialBonuses, mergeAutomaticSkills, raceAutomaticSkills, restoreWizardDraft, randomBuild, parseStartingEquipment } from '../lib/wizard.js';
 import { deriveWizardPreview, wizardPreviewDeltas, previewCharacter, buildWizardEquipment } from '../lib/wizardPreview.js';
 import { srdCampaignPath } from '../lib/srdCampaign.js';
@@ -61,6 +62,7 @@ async function loadSpellChoices(classIndex, level, campaignId) {
 }
 
 export default function CharacterWizardPage() {
+  const { ask, dialog } = useDialog();
   const { id } = useParams();
   const navigate = useNavigate();
   const reducedMotion = useReducedMotion();
@@ -411,7 +413,12 @@ export default function CharacterWizardPage() {
   }
 
   async function discardDraft() {
-    if (!window.confirm('¿Descartar este borrador? Se perderá todo el progreso.')) return;
+    const accepted = await ask({
+      title: 'Descartar este borrador',
+      description: 'Se perderá todo el progreso.',
+      confirmLabel: 'Descartar borrador',
+    });
+    if (!accepted) return;
     clearTimeout(timerRef.current);
     if (savingRef.current) await savingRef.current;
     pendingRef.current = {};
@@ -506,6 +513,7 @@ export default function CharacterWizardPage() {
 
   return (
     <div className="character-creator min-h-full text-bone">
+      {dialog}
       <div className="sheet-backdrop" aria-hidden="true"><NightScene /></div>
       <div className="wizard-frame">
         <div className="game-frame" aria-hidden="true" />

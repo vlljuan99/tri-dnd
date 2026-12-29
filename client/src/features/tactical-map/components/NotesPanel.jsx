@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../../api.js';
+import { useDialog } from '../../../hooks/useDialog.jsx';
 
 const inputClass =
   'w-full rounded-sm border border-bone/20 bg-night-950 px-2 py-1.5 text-sm text-bone placeholder:text-bone/40 focus:border-gold focus:outline-none';
@@ -15,6 +16,7 @@ function emptyDraft() {
  * excepción, así que este panel solo tiene sentido para tu propio personaje.
  */
 export default function NotesPanel({ characterId, onClose }) {
+  const { ask, dialog } = useDialog();
   const [notes, setNotes] = useState(null);
   const [error, setError] = useState('');
   const [editingId, setEditingId] = useState(null); // null | 'new' | id
@@ -56,7 +58,13 @@ export default function NotesPanel({ characterId, onClose }) {
   }
 
   async function remove(noteId) {
-    if (!window.confirm('¿Borrar esta nota?')) return;
+    const title = notes.find((note) => note.id === noteId)?.title;
+    const accepted = await ask({
+      title: title ? `Borrar «${title}»` : 'Borrar esta nota',
+      description: 'Solo tú la ves, y no se puede recuperar.',
+      confirmLabel: 'Borrar nota',
+    });
+    if (!accepted) return;
     try {
       await api(`/characters/${characterId}/notas/${noteId}`, { method: 'DELETE' });
       setNotes((n) => n.filter((note) => note.id !== noteId));
@@ -67,6 +75,7 @@ export default function NotesPanel({ characterId, onClose }) {
 
   return (
     <div className="hud-context hud-panel absolute left-1/2 z-20 w-[26rem] max-w-[calc(100%-1.5rem)] -translate-x-1/2 rounded-sm border border-gold/30 bg-night-900/95 p-3 text-bone shadow-2xl backdrop-blur">
+      {dialog}
       <div className="mb-2 flex items-center justify-between gap-2">
         <p className="font-display text-sm tracking-wide text-gold">Tus notas de sesión</p>
         <button onClick={onClose} aria-label="Cerrar notas" className="px-1 text-bone/60 hover:text-bone">
