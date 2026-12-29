@@ -11,6 +11,8 @@ import { useRoom } from '../../../store/socket.js';
 // confirma explícitamente el escape hatch para saltar la red.
 export default function WorldMapView({
   campaignId,
+  // Desde un ensayo se corrige la campaña de verdad, donde este mapa tiene otro id
+  workshopId = campaignId,
   world,
   canTravel,
   onTravel,
@@ -31,6 +33,7 @@ export default function WorldMapView({
     world?.maps?.find((map) => map.id === world.currentMapId) ??
     world?.maps?.find((map) => map.id === world.rootMapId) ??
     null;
+  const atlasPath = `/campanas/${workshopId}/taller/atlas${workshopId === campaignId ? `?mapa=${currentMap?.id ?? ''}` : ''}`;
   const locations = currentMap?.locations ?? [];
   const routes = currentMap?.routes ?? [];
   const pings = worldPings.filter((ping) => ping.worldMapId === currentMap?.id);
@@ -110,7 +113,7 @@ export default function WorldMapView({
           )}
           {canTravel && (
             <Link
-              to={`/campanas/${campaignId}/taller/atlas?mapa=${currentMap?.id ?? ''}`}
+              to={atlasPath}
               className="rounded-sm border border-gold/30 px-2.5 py-1 text-xs text-gold hover:bg-gold/10"
             >
               Editar mundo
@@ -315,7 +318,7 @@ export default function WorldMapView({
                 : 'El DM aún no ha preparado el mapa de mundo.'}
             </p>
             {canTravel && (
-              <Link to={`/campanas/${campaignId}/taller/atlas?mapa=${currentMap?.id ?? ''}`} className="mt-2 inline-block text-gold underline">
+              <Link to={atlasPath} className="mt-2 inline-block text-gold underline">
                 Preparar el mapa de mundo
               </Link>
             )}

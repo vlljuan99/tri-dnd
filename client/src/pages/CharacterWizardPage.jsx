@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { motion, useReducedMotion } from 'framer-motion';
 import { api } from '../api.js';
 import { useDialog } from '../hooks/useDialog.jsx';
 import { applyRacialBonuses, mergeAutomaticSkills, raceAutomaticSkills, restoreWizardDraft, randomBuild, parseStartingEquipment } from '../lib/wizard.js';
 import { deriveWizardPreview, wizardPreviewDeltas, previewCharacter, buildWizardEquipment } from '../lib/wizardPreview.js';
+import { resolveCharacterReturn } from '../lib/characterReturn.js';
 import { srdCampaignPath } from '../lib/srdCampaign.js';
 import { uploadCharacterAvatar } from '../lib/characterAvatar.js';
 import { appearance } from '../features/hero-hall/appearance.js';
@@ -68,6 +69,9 @@ export default function CharacterWizardPage() {
   const { ask, dialog } = useDialog();
   const { id } = useParams();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const returnTarget = resolveCharacterReturn(searchParams);
+  const exitTo = returnTarget?.to ?? '/personajes';
   const reducedMotion = useReducedMotion();
 
   const [char, setChar] = useState(null);
@@ -110,7 +114,7 @@ export default function CharacterWizardPage() {
           return;
         }
         if (character.status === 'complete') {
-          navigate(`/personajes/${id}`, { replace: true });
+          navigate(`/personajes/${id}${returnTarget?.search ?? ''}`, { replace: true });
           return;
         }
         const restored = restoreWizardDraft(character);
@@ -412,7 +416,7 @@ export default function CharacterWizardPage() {
   }
 
   async function saveAndExit() {
-    if (await flushNow()) navigate('/personajes');
+    if (await flushNow()) navigate(exitTo);
   }
 
   async function discardDraft() {
@@ -426,7 +430,7 @@ export default function CharacterWizardPage() {
     if (savingRef.current) await savingRef.current;
     pendingRef.current = {};
     await api(`/characters/${id}`, { method: 'DELETE' });
-    navigate('/personajes');
+    navigate(exitTo);
   }
 
   async function finish() {
@@ -459,7 +463,7 @@ export default function CharacterWizardPage() {
         }
       }
       localStorage.removeItem('tridnd_sheet_tutorial_seen');
-      navigate(`/personajes/${id}?tutorial=1`);
+      navigate(returnTarget?.to ?? `/personajes/${id}?tutorial=1`);
     } catch (e) {
       setFinishError(e.message);
     } finally {
@@ -507,7 +511,7 @@ export default function CharacterWizardPage() {
     return (
       <div className="min-h-full bg-night-950 p-6 text-bone">
         <p className="text-blood">{error}</p>
-        <Link to="/personajes" className="text-gold underline">Volver a personajes</Link>
+        <Link to={exitTo} className="text-gold underline">{returnTarget?.label ?? 'Volver a personajes'}</Link>
       </div>
     );
   }

@@ -30,7 +30,7 @@ export default function HubLayout() {
   // en su taller y la escaramuza va directa a su tablero (al editor si nace en
   // blanco, a la mesa si ya viene poblada por un escenario o una plantilla).
   const createCampaign = useCallback(
-    async (campaignType, { name = '', presetId = null, templateId = null, characterId = null, withDm = false } = {}) => {
+    async (campaignType, { name = '', presetId = null, templateId = null, characterId = null, withDm = false, start = null } = {}) => {
       setCreating(true);
       setError('');
       try {
@@ -40,6 +40,7 @@ export default function HubLayout() {
         if (templateId != null) body.templateId = templateId;
         if (characterId != null) body.characterId = characterId;
         if (withDm) body.withDm = true;
+        if (start) body.start = start;
         const { campaign } = await api('/campaigns', { method: 'POST', body });
         const seeded = Boolean(presetId || templateId != null);
         navigate(
@@ -47,7 +48,7 @@ export default function HubLayout() {
             ? seeded
               ? `/campanas/${campaign.id}`
               : `/campanas/${campaign.id}/editor`
-            : `/campanas/${campaign.id}/taller`
+            : `/campanas/${campaign.id}/taller/${start === 'aventura' ? 'atlas' : 'identidad'}`
         );
       } catch (cause) {
         setError(cause.message);

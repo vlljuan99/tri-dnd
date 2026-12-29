@@ -148,7 +148,7 @@ export default function TableControls({
             </section>
           )}
 
-          {isDm && (
+          {(isDm || playerView) && (
             <section aria-label="Visibilidad del tablero">
               <p className="mb-1.5 px-0.5 font-display text-[0.65rem] uppercase tracking-widest text-gold/65">
                 Vista

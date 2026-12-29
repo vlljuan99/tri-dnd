@@ -8,6 +8,9 @@
 - [x] Atlas, fase 3: cinco fondos incluidos, «Empezar aquí» para decidir dónde aparece el grupo y todos los pasos del Taller a la vista en móvil. [Captura](docs/capturas/primeros-minutos.png).
 - [x] CAM7: el bestiario se elige desde Reparto, lo colocado en los tableros aparece ahí solo y el elenco sale primero en el editor. [Captura](docs/capturas/reparto-bestiario.png).
 - [x] CAM12: crear un evento pregunta cuándo y dónde y lo deja activo; también se crea desde la sala, en el editor.
+- [x] CAM8: «Ensayar» abre una copia desechable de la campaña con un héroe de prueba o una copia de un personaje propio; se retoma o se borra, y la real no cambia. [Captura](docs/capturas/ensayo.png).
+- [x] CAM9: una campaña nueva empieza con guía, con la aventura «El faro de Salmuera» o en blanco, siempre con nombre.
+- [x] CAM13: enlace de invitación; el personaje creado desde la mesa queda asignado a ella y se vuelve al terminar.
 
 ## Miniaturas y creador · [#177](https://github.com/vlljuan99/tri-dnd/issues/177)
 

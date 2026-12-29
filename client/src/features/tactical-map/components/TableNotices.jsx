@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useTableCharacter } from '../../../hooks/useTableCharacter.js';
+import { buildMesaReturnSearch } from '../../../lib/characterReturn.js';
+import { startingLevelText } from '../../../lib/startingLevel.js';
 import { api } from '../../../api.js';
 import LevelUpDialog from '../../../components/LevelUpDialog.jsx';
 import { CLASS_NAMES } from '../../../lib/dnd.js';
@@ -76,7 +79,8 @@ export function LevelUpNotice({ characterId }) {
   );
 }
 
-export function ChooseCharacter({ campaignId, startingLevel, onJoined }) {
+export function ChooseCharacter({ campaignId, startingLevel, draft = null, onJoined }) {
+  const table = useTableCharacter(campaignId);
   const [characters, setCharacters] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -99,22 +103,39 @@ export function ChooseCharacter({ campaignId, startingLevel, onJoined }) {
     }
   }
 
+  if (draft) {
+    return (
+      <section aria-label="Tu personaje a medias" className={bar}>
+        <span>«{draft.name}» está a medio crear. Entrará en el tablero cuando lo termines.</span>
+        <Link to={`/personajes/${draft.id}/asistente${buildMesaReturnSearch(campaignId)}`} className={primary}>
+          Seguir creándolo
+        </Link>
+      </section>
+    );
+  }
   if (characters === null) return null;
   return (
     <section aria-label="Elige tu personaje" className="border-b border-gold/30 bg-night-900 px-4 py-3 text-bone">
       <h2 className="font-display text-lg text-gold">¿Con quién juegas?</h2>
       <p className="mt-0.5 text-sm text-bone/70">
-        {characters.length ? 'Elige un personaje para entrar en el tablero.' : 'No tienes personajes libres. Crea uno y elige esta campaña en el primer paso.'}
-        {startingLevel > 1 && ` Esta mesa empieza en nivel ${startingLevel}.`}
+        {characters.length ? 'Elige un personaje para entrar en el tablero.' : 'No tienes personajes libres. Crea uno: quedará asignado a esta mesa y volverás aquí al terminar.'}
+        {startingLevel > 1 && ` ${startingLevelText(startingLevel)}`}
       </p>
-      {error && <p role="alert" className="mt-1 text-sm text-red-300">{error}</p>}
+      {(error || table.error) && <p role="alert" className="mt-1 text-sm text-red-300">{error || table.error}</p>}
       <div className="mt-2 flex flex-wrap items-center gap-2">
         {characters.map((character) => (
           <button key={character.id} type="button" disabled={busy} onClick={() => join(character.id)} className={primary}>
             {character.name} · {[CLASS_NAMES[character.class_index], `nivel ${character.level}`].filter(Boolean).join(' ')}
           </button>
         ))}
-        <Link to="/personajes" className="px-2 py-1.5 text-sm text-gold underline underline-offset-4">Crear personaje</Link>
+        <button
+          type="button"
+          disabled={busy || table.creating}
+          onClick={table.create}
+          className={characters.length ? 'min-h-9 px-2 py-1.5 text-sm text-gold underline underline-offset-4 disabled:opacity-50' : primary}
+        >
+          {table.creating ? 'Creando…' : 'Crear personaje'}
+        </button>
       </div>
     </section>
   );

@@ -7,7 +7,7 @@ import { requireAuth } from '../auth.js';
 import { AVATAR_UPLOADS_DIR } from '../config.js';
 import { extensionForMimeType } from '../utils/uploads.js';
 import { generateAvatarImage } from '../services/avatarImageGeneration.js';
-import { notifyCampaignLevel, notifyCampaignMap, notifyCharacter, notifyCombat, notifyCombatVisual, postSystemMessage } from '../services/liveMap.js';
+import { notifyCampaignLevel, notifyCampaignMap, notifyCampaignMembers, notifyCharacter, notifyCombat, notifyCombatVisual, postSystemMessage } from '../services/liveMap.js';
 import { concentrationConflict } from '../services/concentration.js';
 import { replaceConcentration, resetDeathSaves, startDeathSaves } from '../services/turnEconomy.js';
 import { DEATH_STATES } from '../services/combatLifecycle.js';
@@ -104,6 +104,18 @@ function getOwned(req, res) {
   return row;
 }
 
+const belongsTo = (campaignId, userId) =>
+  Number.isInteger(campaignId) &&
+  // Un ensayo solo tiene sus copias: una ficha de verdad se borraría con él
+  Boolean(
+    db
+      .prepare(
+        `SELECT 1 FROM campaign_members m JOIN campaigns c ON c.id = m.campaign_id
+          WHERE m.campaign_id = ? AND m.user_id = ? AND c.rehearsal_of IS NULL`
+      )
+      .get(campaignId, userId)
+  );
+
 // Solo quien dirige la mesa corrige espacios a mano. En solitario no hay DM.
 function slotAdjuster(row, userId) {
   return row.kind === 'pj' && row.campaign_id && db
@@ -115,29 +127,35 @@ charactersRouter.get('/', (req, res) => {
   const rows = db
     .prepare(`SELECT c.*, f.sets AS miniature_favorites FROM characters c
       LEFT JOIN miniature_favorites f ON f.character_id = c.id
-      WHERE c.user_id = ? ORDER BY c.updated_at DESC`)
+      WHERE c.user_id = ? AND c.rehearsal = 0 ORDER BY c.updated_at DESC`)
     .all(req.user.id);
   res.json({ characters: rows.map(row => serialize(row, req.user.id)) });
 });
 
 charactersRouter.post('/', (req, res) => {
-  const { name, kind, dm_category: dmCategory } = req.body ?? {};
+  const { name, kind, dm_category: dmCategory, campaign_id: campaignId = null } = req.body ?? {};
   const trimmed = typeof name === 'string' ? name.trim().slice(0, 60) : '';
   const isBoss = kind === 'boss';
   const cleanDmCategory = isBoss && DM_CATEGORIES.has(dmCategory) ? dmCategory : isBoss ? 'jefe' : null;
+  // Quien crea su personaje desde una mesa ya lo tiene asignado a ella
+  if (campaignId !== null && !belongsTo(campaignId, req.user.id)) {
+    return res.status(400).json({ error: 'No perteneces a esa campaña' });
+  }
   // Todo PJ nuevo nace como borrador: el cliente debe llevarlo al asistente
   // guiado en vez de abrir la ficha completa vacía. Un jefe/boss no pasa por
   // el asistente (no elige clase/raza del SRD) — nace "completo" y el DM
   // rellena su ficha directamente (stats, avatar, notas).
   const info = db
-    .prepare('INSERT INTO characters (user_id, name, status, kind, dm_category) VALUES (?, ?, ?, ?, ?)')
+    .prepare('INSERT INTO characters (user_id, name, status, kind, dm_category, campaign_id) VALUES (?, ?, ?, ?, ?, ?)')
     .run(
       req.user.id,
       trimmed || (cleanDmCategory === 'enemigo' ? 'Nuevo enemigo' : cleanDmCategory === 'pnj' ? 'Nuevo PNJ' : isBoss ? 'Nuevo jefe' : 'Nuevo personaje'),
       isBoss ? 'complete' : 'draft',
       isBoss ? 'boss' : 'pj',
-      cleanDmCategory
+      cleanDmCategory,
+      campaignId
     );
+  if (campaignId !== null) notifyCampaignMembers(campaignId);
   const row = db.prepare('SELECT * FROM characters WHERE id = ?').get(info.lastInsertRowid);
   res.status(201).json({ character: serialize(row, req.user.id) });
 });
@@ -571,11 +589,11 @@ charactersRouter.put('/:id', (req, res) => {
         error: 'El nivel de un personaje jugador lo fija su campaña: súbelo desde «Subir de nivel»',
       });
     }
+    if (key === 'campaign_id' && row.rehearsal) {
+      return res.status(400).json({ error: 'El personaje de un ensayo no puede cambiar de campaña' });
+    }
     if (key === 'campaign_id' && value !== null) {
-      const member = db
-        .prepare('SELECT 1 FROM campaign_members WHERE campaign_id = ? AND user_id = ?')
-        .get(value, req.user.id);
-      if (!member) return res.status(400).json({ error: 'No perteneces a esa campaña' });
+      if (!belongsTo(value, req.user.id)) return res.status(400).json({ error: 'No perteneces a esa campaña' });
     }
     plainUpdates[key] = value;
     updates.push(`${key} = ?`);
@@ -683,6 +701,11 @@ charactersRouter.put('/:id', (req, res) => {
     db.prepare(`UPDATE characters SET ${updates.join(', ')} WHERE id = ?`).run(...values, row.id);
   })();
   const updated = db.prepare('SELECT * FROM characters WHERE id = ?').get(row.id);
+
+  // La mesa y el Taller ven llegar al personaje sin recargar
+  if (updated.campaign_id && (updated.campaign_id !== row.campaign_id || updated.status !== row.status)) {
+    notifyCampaignMembers(updated.campaign_id);
+  }
 
   if ('hp_current' in plainUpdates && updated.campaign_id) {
     const combatant = db

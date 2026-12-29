@@ -14,6 +14,7 @@ import { announcesTurn, initialCampaignScreen } from '../../../lib/gameContext.j
 import { GameLoading, SceneFade, Sigil } from '../../main-menu/GameArt.jsx';
 import { rememberTable } from '../../main-menu/menu.js';
 import { play } from '../../../lib/sfx/index.js';
+import RehearsalNotice from '../components/RehearsalNotice.jsx';
 import { ChooseCharacter, DefeatNotice, LevelUpNotice } from '../components/TableNotices.jsx';
 
 export default function CampaignGamePage() {
@@ -50,8 +51,18 @@ export default function CampaignGamePage() {
   const combatSummary = useRoom((s) => s.combatSummary);
   const isDm = campaign?.role === 'dm';
   const isSolo = Boolean(campaign?.soloMode);
+  // Desde un ensayo, el Taller y el editor son los de la campaña de verdad
+  const isRehearsal = Boolean(campaign?.rehearsalOf);
+  const workshopId = campaign?.rehearsalOf ?? campaignId;
+  // «Vista de jugador» en un ensayo no es solo mirar: el DM juega con su héroe
+  // con los mandos y los límites de un jugador
+  const seatRole = isRehearsal && playerView ? 'jugador' : campaign?.role;
   const isPlayer = Boolean(campaign) && !isDm && !isSolo;
-  const ownCharacterId = campaignCharacters.find((c) => c.user_id === user?.id)?.id ?? null;
+  // Las fichas de jefes y PNJ también son del DM, pero no son su personaje
+  const ownCharacters = campaignCharacters.filter((c) => c.user_id === user?.id && c.kind === 'pj');
+  // Un personaje a medio crear todavía no juega: la mesa invita a terminarlo
+  const ownCharacterId = ownCharacters.find((c) => c.status !== 'draft')?.id ?? null;
+  const ownDraft = ownCharacters.find((c) => c.status === 'draft') ?? null;
   const playerCount = campaignMembers.filter((m) => m.role === 'jugador').length;
   const activeCombatant = combat.active
     ? combat.combatants.find((c) => c.id === combat.turnId) ?? null
@@ -89,7 +100,7 @@ export default function CampaignGamePage() {
       .then(({ campaign: loadedCampaign, characters, members }) => {
         if (!cancelled) {
           setCampaign(loadedCampaign);
-          if (loadedCampaign.status !== 'draft') rememberTable(user.id, loadedCampaign.id);
+          if (loadedCampaign.status !== 'draft' && !loadedCampaign.rehearsalOf) rememberTable(user.id, loadedCampaign.id);
           setCampaignCharacters(characters ?? []);
           setCampaignMembers(members ?? []);
         }
@@ -130,7 +141,7 @@ export default function CampaignGamePage() {
     moveToken,
   } = useTacticalMap(campaignId, {
     user,
-    role: campaign?.role,
+    role: seatRole,
     enabled: Boolean(campaign),
     version: mapVersion,
     floorId,
@@ -304,9 +315,20 @@ export default function CampaignGamePage() {
   if (campaign?.status === 'draft') {
     if (!isDm) {
       return (
-        <div className="flex h-full flex-col items-center justify-center gap-3 bg-night-950 px-4 text-center text-bone">
-          <p className="font-display text-xl text-gold">Tu DM todavía está preparando {campaign.name}</p>
-          <Link to="/campanas" className="text-gold underline">Volver al hub</Link>
+        <div className="flex h-full flex-col bg-night-950 text-bone">
+          {!ownCharacterId && (
+            <ChooseCharacter
+              campaignId={campaignId}
+              startingLevel={campaign.startingLevel}
+              draft={ownDraft}
+              onJoined={loadCharacters}
+            />
+          )}
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 px-4 text-center">
+            <p className="font-display text-xl text-gold">Tu DM todavía está preparando {campaign.name}</p>
+            {ownCharacterId && <p className="text-sm text-bone/70">Tu personaje ya está en la mesa.</p>}
+            <Link to="/campanas" className="text-gold underline">Volver al hub</Link>
+          </div>
         </div>
       );
     }
@@ -382,7 +404,7 @@ export default function CampaignGamePage() {
               )}
             </span>
           )}
-          {isDm && !isSolo && (
+          {isDm && !isSolo && !isRehearsal && (
             <Link
               to={`/campanas/${campaignId}/taller`}
               className="flex items-center gap-2 border border-gold/40 px-2 py-1.5 font-display text-sm tracking-wide text-[#e2bd82] hover:bg-gold/10"
@@ -406,7 +428,7 @@ export default function CampaignGamePage() {
               <Sigil name="map" size={18} /> Mapa de mundo
             </button>
           )}
-          {isDm && (
+          {isDm && !isRehearsal && (
             <button
               onClick={() => setLive(!isLive)}
               disabled={!isLive && playerCount < 1}
@@ -437,6 +459,7 @@ export default function CampaignGamePage() {
         </div>
       </header>
 
+      {isRehearsal && <RehearsalNotice campaign={campaign} />}
       {directorError && screen !== 'board' && (
         <p className="border-b border-blood/30 bg-blood/10 px-4 py-2 text-sm text-blood">{directorError}</p>
       )}
@@ -455,6 +478,7 @@ export default function CampaignGamePage() {
         <ChooseCharacter
           campaignId={campaignId}
           startingLevel={campaign.startingLevel}
+          draft={ownDraft}
           onJoined={loadCharacters}
         />
       )}
@@ -506,6 +530,7 @@ export default function CampaignGamePage() {
         return (
           <WorldMapView
             campaignId={campaignId}
+            workshopId={workshopId}
             world={world}
             canTravel={isDm && !playerView}
             onTravel={travel}
@@ -604,7 +629,7 @@ export default function CampaignGamePage() {
               )}
               {campaign?.role === 'dm' && (
                 <Link
-                  to={`/campanas/${campaignId}/taller/${hasWorldMap ? 'atlas' : 'mapas'}`}
+                  to={`/campanas/${workshopId}/taller/${hasWorldMap ? 'atlas' : 'mapas'}`}
                   className="rounded-sm bg-gold px-4 py-2 font-display text-sm tracking-wide text-night-950 hover:bg-gold/90"
                 >
                   Crear o elegir tablero →
@@ -612,7 +637,7 @@ export default function CampaignGamePage() {
               )}
               {campaign?.role === 'dm' && (
                 <Link
-                  to={`/campanas/${campaignId}/editor`}
+                  to={`/campanas/${workshopId}/editor`}
                   className="rounded-sm border border-gold/35 px-4 py-2 font-display text-sm text-gold hover:bg-gold/10"
                 >
                   Abrir editor avanzado
@@ -641,7 +666,7 @@ export default function CampaignGamePage() {
         campaignName={campaign.name}
         map={map}
         user={user}
-        role={campaign?.role}
+        role={seatRole}
         savingTokenId={savingTokenId}
         saveError={saveError}
         onMoveToken={moveToken}
@@ -661,7 +686,7 @@ export default function CampaignGamePage() {
             y: Math.floor(world.z / map.gridSize) + (map.origin?.y ?? 0),
           })
         }
-        editorHref={`/campanas/${campaignId}/editor`}
+        editorHref={`/campanas/${workshopId}/editor`}
         showArchive={
           (campaign?.campaignType ?? (campaign?.hasWorldMap ? 'campana' : 'escaramuza')) === 'campana'
         }

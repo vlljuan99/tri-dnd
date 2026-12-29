@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { api } from '../../../api.js';
 import ConfirmationDialog from '../../../components/ConfirmationDialog.jsx';
+import { startingLevelText } from '../../../lib/startingLevel.js';
 import { campaignTypeOf } from '../steps.js';
 import StepShell from './StepShell.jsx';
 
@@ -10,9 +11,12 @@ const inputClass =
   'w-full rounded-sm border border-bone/20 bg-night-950 px-3 py-2 text-sm text-bone placeholder:text-bone/30 focus:border-gold focus:outline-none disabled:opacity-50';
 const labelClass = 'flex flex-col gap-1 text-xs uppercase tracking-wider text-bone/50';
 
+const PLACEHOLDER_NAMES = new Set(['Nueva campaña', 'Nueva escaramuza']);
+
 function formFromCampaign(campaign) {
   return {
-    name: campaign.name ?? '',
+    // El nombre provisional de un borrador no cuenta como elegido
+    name: campaign.status === 'draft' && PLACEHOLDER_NAMES.has(campaign.name) ? '' : campaign.name ?? '',
     description: campaign.description ?? '',
     artStyle: campaign.artStyle ?? '',
     maxPlayers: campaign.maxPlayers == null ? '' : String(campaign.maxPlayers),
@@ -344,8 +348,7 @@ export default function IdentidadStep({ progress }) {
             className={`${inputClass} w-24 font-mono normal-case tracking-normal`}
           />
           <span className="mt-1 block text-xs normal-case tracking-normal text-bone/45">
-            Con el que se crean las fichas nuevas de esta mesa. Después el nivel lo concedes tú por
-            milestone; nadie lo escribe a mano.
+            {startingLevelText(Number(form.startingLevel))} Después, cada nivel lo concedes tú.
           </span>
         </label>
 
@@ -391,7 +394,7 @@ export default function IdentidadStep({ progress }) {
               <span className="font-mono tracking-widest text-bone/70">{campaign.inviteCode}</span>
             </p>
             <p role="status" aria-live="polite" className={`mt-1 text-xs ${statusClass}`}>
-              {SAVE_LABELS[saveStatus]}
+              {isDraft && saveStatus === 'saved' ? 'Todavía sin nombre' : SAVE_LABELS[saveStatus]}
             </p>
           </div>
           <button

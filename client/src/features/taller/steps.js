@@ -8,6 +8,7 @@ export const TALLER_STEPS = [
     id: 'identidad',
     label: 'Identidad',
     hint: 'Nombre, sinopsis y plazas',
+    essential: true,
   },
   {
     id: 'lore',
@@ -24,12 +25,14 @@ export const TALLER_STEPS = [
     id: 'atlas',
     label: 'Atlas',
     hint: 'Mundo, regiones y tableros',
+    essential: true,
     only: 'campana',
   },
   {
     id: 'mapas',
     label: 'Mapas',
     hint: 'Los tableros tácticos',
+    essential: true,
     only: 'escaramuza',
   },
   {
@@ -41,6 +44,7 @@ export const TALLER_STEPS = [
     id: 'jugadores',
     label: 'Jugadores',
     hint: 'Invitación y grupo',
+    essential: true,
   },
 ];
 
@@ -49,8 +53,13 @@ export function campaignTypeOf(campaign) {
   return campaign.campaignType ?? (campaign.hasWorldMap ? 'campana' : 'escaramuza');
 }
 
-/** Pasos visibles para una campaña concreta: una escaramuza no tiene lore ni mundo. */
+/**
+ * Pasos visibles para una campaña concreta: una escaramuza no tiene lore ni
+ * mundo. Con la guía van primero los imprescindibles para la primera sesión.
+ */
 export function stepsForCampaign(campaign) {
   const type = campaignTypeOf(campaign);
-  return TALLER_STEPS.filter((step) => !step.only || step.only === type);
+  const steps = TALLER_STEPS.filter((step) => !step.only || step.only === type);
+  if (!campaign?.guided) return steps;
+  return [...steps.filter((step) => step.essential), ...steps.filter((step) => !step.essential)];
 }

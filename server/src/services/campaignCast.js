@@ -42,9 +42,9 @@ export function campaignCast(campaignId, dmUserId) {
   const characters = db
     .prepare(
       `SELECT id, name, level, hp_max, ac, avatar_path, campaign_id, dm_category
-       FROM characters WHERE user_id = ? AND kind = 'boss' ORDER BY name`
+       FROM characters WHERE user_id = ? AND kind = 'boss' AND (rehearsal = 0 OR campaign_id = ?) ORDER BY name`
     )
-    .all(dmUserId)
+    .all(dmUserId, campaignId)
     .map((c) => ({
       id: c.id,
       name: c.name,

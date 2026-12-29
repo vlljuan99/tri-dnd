@@ -461,7 +461,8 @@ export default function TacticalMap({
   // personaje jugable son de su jugador. En el turno de un PJ, el DM solo ve
   // una barra mínima con "Saltar turno" (por si el jugador está ausente); en
   // el de un enemigo/NPC, sí ve su HUD para jugarlo.
-  const dmOnPjTurn = isDm && combat.active && activeCombatant?.kind === 'pj';
+  // Si el PJ es suyo (en un ensayo), su jugador es el propio DM.
+  const dmOnPjTurn = isDm && combat.active && activeCombatant?.kind === 'pj' && activeCombatant.characterId !== ownCharacterId;
   const hudCombatant = isDm ? (dmOnPjTurn ? null : activeCombatant ?? myCombatant) : myCombatant;
   const hudCharacterId = hudCombatant?.characterId ?? null;
   const hudToken = hudCharacterId
@@ -1823,6 +1824,7 @@ export default function TacticalMap({
           target={interactTarget.target}
           campaignId={campaignId}
           characterId={ownCharacterId}
+          seatQuery={map.seatQuery}
           combat={combat}
           onLooted={reloadHudCharacter}
           onClose={() => setInteractTarget(null)}

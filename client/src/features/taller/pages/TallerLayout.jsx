@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { Fragment, useCallback, useState } from 'react';
 import {
   Link,
   NavLink,
@@ -7,6 +7,8 @@ import {
   useNavigate,
   useParams,
 } from 'react-router-dom';
+import { api } from '../../../api.js';
+import RehearsalDialog from '../components/RehearsalDialog.jsx';
 import { useTallerProgress } from '../hooks/useTallerProgress.js';
 import { campaignTypeOf, stepsForCampaign } from '../steps.js';
 
@@ -56,6 +58,8 @@ export default function TallerLayout() {
   const progress = useTallerProgress(campaignId);
   const { campaign, statuses, readiness, error, loading } = progress;
   const navigate = useNavigate();
+  const [rehearsing, setRehearsing] = useState(false);
+  const [guideError, setGuideError] = useState('');
 
   const guardedNavigation = useCallback(
     (event, destination) => {
@@ -95,15 +99,36 @@ export default function TallerLayout() {
   if (campaign.role !== 'dm') {
     return <Navigate to={`/campanas/${campaignId}`} replace />;
   }
+  // Un ensayo no se prepara: las correcciones van a la campaña de verdad
+  if (campaign.rehearsalOf) {
+    return <Navigate to={`/campanas/${campaign.rehearsalOf}/taller`} replace />;
+  }
 
   const steps = stepsForCampaign(campaign);
   const doneCount = steps.filter((step) => statuses[step.id] === 'done').length;
   const startedCount = steps.filter((step) => statuses[step.id] === 'started').length;
   const isCampaign = campaignTypeOf(campaign) === 'campana';
 
+  // Lo que quede por guardar entra en la copia
+  async function openRehearsal() {
+    if (await progress.prepareNavigation()) setRehearsing(true);
+  }
+
+  async function toggleGuide() {
+    setGuideError('');
+    try {
+      const { campaign: updated } = await api(`/campaigns/${campaignId}`, {
+        method: 'PATCH',
+        body: { guided: !campaign.guided },
+      });
+      progress.updateCampaign((current) => ({ ...current, guided: updated.guided }));
+    } catch (cause) {
+      setGuideError(cause.message);
+    }
+  }
+
   const stepItem = (step, index) => (
     <NavLink
-      key={step.id}
       to={`/campanas/${campaignId}/taller/${step.id}`}
       onClick={(event) =>
         guardedNavigation(event, `/campanas/${campaignId}/taller/${step.id}`)
@@ -185,7 +210,25 @@ export default function TallerLayout() {
           aria-label="Pasos del taller"
           className="grid grid-cols-3 gap-1 px-2 py-1.5 md:flex lg:flex-1 lg:flex-col lg:overflow-y-auto lg:py-2"
         >
-          {steps.map(stepItem)}
+          {steps.map((step, index) => (
+            <Fragment key={step.id}>
+              {campaign.guided && (index === 0 || step.essential !== steps[index - 1].essential) && (
+                <h2 className="col-span-full shrink-0 px-1.5 pt-1 font-display text-xs text-gold/80 md:self-center lg:self-auto lg:px-3 lg:pt-2">
+                  {step.essential ? 'Para la primera sesión' : 'Opcional'}
+                </h2>
+              )}
+              {stepItem(step, index)}
+            </Fragment>
+          ))}
+          <button
+            type="button"
+            onClick={toggleGuide}
+            // En móvil esa línea se la quita al paso: ahí solo sale para cerrar la guía
+            className={`col-span-full shrink-0 px-1.5 py-1 text-left text-xs text-bone/55 underline underline-offset-2 hover:text-bone lg:block lg:px-3 lg:py-2 ${campaign.guided ? '' : 'hidden'}`}
+          >
+            {campaign.guided ? 'Ocultar la guía' : 'Separar lo imprescindible'}
+          </button>
+          {guideError && <p role="alert" className="col-span-full px-3 text-xs text-red-300">{guideError}</p>}
         </nav>
 
         <div className="hidden border-t border-gold/15 p-3 lg:block">
@@ -196,6 +239,13 @@ export default function TallerLayout() {
           >
             Abrir la mesa de juego →
           </Link>
+          <button
+            type="button"
+            onClick={openRehearsal}
+            className="mt-2 block w-full rounded-sm border border-gold/40 px-3 py-2 text-center font-display text-sm text-gold hover:bg-gold/10"
+          >
+            Ensayar
+          </button>
           <Link
             to="/campanas"
             onClick={(event) => guardedNavigation(event, '/campanas')}
@@ -211,6 +261,8 @@ export default function TallerLayout() {
         <Outlet context={progress} />
       </main>
 
+      {rehearsing && <RehearsalDialog campaign={campaign} onClose={() => setRehearsing(false)} />}
+
       {/* Acceso a la mesa en móvil */}
       <div className="flex items-center justify-between gap-2 border-t border-gold/20 bg-night-900 px-3 py-2 lg:hidden">
         <Link
@@ -220,6 +272,13 @@ export default function TallerLayout() {
         >
           ← Hub
         </Link>
+        <button
+          type="button"
+          onClick={openRehearsal}
+          className="ml-auto rounded-sm border border-gold/40 px-3 py-1.5 font-display text-sm text-gold"
+        >
+          Ensayar
+        </button>
         <Link
           to={`/campanas/${campaignId}`}
           onClick={(event) => guardedNavigation(event, `/campanas/${campaignId}`)}

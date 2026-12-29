@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
+import { isInvitation } from '../lib/invitation.js';
 import { useAuth } from '../store/auth.js';
 import { GameTitle, NightScene, SceneFade } from '../features/main-menu/GameArt.jsx';
 
@@ -10,6 +11,7 @@ const inputClass =
 
 export default function AuthPage() {
   const { state } = useLocation();
+  const destination = isInvitation(state?.destination) ? state.destination : '/';
   const reduced = useReducedMotion();
   const [mode, setMode] = useState(state?.register ? 'register' : 'login');
   const [username, setUsername] = useState('');
@@ -30,7 +32,7 @@ export default function AuthPage() {
       } else {
         await register(username, displayName, password);
       }
-      navigate('/');
+      navigate(destination);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -46,6 +48,11 @@ export default function AuthPage() {
           <GameTitle />
         </Link>
         <div className="border border-gold/70 bg-[#080f16]/95 p-6 shadow-2xl outline outline-gold/35 outline-offset-[-6px]">
+          {destination !== '/' && (
+            <p className="mb-4 text-sm text-bone/85">
+              Te han invitado a una mesa. Entra o crea tu cuenta y te llevamos a ella.
+            </p>
+          )}
           <div className="mb-5 flex gap-1 border-b border-gold/30">
             {[
               ['login', 'Entrar'],
