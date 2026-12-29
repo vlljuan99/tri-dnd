@@ -1,7 +1,6 @@
-// Los mutadores del Archivo recargan todos los nodos para conservar un único
-// contrato con el backend. Estas funciones separan los valores editables de la
-// respuesta remota y permiten conservarlos cuando la misma entidad vuelve con
-// una referencia de objeto nueva.
+// Borradores editables del Archivo y lo que se envía al guardarlos. El resumen
+// (`snapshot`) sale de lo que se envía, para que un espacio final no cuente como
+// cambio.
 
 export function entryDraftFrom(entry) {
   return {
@@ -22,13 +21,30 @@ export function blockDraftFrom(block) {
   };
 }
 
-export function keepDraftOnRefresh(currentDraft, currentEntityId, nextEntity, createDraft) {
-  const nextId = nextEntity?.id ?? null;
-  return currentEntityId === nextId ? currentDraft : createDraft(nextEntity);
+export function entryBody(draft) {
+  return {
+    title: draft.title.trim(),
+    summary: draft.summary.trim(),
+    parentId: draft.parentId === '' || draft.parentId == null ? null : Number(draft.parentId),
+    visibility: draft.visibility,
+    icon: draft.icon || null,
+  };
 }
 
-export function blockDraftAfterPrivateUpload(currentDraft) {
-  // La subida privada limpia la URL en el servidor, pero no debe borrar el pie,
-  // el texto alternativo ni cualquier nota que el DM aún no haya guardado.
-  return { ...currentDraft, url: '' };
+export const entrySnapshot = (draft) => JSON.stringify(entryBody(draft));
+
+export function blockBody(draft) {
+  return {
+    content: draft.content ?? '',
+    url: (draft.url ?? '').trim(),
+    caption: draft.caption ?? '',
+    altText: draft.altText ?? '',
+  };
+}
+
+export const blockSnapshot = (draft) => JSON.stringify(blockBody(draft));
+
+export function urlProblem(url) {
+  const clean = (url ?? '').trim();
+  return clean && !/^https?:\/\/./i.test(clean) ? 'La URL debe empezar por http:// o https://' : '';
 }

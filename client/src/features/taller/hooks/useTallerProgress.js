@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../../api.js';
+import { useRoom } from '../../../store/socket.js';
 import { campaignTypeOf } from '../steps.js';
 
 const RESOURCE_KEYS = ['gestion', 'maps', 'eventos', 'world', 'archive'];
@@ -70,7 +71,12 @@ export function computeStatuses({ campaign, members, world, gestion, maps, archi
     mundo: hasWorldLocations ? 'done' : hasWorldImage ? 'started' : 'empty',
     reparto: casted || libraryAssigned ? 'done' : 'empty',
     mapas: hasActiveMap ? 'done' : hasMaps ? 'started' : 'empty',
-    eventos: (eventos?.links ?? []).length > 0 ? 'done' : 'empty',
+    // Un evento colgado donde no puede saltar no completa el paso
+    eventos: (eventos?.links ?? []).some((link) => link.canFire !== false)
+      ? 'done'
+      : (eventos?.links ?? []).length > 0
+        ? 'started'
+        : 'empty',
     jugadores: (members ?? []).some((member) => member.role === 'jugador') ? 'done' : 'empty',
   };
 }
@@ -109,7 +115,7 @@ export function useTallerProgress(campaignId) {
   const loadRequestRef = useRef(0);
   const overviewRequestRef = useRef(0);
   const resourceRequestsRef = useRef(Object.fromEntries(RESOURCE_KEYS.map((key) => [key, 0])));
-  const leaveGuardRef = useRef(null);
+  const leaveGuardsRef = useRef(new Set());
 
   const recompute = useCallback((nextCampaign, nextMembers, nextResources) => {
     if (!nextCampaign || nextCampaign.role !== 'dm') {
@@ -228,6 +234,20 @@ export function useTallerProgress(campaignId) {
     return { campaign: loaded, members: loadedMembers, characters: loadedCharacters };
   }, [campaignId, recompute]);
 
+  // Si alguien se une o sale mientras el DM prepara, el grupo y la barra de
+  // progreso se ponen al día solos.
+  const joinRoom = useRoom((state) => state.joinRoom);
+  const membersVersion = useRoom((state) => state.membersVersion);
+  const seenMembersVersion = useRef(membersVersion);
+  useEffect(() => {
+    joinRoom(campaignId);
+  }, [campaignId, joinRoom]);
+  useEffect(() => {
+    if (seenMembersVersion.current === membersVersion) return;
+    seenMembersVersion.current = membersVersion;
+    refreshOverview().catch(() => {});
+  }, [membersVersion, refreshOverview]);
+
   const updateResource = useCallback(
     (resource, valueOrUpdater) => {
       assertResource(resource);
@@ -258,20 +278,17 @@ export function useTallerProgress(campaignId) {
     [campaignId, updateResource]
   );
 
-  // Identidad registra aquí su flush. Los enlaces propios del Taller lo
+  // Los pasos con autoguardado registran aquí su flush. Los enlaces propios del Taller lo
   // esperan antes de cambiar de paso; otros pasos no pagan coste adicional.
   const registerLeaveGuard = useCallback((guard) => {
-    leaveGuardRef.current = guard;
-    return () => {
-      if (leaveGuardRef.current === guard) leaveGuardRef.current = null;
-    };
+    leaveGuardsRef.current.add(guard);
+    return () => leaveGuardsRef.current.delete(guard);
   }, []);
 
   const prepareNavigation = useCallback(async () => {
-    const guard = leaveGuardRef.current;
-    if (!guard) return true;
     try {
-      return (await guard()) !== false;
+      const results = await Promise.all([...leaveGuardsRef.current].map((guard) => guard()));
+      return results.every((result) => result !== false);
     } catch {
       return false;
     }

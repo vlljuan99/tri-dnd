@@ -20,6 +20,7 @@ import {
   evictCampaignMember,
   notifyBestiary,
   notifyCampaignLevel,
+  notifyCampaignMembers,
   notifyCampaignWorld,
   reactToMovement,
 } from '../services/liveMap.js';
@@ -33,6 +34,7 @@ import { pendingCorrections } from '../services/levelCorrections.js';
 import { restCampaign, setCampaignClock } from '../services/rest.js';
 import { movementRoute, pathInView } from '../services/movementRoute.js';
 import { previewOpportunities, queueOpportunityAttacks } from '../services/opportunityAttacks.js';
+import { eventFitsTarget } from '../rules/eventTargets.js';
 import { fireRevealEvents } from '../services/events.js';
 import { resolveFluidMovement } from '../services/fluidEffects.js';
 import { resolveHazardMovement } from '../services/hazardZones.js';
@@ -356,6 +358,7 @@ campaignsRouter.post('/join', (req, res) => {
     row.id,
     req.user.id
   );
+  notifyCampaignMembers(row.id);
   res.status(201).json({ campaign: serializeCampaign(row, 'jugador', req.user.id) });
 });
 
@@ -791,6 +794,7 @@ function removePlayerFromCampaign(row, userId) {
   })();
 
   evictCampaignMember(row.id, userId);
+  notifyCampaignMembers(row.id);
   notifyCombat(row.id);
   notifyCampaignMap(row.id);
   return { ok: true, playerCount: countPlayers(row.id) };
@@ -1027,6 +1031,8 @@ campaignsRouter.get('/:id/eventos', (req, res) => {
                   ? routeTargetLabel(l)
                   : 'Ruta borrada'
               : 'Toda la campaña',
+      // Enlaces antiguos, o cuyo evento cambió de disparador después
+      canFire: eventFitsTarget(l.trigger_kind, l.target_type),
       fired: Boolean(l.fired),
       lastFiredRound: l.last_fired_round,
     })),
@@ -1049,6 +1055,14 @@ campaignsRouter.post('/:id/eventos', (req, res) => {
   const event = db.prepare('SELECT id, trigger_kind FROM dm_events WHERE id = ? AND user_id = ?').get(eventId, req.user.id);
   if (!event) return res.status(404).json({ error: 'Evento no encontrado' });
   if (!EVENT_TARGET_TYPES.has(targetType)) return res.status(400).json({ error: 'Destino no válido' });
+  if (!eventFitsTarget(event.trigger_kind, targetType)) {
+    return res.status(400).json({
+      error:
+        targetType === 'ruta'
+          ? 'Los eventos automáticos de ruta deben usar el disparador de viaje'
+          : 'Ese evento salta al revelarse una sala, al llegar a una ubicación o al recorrer una ruta: elige uno de esos sitios',
+    });
+  }
 
   let cleanTargetId = null;
   if (targetType === 'sala') {
@@ -1077,9 +1091,6 @@ campaignsRouter.post('/:id/eventos', (req, res) => {
     if (!location) return res.status(400).json({ error: 'Ubicación no válida' });
     cleanTargetId = location.id;
   } else if (targetType === 'ruta') {
-    if (event.trigger_kind !== 'revelar') {
-      return res.status(400).json({ error: 'Los eventos automáticos de ruta deben usar el disparador de viaje' });
-    }
     const route = db
       .prepare('SELECT id FROM world_routes WHERE id = ? AND campaign_id = ?')
       .get(targetId, campaign.id);

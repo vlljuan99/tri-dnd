@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ArchiveTree from './ArchiveTree.jsx';
 import ArchiveEntryList from './ArchiveEntryList.jsx';
 import ArchiveEntryEditor from './ArchiveEntryEditor.jsx';
@@ -13,7 +13,7 @@ const paneButton = (active) =>
 // El área de trabajo del Archivo (árbol de secciones, entradas y editor o
 // visor), sin cabecera propia: se embebe en el paso «Lore y trama» del
 // taller del DM y en las Crónicas de campaña del jugador.
-export default function ArchiveWorkspace({ campaignId, canEdit, initialData = null, onData = null }) {
+export default function ArchiveWorkspace({ campaignId, canEdit, initialData = null, onData = null, registerGuard = null }) {
   const archive = useCampaignArchive(campaignId, { initialData, onData });
   const [selectedSectionId, setSelectedSectionId] = useState(null);
   const [selectedEntryId, setSelectedEntryId] = useState(null);
@@ -22,6 +22,22 @@ export default function ArchiveWorkspace({ campaignId, canEdit, initialData = nu
   const [searchLoading, setSearchLoading] = useState(false);
   const [mobilePane, setMobilePane] = useState('secciones');
   const initialSelectionDone = useRef(false);
+  const selectedEntryIdRef = useRef(null);
+  selectedEntryIdRef.current = selectedEntryId;
+
+  // Guardados pendientes de la cabecera y de cada bloque abierto
+  const guardsRef = useRef(new Set());
+  const addGuard = useCallback((guard) => {
+    guardsRef.current.add(guard);
+    return () => guardsRef.current.delete(guard);
+  }, []);
+  const flushAll = useCallback(async () => {
+    const results = await Promise.all([...guardsRef.current].map((guard) => guard()));
+    const saved = results.every(Boolean);
+    if (!saved) setMobilePane('editor');
+    return saved;
+  }, []);
+  useEffect(() => registerGuard?.(flushAll), [flushAll, registerGuard]);
 
   const sections = useMemo(() => {
     const rows = archive.nodes.filter((node) => node.type === 'seccion' || node.kind === 'seccion');
@@ -127,6 +143,7 @@ export default function ArchiveWorkspace({ campaignId, canEdit, initialData = nu
       return;
     }
     const parentId = section.parentId;
+    await flushAll();
     const result = await safe(archive.deleteNode(section.id));
     if (result !== null) {
       setSelectedSectionId(parentId);
@@ -174,13 +191,17 @@ export default function ArchiveWorkspace({ campaignId, canEdit, initialData = nu
     setMobilePane('editor');
   }
 
-  async function patchSelectedEntry(body) {
-    const result = await safe(archive.patchNode(selectedEntryId, body));
-    if (result !== null && Object.hasOwn(body, 'parentId')) setSelectedSectionId(body.parentId);
-    return result;
+  // Puede terminar cuando ya se está en otra entrada; en ese caso no mueve la
+  // selección. Los fallos llegan al autoguardado, que los enseña.
+  async function saveEntry(entry, body) {
+    await archive.patchNode(entry.id, body, { quiet: true });
+    if (body.parentId !== entry.parentId && selectedEntryIdRef.current === entry.id) {
+      setSelectedSectionId(body.parentId);
+    }
   }
 
   async function deleteSelectedEntry() {
+    await flushAll();
     const result = await safe(archive.deleteNode(selectedEntryId));
     if (result !== null) {
       setSelectedEntryId(null);
@@ -295,15 +316,17 @@ export default function ArchiveWorkspace({ campaignId, canEdit, initialData = nu
         <div className={`${mobilePane === 'editor' ? 'block h-full' : 'hidden'} min-h-0 min-w-0 overflow-hidden lg:block lg:h-full`}>
           {canEdit ? (
             <ArchiveEntryEditor
+              key={selectedEntry?.id ?? 'ninguna'}
               entry={selectedEntry}
               sections={sections}
               busy={archive.busy}
               privateImageUrl={archive.privateImageUrl}
-              onPatchEntry={patchSelectedEntry}
+              onSaveEntry={saveEntry}
+              registerGuard={addGuard}
               onDeleteEntry={deleteSelectedEntry}
               onCreateBlock={(body) => safe(archive.createBlock(selectedEntryId, body))}
-              onPatchBlock={(blockId, body) => safe(archive.patchBlock(blockId, body))}
-              onDeleteBlock={(blockId) => safe(archive.deleteBlock(blockId))}
+              onSaveBlock={(blockId, body) => archive.patchBlock(blockId, body, { quiet: true })}
+              onDeleteBlock={(blockId) => flushAll().then(() => safe(archive.deleteBlock(blockId)))}
               onMoveBlock={(blockId, body) => safe(archive.moveBlock(blockId, body))}
               onUploadImage={(blockId, file) => safe(archive.uploadBlockImage(blockId, file))}
               referenceEntries={entries}

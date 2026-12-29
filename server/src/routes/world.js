@@ -127,7 +127,9 @@ function listLocations(campaignId) {
     .all(campaignId);
 }
 
-function serializeLocation(l) {
+// Los totales del tablero solo van al DM: al jugador le dirían que hay salas
+// que aún no ha descubierto.
+function serializeLocation(l, isDm) {
   return {
     id: l.id,
     worldMapId: l.world_map_id,
@@ -140,8 +142,12 @@ function serializeLocation(l) {
     visited: Boolean(l.visited),
     mapId: l.map_id ?? null,
     mapName: l.map_id ? l.map_name : null,
-    floorCount: l.map_id ? l.floor_count : 0,
-    roomCount: l.map_id ? l.room_count : 0,
+    ...(isDm
+      ? {
+          floorCount: l.map_id ? l.floor_count : 0,
+          roomCount: l.map_id ? l.room_count : 0,
+        }
+      : {}),
     targetMapId: l.target_world_map_id ?? null,
     targetMapName: l.target_world_map_id ? l.target_map_name : null,
   };
@@ -192,7 +198,7 @@ function serializeWorld(campaign, role) {
         parent: parent
           ? { locationId: parent.id, locationName: parent.name, mapId: parent.world_map_id }
           : null,
-        locations: visible.filter((l) => l.world_map_id === m.id).map(serializeLocation),
+        locations: visible.filter((l) => l.world_map_id === m.id).map((l) => serializeLocation(l, isDm)),
         routes: visibleRoutes.filter((route) => route.world_map_id === m.id).map(serializeRoute),
       };
     }),

@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
+import SaveStatus from '../../../components/SaveStatus.jsx';
+import { useAutosave } from '../../../hooks/useAutosave.js';
 import MediaPreview from './MediaPreview.jsx';
 import MarkdownEditor from './MarkdownEditor.jsx';
 import {
-  blockDraftAfterPrivateUpload,
+  blockBody,
   blockDraftFrom,
-  keepDraftOnRefresh,
+  blockSnapshot,
+  urlProblem,
 } from '../lib/drafts.js';
 
 const inputClass =
@@ -29,47 +32,53 @@ export default function ArchiveBlockCard({
   onDelete,
   onMove,
   onUpload,
+  registerGuard,
   referenceEntries = [],
   currentEntryId,
   onNavigateReference,
 }) {
-  const [draft, setDraft] = useState(() => blockDraftFrom(block));
-  const [saving, setSaving] = useState(false);
   const fileRef = useRef(null);
-  const activeBlockIdRef = useRef(block.id);
+  const uploadingRef = useRef(false);
+  // Con una imagen subida, la URL no se autoguarda: guardarla borra la subida,
+  // y una dirección a medio escribir no puede hacer eso sola.
+  const [replacementUrl, setReplacementUrl] = useState('');
+  const [replaceError, setReplaceError] = useState('');
 
-  useEffect(() => {
-    setDraft((current) => keepDraftOnRefresh(current, activeBlockIdRef.current, block, blockDraftFrom));
-    activeBlockIdRef.current = block.id;
-  }, [block]);
-
-  const set = (key, value) => setDraft((current) => ({ ...current, [key]: value }));
-  const changed = ['content', 'url', 'caption', 'altText'].some((key) => (draft[key] ?? '') !== (block[key] ?? ''));
-
-  async function save() {
-    const body = {
-      type: block.type,
-      content: draft.content ?? '',
-      url: draft.url?.trim() ?? '',
-      caption: draft.caption ?? '',
-      altText: draft.altText ?? '',
-    };
-    setSaving(true);
-    try {
-      const result = await onSave(body);
-      if (result?.block) setDraft(blockDraftFrom(result.block));
-    } finally {
-      setSaving(false);
-    }
-  }
+  const { draft, change, status, flush } = useAutosave({
+    source: blockDraftFrom(block),
+    snapshot: blockSnapshot,
+    validate: (value) => (block.hasPrivateImage ? '' : urlProblem(value.url)),
+    save: (value) => {
+      const { url, ...rest } = blockBody(value);
+      const keepsUpload = block.hasPrivateImage || uploadingRef.current;
+      return onSave({ type: block.type, ...rest, ...(keepsUpload ? {} : { url }) });
+    },
+    registerGuard,
+  });
+  const set = (key, value) => change({ [key]: value });
 
   async function upload(file) {
     if (!file) return;
+    await flush();
+    uploadingRef.current = true;
     try {
       const result = await onUpload(file);
-      if (result?.block) setDraft((current) => blockDraftAfterPrivateUpload(current));
+      if (result?.block) change({ url: '' });
     } finally {
+      uploadingRef.current = false;
       if (fileRef.current) fileRef.current.value = '';
+    }
+  }
+
+  async function replaceUpload() {
+    const problem = urlProblem(replacementUrl);
+    setReplaceError(problem);
+    if (problem) return;
+    try {
+      await onSave({ url: replacementUrl.trim() });
+      setReplacementUrl('');
+    } catch (error) {
+      setReplaceError(error.message);
     }
   }
 
@@ -137,8 +146,10 @@ export default function ArchiveBlockCard({
                 <input
                   type="url"
                   maxLength={2048}
-                  value={draft.url ?? ''}
-                  onChange={(event) => set('url', event.target.value)}
+                  value={block.hasPrivateImage ? replacementUrl : draft.url ?? ''}
+                  onChange={(event) =>
+                    block.hasPrivateImage ? setReplacementUrl(event.target.value) : set('url', event.target.value)
+                  }
                   placeholder="https://…"
                   className={inputClass}
                 />
@@ -184,9 +195,20 @@ export default function ArchiveBlockCard({
               </label>
             </div>
             {block.hasPrivateImage && (
-              <p className="text-xs text-sage">
-                La imagen subida es privada. Si guardas una URL externa, esa URL sustituirá la subida.
-              </p>
+              <div className="flex flex-wrap items-center gap-2 text-xs text-sage">
+                <p>La imagen subida es privada. Una URL externa la sustituye y borra la subida.</p>
+                {replacementUrl.trim() && (
+                  <button
+                    type="button"
+                    onClick={replaceUpload}
+                    disabled={busy}
+                    className="rounded-sm border border-ochre/40 px-2 py-1 text-ochre hover:bg-ochre/10 disabled:opacity-40"
+                  >
+                    Sustituir por esta URL
+                  </button>
+                )}
+                {replaceError && <p className="text-blood">{replaceError}</p>}
+              </div>
             )}
           </>
         )}
@@ -246,24 +268,8 @@ export default function ArchiveBlockCard({
 
         {block.type !== 'texto' && <MediaPreview block={previewBlock} privateImageUrl={privateImageUrl} />}
 
-        <div className="flex items-center justify-end gap-2 border-t border-bone/10 pt-2">
-          {changed && <span className="mr-auto text-xs text-ochre">Cambios sin guardar</span>}
-          <button
-            type="button"
-            onClick={() => setDraft(blockDraftFrom(block))}
-            disabled={!changed || saving}
-            className="rounded-sm border border-bone/20 px-3 py-1.5 text-xs text-bone/60 hover:text-bone disabled:opacity-30"
-          >
-            Descartar
-          </button>
-          <button
-            type="button"
-            onClick={save}
-            disabled={!changed || busy || saving}
-            className="rounded-sm bg-gold px-3 py-1.5 font-display text-xs tracking-wide text-night-950 hover:bg-gold/90 disabled:opacity-35"
-          >
-            {saving ? 'Guardando…' : 'Guardar bloque'}
-          </button>
+        <div className="border-t border-bone/10 pt-2">
+          <SaveStatus status={status} />
         </div>
       </div>
     </article>

@@ -78,3 +78,10 @@ test('la primera sesión exige simultáneamente mapa activo y jugador', () => {
   assert.equal(ready.activeMap.name, 'Cripta');
   assert.deepEqual(ready.missing, []);
 });
+
+test('Eventos no se completa con un evento que no puede saltar', () => {
+  const status = (links) => computeStatuses(progressData({ eventos: { links } })).eventos;
+  assert.equal(status([]), 'empty');
+  assert.equal(status([{ id: 1, canFire: false }]), 'started');
+  assert.equal(status([{ id: 1, canFire: false }, { id: 2, canFire: true }]), 'done');
+});

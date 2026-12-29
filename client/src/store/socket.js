@@ -54,6 +54,8 @@ export const useRoom = create((set, get) => ({
   // Contador que sube cuando el servidor avisa de que el mapa activo cambió;
   // quien muestre el mapa lo observa y vuelve a pedir /mapa-activo
   mapVersion: 0,
+  // Sube cuando alguien se une a la campaña o la deja
+  membersVersion: 0,
   // Igual, pero para el mapa de mundo (viajar, editar ubicaciones): la mesa
   // repide /mundo y, si cambió la ubicación actual, muestra el lore de destino
   worldVersion: 0,
@@ -113,6 +115,7 @@ export const useRoom = create((set, get) => ({
               combat: resp.combat ?? s.combat,
               pendingRolls: resp.pendingRolls ?? [],
               mapVersion: s.mapVersion + 1,
+              membersVersion: s.membersVersion + 1,
             }));
           }
         });
@@ -286,6 +289,7 @@ export const useRoom = create((set, get) => ({
       afterDice(get().campaignId, () => set((s) => ({ mapVersion: s.mapVersion + 1 })))
     );
     socket.on('mundo:actualizado', () => set((s) => ({ worldVersion: s.worldVersion + 1 })));
+    socket.on('campana:miembros', () => set((s) => ({ membersVersion: s.membersVersion + 1 })));
     socket.on('mapa:ping', (ping) => {
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       const entry = { id, createdAt: Date.now(), ...ping };
