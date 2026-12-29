@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../../../api.js';
 import BestiaryBrowser from '../../../components/BestiaryBrowser.jsx';
 import SrdPicker from '../../../components/SrdPicker.jsx';
 import { useMapEditor } from '../hooks/useMapEditor.js';
 import { buildObjectMarkerLoot } from '../lib/objectMarker.js';
 import { applyWallStroke } from '../lib/wallBrush.js';
-import { readMapCreationIntent } from '../lib/mapCreationIntent.js';
 import { FLUID_TYPES, paintFluidCell } from '../../tactical-map/domain/fluids.js';
 import EditorCanvas from '../components/EditorCanvas.jsx';
 import RoomPanel from '../components/RoomPanel.jsx';
@@ -81,16 +80,11 @@ const layerTabButton = (active) =>
 
 export default function MapEditorPage() {
   const { id } = useParams();
-  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const campaignId = Number(id);
-  const {
-    requestedMapId,
-    createMapIntent,
-    requestedMapName,
-    requestedLocationId,
-    returnToWorld,
-  } = readMapCreationIntent(searchParams);
+  const requestedMapId = Number(searchParams.get('mapa')) || null;
+  // Si se entra desde un lugar del Atlas, se vuelve a ese lugar
+  const placeId = Number(searchParams.get('lugar')) || null;
   const [campaign, setCampaign] = useState(null);
   const [campaignError, setCampaignError] = useState('');
 
@@ -108,7 +102,7 @@ export default function MapEditorPage() {
   // el pincel de paredes); 'link' = escalera/portal entre salas o plantas
   // distintas (dos clics)
   const [doorPlacement, setDoorPlacement] = useState('edge');
-  const [newMapName, setNewMapName] = useState(createMapIntent ? requestedMapName : '');
+  const [newMapName, setNewMapName] = useState('');
   const [tokenKind, setTokenKind] = useState('enemigo');
   const [tokenName, setTokenName] = useState('');
   const [terrainCost, setTerrainCost] = useState(2); // coste del pincel de terreno difícil
@@ -128,7 +122,6 @@ export default function MapEditorPage() {
   const [rightPanelOpen, setRightPanelOpen] = useState(false);
   const [showEmptyMapGuide, setShowEmptyMapGuide] = useState(true);
   const uvttInputRef = useRef(null);
-  const createIntentHandledRef = useRef(false);
 
   useEffect(() => {
     api('/characters')
@@ -166,42 +159,6 @@ export default function MapEditorPage() {
       .then(({ campaign: loaded }) => setCampaign(loaded))
       .catch((e) => setCampaignError(e.message));
   }, [campaignId]);
-
-  // Una ubicación del mundo sin tableros ofrece una CTA explícita. Al llegar
-  // desde ella creamos el primer tablero, lo enlazamos y dejamos al DM dentro
-  // del lienzo; la cabecera conserva el camino de vuelta al mundo.
-  useEffect(() => {
-    if (
-      campaign?.role !== 'dm' ||
-      !createMapIntent ||
-      maps === null ||
-      createIntentHandledRef.current
-    ) {
-      return;
-    }
-
-    createIntentHandledRef.current = true;
-    editor
-      .createMap(requestedMapName)
-      .then(async (created) => {
-        if (requestedLocationId) {
-          await api(`/campaigns/${campaignId}/mundo/ubicaciones/${requestedLocationId}`, {
-            method: 'PATCH',
-            body: { mapId: created.id },
-          });
-          flash(`Tablero «${created.name}» creado y enlazado a la ubicación.`);
-        }
-        const nextParams = new URLSearchParams({ mapa: String(created.id) });
-        if (returnToWorld) nextParams.set('volver', 'mundo');
-        navigate(`/campanas/${campaignId}/editor?${nextParams.toString()}`, { replace: true });
-      })
-      .catch(() => {
-        createIntentHandledRef.current = false;
-      });
-    // El objeto editor se recrea en cada render; las dependencias primitivas
-    // describen por completo cuándo debe consumirse esta intención una sola vez.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [campaign?.role, maps, createMapIntent, requestedMapName, requestedLocationId, returnToWorld, campaignId, navigate]);
 
   // Planta activa: la primera del mapa al cargarlo o si la actual desapareció
   useEffect(() => {
@@ -526,10 +483,10 @@ export default function MapEditorPage() {
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-gold/20 bg-night-900 px-4 py-2">
         <div className="flex items-center gap-3">
           <Link
-            to={returnToWorld ? `/campanas/${campaignId}/mundo` : `/campanas/${campaignId}/taller/mapas`}
+            to={placeId ? `/campanas/${campaignId}/taller/atlas?lugar=${placeId}` : `/campanas/${campaignId}/taller/mapas`}
             className="font-display text-sm text-gold/70 hover:text-gold"
           >
-            {returnToWorld ? '← Mapa de mundo' : '← Taller'}
+            {placeId ? '← Atlas' : '← Taller'}
           </Link>
           <h1 className="font-display text-xl tracking-wide text-gold">Editor de mapas</h1>
           <span className="text-sm text-bone/60">{campaign.name}</span>
@@ -1180,67 +1137,61 @@ export default function MapEditorPage() {
                 <div className="w-full max-w-xl rounded-lg border border-gold/20 bg-night-900/55 p-6 text-center shadow-xl shadow-black/15">
                   <p className="text-[0.65rem] uppercase tracking-[0.22em] text-gold/55">Primer paso</p>
                   <h2 className="mt-2 font-display text-2xl text-gold">
-                    {createMapIntent ? `Creando «${requestedMapName}»` : 'Crea tu primer tablero'}
+                    Crea tu primer tablero
                   </h2>
                   <p className="mx-auto mt-2 max-w-md text-sm text-bone/55">
                     Empieza en blanco, importa un UVTT o reutiliza una plantilla. Después podrás añadir salas y llevarlo a la mesa.
                   </p>
-                  {createMapIntent && busy ? (
-                    <p className="mt-5 text-sm text-sage">Creando y enlazando el tablero a la ubicación…</p>
-                  ) : (
-                    <>
-                      <form
-                        className="mx-auto mt-5 flex max-w-md flex-col gap-2 sm:flex-row"
-                        onSubmit={(event) => {
-                          event.preventDefault();
-                          const name = newMapName.trim();
-                          if (!name) return;
-                          editor.createMap(name).catch(() => {});
-                          setNewMapName('');
+                  <form
+                    className="mx-auto mt-5 flex max-w-md flex-col gap-2 sm:flex-row"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      const name = newMapName.trim();
+                      if (!name) return;
+                      editor.createMap(name).catch(() => {});
+                      setNewMapName('');
+                    }}
+                  >
+                    <input
+                      autoFocus
+                      value={newMapName}
+                      maxLength={80}
+                      onChange={(event) => setNewMapName(event.target.value)}
+                      placeholder="Cripta inferior, Taberna del puerto…"
+                      className="min-w-0 flex-1 rounded-sm border border-gold/25 bg-night-950 px-3 py-2 text-sm text-bone placeholder:text-bone/30 focus:border-gold focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={busy || !newMapName.trim()}
+                      className="rounded-sm bg-gold px-4 py-2 font-display text-sm text-night-950 hover:bg-gold/90 disabled:opacity-40"
+                    >
+                      Crear y empezar →
+                    </button>
+                  </form>
+                  <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => uvttInputRef.current?.click()}
+                      className="rounded-sm border border-gold/30 px-3 py-2 text-xs text-gold hover:bg-gold/10 disabled:opacity-40"
+                    >
+                      Importar UVTT
+                    </button>
+                    {mapTemplates.length > 0 && (
+                      <select
+                        value=""
+                        disabled={busy}
+                        onChange={(event) => {
+                          if (event.target.value) editor.createMapFromTemplate(Number(event.target.value)).catch(() => {});
+                          event.target.value = '';
                         }}
+                        className="rounded-sm border border-gold/30 bg-night-950 px-3 py-2 text-xs text-gold focus:border-gold focus:outline-none"
                       >
-                        <input
-                          autoFocus
-                          value={newMapName}
-                          maxLength={80}
-                          onChange={(event) => setNewMapName(event.target.value)}
-                          placeholder="Cripta inferior, Taberna del puerto…"
-                          className="min-w-0 flex-1 rounded-sm border border-gold/25 bg-night-950 px-3 py-2 text-sm text-bone placeholder:text-bone/30 focus:border-gold focus:outline-none"
-                        />
-                        <button
-                          type="submit"
-                          disabled={busy || !newMapName.trim()}
-                          className="rounded-sm bg-gold px-4 py-2 font-display text-sm text-night-950 hover:bg-gold/90 disabled:opacity-40"
-                        >
-                          Crear y empezar →
-                        </button>
-                      </form>
-                      <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => uvttInputRef.current?.click()}
-                          className="rounded-sm border border-gold/30 px-3 py-2 text-xs text-gold hover:bg-gold/10 disabled:opacity-40"
-                        >
-                          Importar UVTT
-                        </button>
-                        {mapTemplates.length > 0 && (
-                          <select
-                            value=""
-                            disabled={busy}
-                            onChange={(event) => {
-                              if (event.target.value) editor.createMapFromTemplate(Number(event.target.value)).catch(() => {});
-                              event.target.value = '';
-                            }}
-                            className="rounded-sm border border-gold/30 bg-night-950 px-3 py-2 text-xs text-gold focus:border-gold focus:outline-none"
-                          >
-                            <option value="">Crear desde plantilla…</option>
-                            {mapTemplates.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-                          </select>
-                        )}
-                      </div>
-                    </>
-                  )}
+                        <option value="">Crear desde plantilla…</option>
+                        {mapTemplates.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                      </select>
+                    )}
+                  </div>
                 </div>
               )}
             </div>

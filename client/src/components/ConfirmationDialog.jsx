@@ -14,6 +14,7 @@ export default function ConfirmationDialog({
   requiredText,
   busy = false,
   tone = 'danger',
+  eyebrow = tone === 'warning' ? 'Cambio visible en la mesa' : 'Acción irreversible',
   onConfirm,
   onCancel,
 }) {
@@ -58,7 +59,7 @@ export default function ConfirmationDialog({
       >
         <div className="border-b border-ochre/25 bg-ochre/10 px-5 py-4">
           <p className="font-mono text-[0.62rem] uppercase tracking-[0.22em] text-ochre">
-            {warning ? 'Cambio visible en la mesa' : 'Acción irreversible'}
+            {eyebrow}
           </p>
           <h2 id={titleId} className="mt-1 font-display text-2xl text-ink">{title}</h2>
         </div>

@@ -49,7 +49,7 @@ export function computeStatuses({ campaign, members, world, gestion, maps, archi
   );
   const worldMaps = world?.maps ?? [];
   const hasWorldImage = worldMaps.some((map) => Boolean(map.imageUrl));
-  const hasWorldLocations = worldMaps.some((map) => (map.locations ?? []).length > 0);
+  const places = worldMaps.flatMap((map) => map.locations ?? []);
   const casted = (gestion?.characters ?? []).some((character) => character.assigned);
   const libraryAssigned = ['objetos', 'hechizos'].some((type) =>
     (gestion?.library?.[type] ?? []).some((entry) => entry.assigned)
@@ -68,7 +68,12 @@ export function computeStatuses({ campaign, members, world, gestion, maps, archi
       campaign.lore?.trim() || objectives.length > 0 || archiveEntries.length > 0
         ? 'done'
         : 'empty',
-    mundo: hasWorldLocations ? 'done' : hasWorldImage ? 'started' : 'empty',
+    // Completo cuando hay al menos un sitio donde jugar
+    atlas: places.some((place) => place.mapId)
+      ? 'done'
+      : places.length > 0 || hasWorldImage || hasMaps
+        ? 'started'
+        : 'empty',
     reparto: casted || libraryAssigned ? 'done' : 'empty',
     mapas: hasActiveMap ? 'done' : hasMaps ? 'started' : 'empty',
     // Un evento colgado donde no puede saltar no completa el paso
@@ -84,12 +89,15 @@ export function computeStatuses({ campaign, members, world, gestion, maps, archi
 // La preparación editorial y la posibilidad de sentarse a jugar son cosas
 // distintas. Esta comprobación se limita a los dos requisitos operativos de
 // una primera sesión: tablero activo y alguien a quien dirigirla.
-export function computeReadiness({ members, maps }) {
+export function computeReadiness({ campaign, members, maps }) {
   const playerCount = (members ?? []).filter((member) => member.role === 'jugador').length;
   const activeMap = (maps ?? []).find((map) => map.isActive) ?? null;
   const missing = [];
 
-  if (!activeMap) missing.push({ id: 'mapas', label: 'lleva un mapa a la mesa' });
+  if (!activeMap) {
+    const step = campaignTypeOf(campaign) === 'campana' ? 'atlas' : 'mapas';
+    missing.push({ id: step, label: 'lleva un tablero a la mesa' });
+  }
   if (playerCount < 1) missing.push({ id: 'jugadores', label: 'invita al menos a un jugador' });
 
   return {
@@ -294,7 +302,7 @@ export function useTallerProgress(campaignId) {
     }
   }, []);
 
-  const readiness = computeReadiness({ members, maps: resources.maps });
+  const readiness = computeReadiness({ campaign, members, maps: resources.maps });
 
   return {
     campaign,

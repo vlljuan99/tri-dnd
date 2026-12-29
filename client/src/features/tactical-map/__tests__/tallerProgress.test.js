@@ -4,6 +4,7 @@ import {
   computeReadiness,
   computeStatuses,
 } from '../../taller/hooks/useTallerProgress.js';
+import { stepsForCampaign } from '../../taller/steps.js';
 
 function progressData(overrides = {}) {
   return {
@@ -18,20 +19,13 @@ function progressData(overrides = {}) {
   };
 }
 
-test('Mundo distingue una imagen empezada de un mundo con ubicaciones completo', () => {
-  const withImage = computeStatuses(
-    progressData({ world: { maps: [{ id: 1, imageUrl: '/mundo.webp', locations: [] }] } })
-  );
-  assert.equal(withImage.mundo, 'started');
-
-  const withLocation = computeStatuses(
-    progressData({
-      world: {
-        maps: [{ id: 1, imageUrl: '/mundo.webp', locations: [{ id: 8, name: 'Puerto' }] }],
-      },
-    })
-  );
-  assert.equal(withLocation.mundo, 'done');
+test('el Atlas está completo cuando hay un lugar donde jugar', () => {
+  const status = (locations, extra) =>
+    computeStatuses(progressData({ world: { maps: [{ id: 1, imageUrl: null, locations }] }, ...extra })).atlas;
+  assert.equal(status([]), 'empty');
+  assert.equal(status([], { maps: [{ id: 2 }] }), 'started');
+  assert.equal(status([{ id: 8, name: 'Puerto', mapId: null }]), 'started');
+  assert.equal(status([{ id: 8, name: 'Puerto', mapId: 2 }]), 'done');
 });
 
 test('Mapas solo está completo cuando uno se ha llevado a la mesa', () => {
@@ -66,8 +60,10 @@ test('la primera sesión exige simultáneamente mapa activo y jugador', () => {
   assert.equal(missingBoth.ready, false);
   assert.deepEqual(
     missingBoth.missing.map((requirement) => requirement.id),
-    ['mapas', 'jugadores']
+    ['atlas', 'jugadores']
   );
+  const skirmish = computeReadiness({ campaign: { campaignType: 'escaramuza' }, members: [], maps: [] });
+  assert.equal(skirmish.missing[0].id, 'mapas');
 
   const ready = computeReadiness({
     members: [{ id: 1, role: 'dm' }, { id: 2, role: 'jugador' }],
@@ -84,4 +80,10 @@ test('Eventos no se completa con un evento que no puede saltar', () => {
   assert.equal(status([]), 'empty');
   assert.equal(status([{ id: 1, canFire: false }]), 'started');
   assert.equal(status([{ id: 1, canFire: false }, { id: 2, canFire: true }]), 'done');
+});
+
+test('la campaña junta mundo y tableros en el Atlas; la escaramuza conserva Mapas', () => {
+  const ids = (campaignType) => stepsForCampaign({ campaignType }).map((step) => step.id);
+  assert.deepEqual(ids('campana'), ['identidad', 'lore', 'reparto', 'atlas', 'eventos', 'jugadores']);
+  assert.deepEqual(ids('escaramuza'), ['identidad', 'reparto', 'mapas', 'eventos', 'jugadores']);
 });

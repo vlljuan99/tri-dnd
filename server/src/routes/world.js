@@ -17,6 +17,17 @@ import {
   sameRoutePair,
 } from '../services/worldRoutes.js';
 import {
+  assertGroupOutside,
+  getParentLocation,
+  getWorldMap,
+  insertPlace,
+  isInside,
+  movePlace,
+  renamePlaceContent,
+  setPlaceContent,
+} from '../services/atlas.js';
+import { PLACE_CONTENTS } from '../rules/atlas.js';
+import {
   snapshotWorldMap,
   instantiateWorldMap,
   replaceWorldMapFromTemplate,
@@ -47,7 +58,7 @@ function requireDm(req, res, next) {
   next();
 }
 
-const LOCATION_KINDS = new Set(['dungeon', 'ciudad', 'campamento', 'evento']);
+const LOCATION_KINDS = new Set(['lugar', 'dungeon', 'ciudad', 'campamento', 'evento']);
 const IMAGE_STYLES = new Set(['region', 'ciudad']);
 
 function getCampaign(campaignId) {
@@ -68,10 +79,6 @@ function ensureRootWorldMap(campaign) {
     .run(campaign.id, 'Mapa de mundo', campaign.world_map_url ?? null);
   db.prepare('UPDATE campaigns SET root_world_map_id = ? WHERE id = ?').run(info.lastInsertRowid, campaign.id);
   return info.lastInsertRowid;
-}
-
-function getWorldMap(campaignId, worldMapId) {
-  return db.prepare('SELECT * FROM world_maps WHERE id = ? AND campaign_id = ?').get(worldMapId, campaignId);
 }
 
 function getLocation(campaignId, locationId) {
@@ -102,13 +109,6 @@ function serializeRoute(route) {
     label: route.label ?? '',
     oneWay: Boolean(route.one_way),
   };
-}
-
-// El padre de un submapa es el pin que salta a él (no hay parent_id en la tabla)
-function getParentLocation(campaignId, worldMapId) {
-  return db
-    .prepare('SELECT * FROM world_locations WHERE campaign_id = ? AND target_world_map_id = ? ORDER BY id LIMIT 1')
-    .get(campaignId, worldMapId);
 }
 
 // Ubicaciones de la campaña con las "especificaciones del tablero" (nombre del
@@ -177,6 +177,24 @@ function serializeWorld(campaign, role) {
   // ocultas), salvo que sea la ubicación actual (viajar allí la revela igualmente)
   const visible = allLocations.filter((l) => isDm || !l.hidden || l.id === currentLocationId);
   const visibleLocationIds = new Set(visible.map((location) => location.id));
+  // Un mapa que cuelga de un lugar oculto, o que el DM aún no ha colocado,
+  // delata por su nombre y su imagen lo que el jugador no debe conocer.
+  const knownMapIds = new Set();
+  const pendingMapIds = [rootId, currentMapId];
+  for (let cursor = currentMapId; cursor != null; ) {
+    const above = getParentLocation(campaign.id, cursor)?.world_map_id ?? null;
+    if (pendingMapIds.includes(above)) break;
+    pendingMapIds.push(above);
+    cursor = above;
+  }
+  while (pendingMapIds.length) {
+    const mapId = pendingMapIds.pop();
+    if (mapId == null || knownMapIds.has(mapId)) continue;
+    knownMapIds.add(mapId);
+    for (const location of visible) {
+      if (location.world_map_id === mapId) pendingMapIds.push(location.target_world_map_id);
+    }
+  }
   // Una arista conectada a un pin oculto también es información oculta: su
   // geometría no debe delatar un destino que el jugador aún no conoce.
   const visibleRoutes = filterRoutesByVisibleLocations(allRoutes, visibleLocationIds);
@@ -188,7 +206,7 @@ function serializeWorld(campaign, role) {
     rootMapId: rootId,
     currentMapId,
     currentLocationId,
-    maps: mapRows.map((m) => {
+    maps: mapRows.filter((m) => isDm || knownMapIds.has(m.id)).map((m) => {
       const parent = m.id === rootId ? null : getParentLocation(campaign.id, m.id);
       return {
         id: m.id,
@@ -417,43 +435,66 @@ function clampPercent(n, fallback) {
   return Math.min(100, Math.max(0, n));
 }
 
-// Un pin no puede saltar a su propio mapa ni a un ancestro (crearía un ciclo
-// al subir con "volver"): se pasea la cadena de padres desde el mapa del pin.
-function wouldCreateCycle(campaignId, locationMapId, targetMapId) {
-  let cursor = locationMapId;
-  const seen = new Set();
-  while (cursor != null && !seen.has(cursor)) {
-    if (cursor === targetMapId) return true;
-    seen.add(cursor);
-    cursor = getParentLocation(campaignId, cursor)?.world_map_id ?? null;
-  }
-  return false;
-}
+const cleanPlaceName = (name) =>
+  (typeof name === 'string' && name.trim().slice(0, 120)) || 'Ubicación sin nombre';
+
+const idOrNull = (value) => (value == null ? null : Number(value));
+const contentTarget = (body) => ({ boardId: idOrNull(body?.boardId), worldMapId: idOrNull(body?.worldMapId) });
 
 worldRouter.post('/ubicaciones', requireDm, (req, res) => {
   const campaign = getCampaign(req.params.campaignId);
   if (!campaign) return res.status(404).json({ error: 'Campaña no encontrada' });
   const rootId = ensureRootWorldMap(campaign);
 
-  const { name, x, y, mapId } = req.body ?? {};
+  const { name, x, y, mapId, contenido, hidden } = req.body ?? {};
   const worldMapId = mapId ?? rootId;
   if (!getWorldMap(campaign.id, worldMapId)) {
     return res.status(400).json({ error: 'Ese mapa de mundo no pertenece a la campaña' });
   }
-  const position =
-    (db.prepare('SELECT MAX(position) AS p FROM world_locations WHERE campaign_id = ?').get(campaign.id).p ?? -1) + 1;
-  db.prepare(
-    'INSERT INTO world_locations (campaign_id, world_map_id, name, x, y, position) VALUES (?, ?, ?, ?, ?, ?)'
-  ).run(
-    campaign.id,
-    worldMapId,
-    typeof name === 'string' && name.trim() ? name.trim().slice(0, 120) : 'Ubicación sin nombre',
-    clampPercent(x, 50),
-    clampPercent(y, 50),
-    position
-  );
+  // El Atlas crea el lugar con lo que hay en él de una sola vez. Sin punto
+  // elegido, se busca un hueco libre.
+  if (contenido !== undefined && !PLACE_CONTENTS.has(contenido)) {
+    return res.status(400).json({ error: 'Tipo de contenido no válido' });
+  }
+  const locationId = db.transaction(() => {
+    const placeId = insertPlace({
+      campaignId: campaign.id,
+      worldMapId,
+      name: cleanPlaceName(name),
+      x: x === undefined ? undefined : clampPercent(x, 50),
+      y: y === undefined ? undefined : clampPercent(y, 50),
+      kind: contenido === 'descripcion' ? 'lugar' : 'dungeon',
+      hidden: hidden === true,
+    });
+    if (contenido !== undefined) {
+      setPlaceContent(getCampaign(campaign.id), getLocation(campaign.id, placeId), contenido, contentTarget(req.body));
+    }
+    return placeId;
+  })();
   notifyCampaignWorld(campaign.id);
-  respondWorld(req, res, 201);
+  res.status(201).json({ locationId, world: serializeWorld(getCampaign(campaign.id), req.membership.role) });
+});
+
+// Qué hay en un lugar: un tablero, otro mapa o solo una descripción
+worldRouter.post('/ubicaciones/:locId/contenido', requireDm, (req, res) => {
+  const campaign = getCampaign(req.params.campaignId);
+  const location = campaign && getLocation(campaign.id, req.params.locId);
+  if (!location) return res.status(404).json({ error: 'Lugar no encontrado' });
+  const { contenido } = req.body ?? {};
+  if (!PLACE_CONTENTS.has(contenido)) return res.status(400).json({ error: 'Tipo de contenido no válido' });
+  db.transaction(() => setPlaceContent(campaign, location, contenido, contentTarget(req.body)))();
+  notifyCampaignWorld(campaign.id);
+  respondWorld(req, res);
+});
+
+// Llevar un lugar a otro mapa con todo lo que contiene
+worldRouter.post('/ubicaciones/:locId/mover', requireDm, (req, res) => {
+  const campaign = getCampaign(req.params.campaignId);
+  const location = campaign && getLocation(campaign.id, req.params.locId);
+  if (!location) return res.status(404).json({ error: 'Lugar no encontrado' });
+  const { removedRoutes } = db.transaction(() => movePlace(campaign, location, Number(req.body?.mapId)))();
+  notifyCampaignWorld(campaign.id);
+  res.json({ removedRoutes, world: serializeWorld(getCampaign(campaign.id), req.membership.role) });
 });
 
 worldRouter.patch('/ubicaciones/:locId', requireDm, (req, res) => {
@@ -467,7 +508,7 @@ worldRouter.patch('/ubicaciones/:locId', requireDm, (req, res) => {
   if (name !== undefined) {
     if (typeof name !== 'string') return res.status(400).json({ error: 'Nombre no válido' });
     sets.push('name = ?');
-    values.push(name.trim().slice(0, 120) || 'Ubicación sin nombre');
+    values.push(cleanPlaceName(name));
   }
   if (x !== undefined) {
     sets.push('x = ?');
@@ -516,7 +557,7 @@ worldRouter.patch('/ubicaciones/:locId', requireDm, (req, res) => {
       if (!getWorldMap(req.params.campaignId, targetWorldMapId)) {
         return res.status(400).json({ error: 'Ese mapa de mundo no pertenece a la campaña' });
       }
-      if (wouldCreateCycle(req.params.campaignId, location.world_map_id, Number(targetWorldMapId))) {
+      if (isInside(req.params.campaignId, location.world_map_id, Number(targetWorldMapId))) {
         return res.status(400).json({ error: 'Ese salto crearía un ciclo entre mapas' });
       }
       const occupied = getParentLocation(req.params.campaignId, targetWorldMapId);
@@ -530,7 +571,10 @@ worldRouter.patch('/ubicaciones/:locId', requireDm, (req, res) => {
   }
 
   if (sets.length) {
-    db.prepare(`UPDATE world_locations SET ${sets.join(', ')} WHERE id = ?`).run(...values, location.id);
+    db.transaction(() => {
+      db.prepare(`UPDATE world_locations SET ${sets.join(', ')} WHERE id = ?`).run(...values, location.id);
+      if (name !== undefined) renamePlaceContent(req.params.campaignId, location, cleanPlaceName(name));
+    })();
   }
   notifyCampaignWorld(req.params.campaignId);
   respondWorld(req, res);
@@ -540,6 +584,7 @@ worldRouter.delete('/ubicaciones/:locId', requireDm, (req, res) => {
   const location = getLocation(req.params.campaignId, req.params.locId);
   if (!location) return res.status(404).json({ error: 'Ubicación no encontrada' });
 
+  assertGroupOutside(location.campaign_id, location.target_world_map_id);
   db.transaction(() => {
     // current_location_id no tiene ON DELETE: se limpia a mano si era esta
     db.prepare(
@@ -775,4 +820,10 @@ worldRouter.post('/volver', requireDm, (req, res) => {
   notifyCampaignMap(campaign.id);
   notifyCampaignWorld(campaign.id);
   respondWorld(req, res);
+});
+
+// Los rechazos del Atlas llegan como errores con `status`
+worldRouter.use((error, req, res, next) => {
+  if (!error.status) return next(error);
+  res.status(error.status).json({ error: error.message });
 });
