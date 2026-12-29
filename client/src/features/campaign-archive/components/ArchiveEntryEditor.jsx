@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import SaveStatus from '../../../components/SaveStatus.jsx';
+import { useAutosave } from '../../../hooks/useAutosave.js';
 import ArchiveBlockCard from './ArchiveBlockCard.jsx';
 import ArchiveIconPicker from './ArchiveIconPicker.jsx';
-import { entryDraftFrom, keepDraftOnRefresh } from '../lib/drafts.js';
+import { entryBody, entryDraftFrom, entrySnapshot } from '../lib/drafts.js';
 import { inferArchiveIcon } from '../lib/archiveIcons.js';
 
 const inputClass =
@@ -15,36 +16,10 @@ const BLOCK_TYPES = [
   { type: 'musica', label: 'Música', glyph: '♫' },
 ];
 
-export default function ArchiveEntryEditor({
-  entry,
-  sections,
-  busy,
-  privateImageUrl,
-  onPatchEntry,
-  onDeleteEntry,
-  onCreateBlock,
-  onPatchBlock,
-  onDeleteBlock,
-  onMoveBlock,
-  onUploadImage,
-  referenceEntries = [],
-  onNavigateReference,
-}) {
-  const [draft, setDraft] = useState(() => entryDraftFrom(entry));
-  const [saving, setSaving] = useState(false);
-  const activeEntryIdRef = useRef(entry?.id ?? null);
-  const scrollRef = useRef(null);
-
-  useEffect(() => {
-    setDraft((current) => keepDraftOnRefresh(current, activeEntryIdRef.current, entry, entryDraftFrom));
-    activeEntryIdRef.current = entry?.id ?? null;
-  }, [entry]);
-
-  useEffect(() => {
-    if (scrollRef.current) scrollRef.current.scrollTop = 0;
-  }, [entry?.id]);
-
-  if (!entry) {
+// El padre monta un editor por entrada (`key`): al cambiar de una a otra, el
+// desmontaje guarda lo que quedara pendiente de la anterior.
+export default function ArchiveEntryEditor(props) {
+  if (!props.entry) {
     return (
       <section className="flex min-h-[18rem] items-center justify-center bg-night-950/20 p-6 text-center lg:min-h-0">
         <div className="max-w-sm">
@@ -56,38 +31,35 @@ export default function ArchiveEntryEditor({
       </section>
     );
   }
+  return <EntryEditor {...props} />;
+}
 
+function EntryEditor({
+  entry,
+  sections,
+  busy,
+  privateImageUrl,
+  onSaveEntry,
+  onDeleteEntry,
+  onCreateBlock,
+  onSaveBlock,
+  onDeleteBlock,
+  onMoveBlock,
+  onUploadImage,
+  registerGuard,
+  referenceEntries = [],
+  onNavigateReference,
+}) {
+  const { draft, change, status } = useAutosave({
+    source: entryDraftFrom(entry),
+    snapshot: entrySnapshot,
+    validate: (value) => (value.title.trim() ? '' : 'la entrada necesita un título'),
+    save: (value) => onSaveEntry(entry, entryBody(value)),
+    registerGuard,
+  });
   const { title, summary, parentId, visibility, icon } = draft;
-  const set = (key, value) => setDraft((current) => ({ ...current, [key]: value }));
+  const set = (key, value) => change({ [key]: value });
   const blocks = [...(entry.blocks ?? [])].sort((a, b) => a.position - b.position || a.id - b.id);
-  const detailsChanged =
-    title !== entry.title ||
-    summary !== entry.summary ||
-    (parentId === '' ? null : Number(parentId)) !== entry.parentId ||
-    visibility !== (entry.visibility === 'players' ? 'players' : 'private') ||
-    icon !== (entry.iconAutomatic === false ? entry.icon ?? '' : '');
-
-  async function saveDetails() {
-    if (!title.trim()) return;
-    const body = {
-      title: title.trim(),
-      summary: summary.trim(),
-      parentId: parentId === '' ? null : Number(parentId),
-      visibility,
-      icon: icon || null,
-    };
-    setSaving(true);
-    try {
-      const result = await onPatchEntry(body);
-      if (result?.node) setDraft(entryDraftFrom(result.node));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  function discardDetails() {
-    setDraft(entryDraftFrom(entry));
-  }
 
   function removeEntry() {
     if (!window.confirm(`¿Borrar la entrada «${entry.title}» y todos sus bloques?`)) return;
@@ -100,7 +72,7 @@ export default function ArchiveEntryEditor({
   }
 
   return (
-    <section ref={scrollRef} className="h-full min-h-0 min-w-0 overflow-y-auto overflow-x-hidden bg-night-950/20">
+    <section className="h-full min-h-0 min-w-0 overflow-y-auto overflow-x-hidden bg-night-950/20">
       <div className="mx-auto min-w-0 max-w-3xl space-y-5 p-4 sm:p-5">
         <div className="min-w-0 rounded-md border border-gold/15 bg-night-900/70 p-4">
           <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_220px]">
@@ -109,7 +81,7 @@ export default function ArchiveEntryEditor({
               <ArchiveIconPicker
                 value={icon}
                 automaticIcon={inferArchiveIcon('entrada', title)}
-                disabled={busy || saving}
+                disabled={busy}
                 label={`Icono de ${title || 'la entrada'}`}
                 onChange={(nextIcon) => set('icon', nextIcon)}
               />
@@ -177,16 +149,7 @@ export default function ArchiveEntryEditor({
             </div>
           </fieldset>
           <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-bone/10 pt-3">
-            {detailsChanged && <span className="mr-auto text-xs text-ochre">Cabecera sin guardar</span>}
-            {!detailsChanged && <span className="mr-auto text-xs text-sage/70">Cabecera guardada</span>}
-            <button
-              type="button"
-              onClick={discardDetails}
-              disabled={!detailsChanged || saving}
-              className="rounded-sm border border-bone/20 px-3 py-1.5 text-xs text-bone/60 hover:text-bone disabled:opacity-30"
-            >
-              Descartar cambios
-            </button>
+            <div className="mr-auto"><SaveStatus status={status} /></div>
             <button
               type="button"
               onClick={removeEntry}
@@ -194,14 +157,6 @@ export default function ArchiveEntryEditor({
               className="rounded-sm border border-blood/35 px-3 py-1.5 text-xs text-blood hover:bg-blood/10 disabled:opacity-40"
             >
               Borrar entrada
-            </button>
-            <button
-              type="button"
-              onClick={saveDetails}
-              disabled={busy || saving || !detailsChanged || !title.trim()}
-              className="rounded-sm bg-gold px-4 py-1.5 font-display text-sm tracking-wide text-night-950 hover:bg-gold/90 disabled:opacity-35"
-            >
-              {saving ? 'Guardando…' : 'Guardar cabecera'}
             </button>
           </div>
         </div>
@@ -241,7 +196,8 @@ export default function ArchiveEntryEditor({
                   total={blocks.length}
                   busy={busy}
                   privateImageUrl={block.imageUrl || privateImageUrl(block.id)}
-                  onSave={(body) => onPatchBlock(block.id, body)}
+                  onSave={(body) => onSaveBlock(block.id, body)}
+                  registerGuard={registerGuard}
                   onDelete={() => removeBlock(block)}
                   onMove={(direction) => onMoveBlock(block.id, { direction })}
                   onUpload={(file) => onUploadImage(block.id, file)}

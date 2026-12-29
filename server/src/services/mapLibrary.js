@@ -134,6 +134,15 @@ export function getActiveMapId(campaignId) {
     ?.active_map_id;
 }
 
+// Tablero nuevo en blanco, con su primera planta
+export const createMap = db.transaction((campaignId, name) => {
+  const { lastInsertRowid } = db
+    .prepare('INSERT INTO maps (campaign_id, name) VALUES (?, ?)')
+    .run(campaignId, name.slice(0, 80));
+  db.prepare("INSERT INTO map_floors (map_id, name, position) VALUES (?, 'Planta 1', 0)").run(lastInsertRowid);
+  return Number(lastInsertRowid);
+});
+
 export function getMap(campaignId, mapId) {
   return db.prepare('SELECT * FROM maps WHERE id = ? AND campaign_id = ?').get(mapId, campaignId);
 }

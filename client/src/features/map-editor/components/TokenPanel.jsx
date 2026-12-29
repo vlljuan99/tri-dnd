@@ -1,6 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useRef, useState } from 'react';
 import { SKILLS } from '../../../lib/dnd.js';
+import SaveStatus from '../../../components/SaveStatus.jsx';
 import SrdPicker from '../../../components/SrdPicker.jsx';
+import { useAutosave } from '../../../hooks/useAutosave.js';
+import { bodyOfToken, changedFields, draftOfToken } from '../lib/tokenDraft.js';
+import NumberField from './NumberField.jsx';
 
 const inputClass =
   'w-full rounded-sm border border-gold/20 bg-night-950 px-2 py-1.5 text-sm text-bone focus:border-gold focus:outline-none';
@@ -27,7 +31,7 @@ function OverrideNumber({ label, value, onChange, placeholder }) {
   );
 }
 
-function BossActionEditor({ title, actions, legendary = false, onChange, onSave }) {
+function BossActionEditor({ title, actions, legendary = false, onChange }) {
   return (
     <div className="mt-3">
       <div className="flex items-center justify-between">
@@ -46,7 +50,6 @@ function BossActionEditor({ title, actions, legendary = false, onChange, onSave 
             <input
               value={action.name ?? ''}
               onChange={(event) => onChange(actions.map((item, itemIndex) => itemIndex === index ? { ...item, name: event.target.value } : item))}
-              onBlur={onSave}
               placeholder="Nombre"
               className="min-w-0 flex-1 rounded-sm border border-bone/15 bg-night-950 px-2 py-1 text-xs text-bone"
             />
@@ -57,7 +60,6 @@ function BossActionEditor({ title, actions, legendary = false, onChange, onSave 
                 max={3}
                 value={action.cost ?? 1}
                 onChange={(event) => onChange(actions.map((item, itemIndex) => itemIndex === index ? { ...item, cost: Math.max(1, Math.min(3, Number(event.target.value) || 1)) } : item))}
-                onBlur={onSave}
                 title="Coste"
                 className="w-10 rounded-sm border border-bone/15 bg-night-950 px-1 text-center text-xs text-bone"
               />
@@ -67,7 +69,6 @@ function BossActionEditor({ title, actions, legendary = false, onChange, onSave 
               onClick={() => {
                 const next = actions.filter((_, itemIndex) => itemIndex !== index);
                 onChange(next);
-                onSave(next);
               }}
               className="px-1 text-bone/40 hover:text-blood"
             >
@@ -78,7 +79,6 @@ function BossActionEditor({ title, actions, legendary = false, onChange, onSave 
             rows={2}
             value={action.desc ?? ''}
             onChange={(event) => onChange(actions.map((item, itemIndex) => itemIndex === index ? { ...item, desc: event.target.value } : item))}
-            onBlur={onSave}
             placeholder="Efecto narrado"
             className="mt-1 w-full resize-y rounded-sm border border-bone/15 bg-night-950 px-2 py-1 text-xs text-bone"
           />
@@ -88,79 +88,38 @@ function BossActionEditor({ title, actions, legendary = false, onChange, onSave 
   );
 }
 
-// Panel lateral del marcador seleccionado (enemigo, aliado, objeto o trampa)
-export default function TokenPanel({ token, roomName, busy, onPatch, onDelete, onSaveTemplate }) {
-  // Con nombre oculto (Fase 4d), `name` es lo que ve la mesa y `trueName` el
-  // real: el campo «Nombre» del editor es siempre el real.
-  const realName = token.trueName ?? token.name;
-  const [name, setName] = useState(realName);
-  const [visibleName, setVisibleName] = useState(token.trueName ? token.name : '');
-  const [bossTitle, setBossTitle] = useState(token.bossTitle ?? '');
-  // Variante por instancia (miniboss) y botín: estado local editable
-  const [overrides, setOverrides] = useState(token.overrides ?? {});
-  const [loot, setLoot] = useState(token.loot ?? []);
-  const [successConsequence, setSuccessConsequence] = useState(token.successConsequence ?? '');
-  const [failureConsequence, setFailureConsequence] = useState(token.failureConsequence ?? '');
-  const [consequenceScope, setConsequenceScope] = useState(token.consequenceScope ?? 'player');
+// Panel del marcador seleccionado (enemigo, aliado, objeto o trampa). Se guarda
+// solo; `key` por marcador, para que al cambiar de uno a otro se guarde lo pendiente.
+export default function TokenPanel({ token, roomName, busy, registerGuard, onSave, onPatch, onDelete, onSaveTemplate }) {
+  const sentRef = useRef(null);
+  sentRef.current ??= bodyOfToken(draftOfToken(token));
+  const { draft, change, status } = useAutosave({
+    source: draftOfToken(token),
+    snapshot: (value) => JSON.stringify(bodyOfToken(value)),
+    validate: (value) => (value.name.trim() ? '' : 'el marcador necesita un nombre'),
+    save: async (value) => {
+      const body = bodyOfToken(value);
+      const fields = changedFields(sentRef.current, body);
+      if (Object.keys(fields).length) await onSave(token.id, fields);
+      sentRef.current = body;
+    },
+    registerGuard,
+  });
+  const { overrides, loot } = draft;
   const [lootPicker, setLootPicker] = useState(false);
   const [lootText, setLootText] = useState('');
 
-  useEffect(() => {
-    setName(token.trueName ?? token.name);
-    setVisibleName(token.trueName ? token.name : '');
-    setBossTitle(token.bossTitle ?? '');
-    setOverrides(token.overrides ?? {});
-    setLoot(token.loot ?? []);
-    setSuccessConsequence(token.successConsequence ?? '');
-    setFailureConsequence(token.failureConsequence ?? '');
-    setConsequenceScope(token.consequenceScope ?? 'player');
-  }, [token]);
-
   const isEnemy = token.kind === 'enemigo';
-  const setOv = (k, v) => setOverrides((o) => ({ ...o, [k]: v }));
+  const setOv = (key, value) => change({ overrides: { ...overrides, [key]: value } });
+  const setTraits = (traits) => setOv('traits', traits);
+  const addTrait = () => setTraits([...(overrides.traits ?? []), { name: 'Rasgo', desc: '' }]);
+  const patchTrait = (i, fields) =>
+    setTraits((overrides.traits ?? []).map((trait, idx) => (idx === i ? { ...trait, ...fields } : trait)));
+  const removeTrait = (i) => setTraits((overrides.traits ?? []).filter((_, idx) => idx !== i));
 
-  function saveOverrides(next = overrides) {
-    // Se limpian los campos vacíos/no numéricos para no guardar ruido
-    const clean = {};
-    for (const k of ['hp', 'ac', 'speed', 'attackBonus', 'damageBonus']) {
-      if (Number.isInteger(next[k])) clean[k] = next[k];
-    }
-    if (Array.isArray(next.traits) && next.traits.length) clean.traits = next.traits;
-    if (Array.isArray(next.legendaryActions) && next.legendaryActions.length) clean.legendaryActions = next.legendaryActions;
-    if (Array.isArray(next.lairActions) && next.lairActions.length) clean.lairActions = next.lairActions;
-    if (Number.isInteger(next.legendaryPointsMax)) clean.legendaryPointsMax = next.legendaryPointsMax;
-    onPatch(token.id, { overrides: clean });
-  }
-
-  function addTrait() {
-    const next = { ...overrides, traits: [...(overrides.traits ?? []), { name: 'Rasgo', desc: '' }] };
-    setOverrides(next);
-    saveOverrides(next);
-  }
-  function patchTrait(i, fields) {
-    const traits = (overrides.traits ?? []).map((t, idx) => (idx === i ? { ...t, ...fields } : t));
-    setOverrides((o) => ({ ...o, traits }));
-  }
-  function removeTrait(i) {
-    const next = { ...overrides, traits: (overrides.traits ?? []).filter((_, idx) => idx !== i) };
-    setOverrides(next);
-    saveOverrides(next);
-  }
-
-  // --- Botín ---
-  function saveLoot(next) {
-    setLoot(next);
-    onPatch(token.id, { loot: next });
-  }
-  function addLootEntry(entry) {
-    saveLoot([...loot, entry]);
-  }
-  function patchLoot(id, fields) {
-    saveLoot(loot.map((l) => (l.id === id ? { ...l, ...fields } : l)));
-  }
-  function removeLoot(id) {
-    saveLoot(loot.filter((l) => l.id !== id));
-  }
+  const addLootEntry = (entry) => change({ loot: [...loot, entry] });
+  const patchLoot = (id, fields) => change({ loot: loot.map((l) => (l.id === id ? { ...l, ...fields } : l)) });
+  const removeLoot = (id) => change({ loot: loot.filter((l) => l.id !== id) });
 
   return (
     <div className="space-y-4 p-3">
@@ -174,17 +133,8 @@ export default function TokenPanel({ token, roomName, busy, onPatch, onDelete, o
 
       <div>
         <label className={labelClass} htmlFor="token-name">Nombre</label>
-        <div className="mt-1 flex gap-2">
-          <input id="token-name" className={inputClass} value={name} onChange={(e) => setName(e.target.value)} />
-          <button
-            type="button"
-            disabled={busy || !name.trim() || name.trim() === realName}
-            onClick={() => onPatch(token.id, { name: name.trim() })}
-            className="shrink-0 rounded-sm border border-gold/30 px-2 text-xs text-gold hover:bg-gold/10 disabled:opacity-40"
-          >
-            Guardar
-          </button>
-        </div>
+        <input id="token-name" maxLength={60} className={`${inputClass} mt-1`} value={draft.name} onChange={(e) => change({ name: e.target.value })} />
+        <div className="mt-1"><SaveStatus status={status} /></div>
       </div>
 
       <div>
@@ -208,182 +158,6 @@ export default function TokenPanel({ token, roomName, busy, onPatch, onDelete, o
         </div>
       </div>
 
-      {/* El DM como narrador (Fase 4d): nombre oculto y presentación de jefe */}
-      {isEnemy && (
-        <div className="rounded-sm border border-gold/15 bg-night-950/40 p-2">
-          <label className={labelClass} htmlFor="token-visible-name">Nombre que ve la mesa (opcional)</label>
-          <p className="mt-1 text-[0.65rem] text-bone/45">
-            Mientras no lo reveles, los jugadores solo ven este nombre (y la criatura no entra en su
-            bestiario). Vacío = el nombre real. Se revela desde la iniciativa de la mesa.
-          </p>
-          <div className="mt-1 flex gap-2">
-            <input
-              id="token-visible-name"
-              className={inputClass}
-              value={visibleName}
-              maxLength={60}
-              placeholder="Criatura escamosa"
-              onChange={(e) => setVisibleName(e.target.value)}
-            />
-            <button
-              type="button"
-              disabled={busy || visibleName.trim() === (token.trueName ? token.name : '')}
-              onClick={() => onPatch(token.id, { visibleName: visibleName.trim() || null })}
-              className="shrink-0 rounded-sm border border-gold/30 px-2 text-xs text-gold hover:bg-gold/10 disabled:opacity-40"
-            >
-              Guardar
-            </button>
-          </div>
-
-          <label className="mt-3 flex items-center gap-2 text-xs text-bone/80">
-            <input
-              type="checkbox"
-              checked={Boolean(token.bossIntro)}
-              disabled={busy}
-              onChange={(e) => onPatch(token.id, { bossIntro: e.target.checked })}
-              className="accent-gold"
-            />
-            Presentación de jefe
-            {token.bossIntroShown && <span className="text-bone/40">(ya presentado)</span>}
-          </label>
-          <p className="mt-1 text-[0.65rem] text-bone/45">
-            La primera vez que la mesa lo vea, un cartel a pantalla completa con su nombre y su imagen.
-          </p>
-          {token.bossIntro && (
-            <div className="mt-1 flex gap-2">
-              <input
-                className={inputClass}
-                value={bossTitle}
-                maxLength={80}
-                placeholder="Título (opcional): El terror del paso"
-                onChange={(e) => setBossTitle(e.target.value)}
-              />
-              <button
-                type="button"
-                disabled={busy || bossTitle.trim() === (token.bossTitle ?? '')}
-                onClick={() => onPatch(token.id, { bossTitle: bossTitle.trim() || null })}
-                className="shrink-0 rounded-sm border border-gold/30 px-2 text-xs text-gold hover:bg-gold/10 disabled:opacity-40"
-              >
-                Guardar
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Variante por instancia (miniboss, Fase 17): solo enemigos */}
-      {isEnemy && (
-        <div className="rounded-sm border border-gold/15 bg-night-950/40 p-2">
-          <p className={labelClass}>Variante de esta instancia (miniboss)</p>
-          <p className="mt-1 text-[0.65rem] text-bone/45">
-            Sobrescribe los stats de este enemigo concreto sin crear otra ficha. Vacío = usar los del
-            compendio/jefe. Se aplica al aparecer en el tablero.
-          </p>
-          <div className="mt-2 grid grid-cols-3 gap-2">
-            <OverrideNumber label="PG" value={overrides.hp} onChange={(v) => setOv('hp', v)} placeholder="SRD" />
-            <OverrideNumber label="CA" value={overrides.ac} onChange={(v) => setOv('ac', v)} placeholder="SRD" />
-            <OverrideNumber label="Vel (pies)" value={overrides.speed} onChange={(v) => setOv('speed', v)} placeholder="SRD" />
-            <OverrideNumber label="Ataque +" value={overrides.attackBonus} onChange={(v) => setOv('attackBonus', v)} placeholder="0" />
-            <OverrideNumber label="Daño +" value={overrides.damageBonus} onChange={(v) => setOv('damageBonus', v)} placeholder="0" />
-          </div>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => saveOverrides()}
-            className="mt-2 w-full rounded-sm border border-gold/30 px-2 py-1 text-xs text-gold hover:bg-gold/10 disabled:opacity-40"
-          >
-            Guardar variante
-          </button>
-
-          <div className="mt-3">
-            <div className="flex items-center justify-between">
-              <span className={labelClass}>Rasgos añadidos</span>
-              <button type="button" onClick={addTrait} className="text-xs text-gold/80 hover:text-gold">
-                + Rasgo
-              </button>
-            </div>
-            {(overrides.traits ?? []).map((t, i) => (
-              <div key={i} className="mt-1.5 rounded-sm border border-bone/10 p-1.5">
-                <div className="flex gap-1">
-                  <input
-                    value={t.name}
-                    onChange={(e) => patchTrait(i, { name: e.target.value })}
-                    onBlur={() => saveOverrides()}
-                    placeholder="Nombre del rasgo"
-                    className="flex-1 rounded-sm border border-bone/15 bg-night-950 px-2 py-1 text-xs text-bone"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => removeTrait(i)}
-                    aria-label="Quitar rasgo"
-                    className="px-1 text-bone/40 hover:text-blood"
-                  >
-                    ✕
-                  </button>
-                </div>
-                <textarea
-                  value={t.desc}
-                  onChange={(e) => patchTrait(i, { desc: e.target.value })}
-                  onBlur={() => saveOverrides()}
-                  rows={2}
-                  placeholder="Qué hace (texto libre)"
-                  className="mt-1 w-full resize-y rounded-sm border border-bone/15 bg-night-950 px-2 py-1 text-xs text-bone"
-                />
-              </div>
-            ))}
-          </div>
-
-          <div className="mt-3 grid max-w-[8rem] grid-cols-1 gap-2">
-            <OverrideNumber
-              label="Puntos legendarios"
-              value={overrides.legendaryPointsMax}
-              onChange={(value) => setOv('legendaryPointsMax', value == null ? null : Math.max(1, Math.min(5, value)))}
-              placeholder="3"
-            />
-          </div>
-          <BossActionEditor
-            title="Acciones legendarias"
-            legendary
-            actions={overrides.legendaryActions ?? []}
-            onChange={(legendaryActions) => setOv('legendaryActions', legendaryActions)}
-            onSave={(legendaryActions) => saveOverrides(legendaryActions ? { ...overrides, legendaryActions } : overrides)}
-          />
-          <BossActionEditor
-            title="Acciones de guarida"
-            actions={overrides.lairActions ?? []}
-            onChange={(lairActions) => setOv('lairActions', lairActions)}
-            onSave={(lairActions) => saveOverrides(lairActions ? { ...overrides, lairActions } : overrides)}
-          />
-        </div>
-      )}
-
-      {(token.kind === 'enemigo' || token.kind === 'aliado') && (
-        <div className="rounded-sm border border-sky-400/15 bg-night-950/40 p-2">
-          <label className={labelClass} htmlFor="token-vision-radius">Alcance de visión / detección</label>
-          <p className="mt-1 text-[0.65rem] text-bone/45">
-            El DM puede mostrar este alcance sobre el tablero. Las paredes, puertas cerradas y obstáculos
-            cortan la línea de visión.
-          </p>
-          <div className="mt-2 flex items-center gap-2">
-            <input
-              id="token-vision-radius"
-              type="number"
-              min={1}
-              max={30}
-              disabled={busy}
-              value={token.visionRadius ?? 6}
-              onChange={(e) =>
-                onPatch(token.id, {
-                  visionRadius: Math.max(1, Math.min(30, parseInt(e.target.value, 10) || 1)),
-                })
-              }
-              className="w-20 rounded-sm border border-bone/20 bg-night-950 px-2 py-1 text-center font-mono text-xs text-bone"
-            />
-            <span className="text-xs text-bone/55">casillas</span>
-          </div>
-        </div>
-      )}
-
       {token.kind === 'trampa' && (
         <div className="rounded-sm border border-violet-400/15 bg-night-950/40 p-2">
           <label className={labelClass} htmlFor="trap-perception-dc">CD para descubrirla</label>
@@ -391,18 +165,12 @@ export default function TokenPanel({ token, roomName, busy, onPatch, onDelete, o
             Una búsqueda de Percepción solo la revela si está dentro de la visión del personaje y la
             tirada alcanza esta dificultad. La CD nunca se envía al jugador.
           </p>
-          <input
+          <NumberField
             id="trap-perception-dc"
-            type="number"
             min={1}
             max={30}
-            disabled={busy}
             value={token.perceptionDc ?? 10}
-            onChange={(e) =>
-              onPatch(token.id, {
-                perceptionDc: Math.max(1, Math.min(30, parseInt(e.target.value, 10) || 1)),
-              })
-            }
+            onCommit={(perceptionDc) => onPatch(token.id, { perceptionDc })}
             className="mt-2 w-20 rounded-sm border border-bone/20 bg-night-950 px-2 py-1 text-center font-mono text-xs text-bone"
           />
         </div>
@@ -515,15 +283,11 @@ export default function TokenPanel({ token, roomName, busy, onPatch, onDelete, o
               ))}
             </select>
             {token.skill && (
-              <input
-                type="number"
+              <NumberField
                 min={1}
                 max={30}
-                disabled={busy}
                 value={token.dc ?? 10}
-                onChange={(e) =>
-                  onPatch(token.id, { dc: Math.max(1, Math.min(30, parseInt(e.target.value, 10) || 1)) })
-                }
+                onCommit={(dc) => onPatch(token.id, { dc })}
                 className="w-16 rounded-sm border border-bone/20 bg-night-950 px-2 py-1 text-center font-mono text-xs text-bone"
                 aria-label="Dificultad"
               />
@@ -539,9 +303,8 @@ export default function TokenPanel({ token, roomName, busy, onPatch, onDelete, o
               <textarea
                 rows={3}
                 maxLength={2000}
-                disabled={busy}
-                value={successConsequence}
-                onChange={(e) => setSuccessConsequence(e.target.value)}
+                value={draft.successConsequence}
+                onChange={(e) => change({ successConsequence: e.target.value })}
                 placeholder="Ej.: Esquiva el derrumbe y encuentra un paso seguro."
                 className={`${inputClass} mt-1 resize-y text-xs`}
               />
@@ -551,9 +314,9 @@ export default function TokenPanel({ token, roomName, busy, onPatch, onDelete, o
               <textarea
                 rows={3}
                 maxLength={2000}
-                disabled={busy || !token.skill}
-                value={failureConsequence}
-                onChange={(e) => setFailureConsequence(e.target.value)}
+                disabled={!token.skill}
+                value={draft.failureConsequence}
+                onChange={(e) => change({ failureConsequence: e.target.value })}
                 placeholder={
                   token.skill
                     ? 'Ej.: El techo cae; recibe 2d6 de daño y queda atrapado.'
@@ -565,34 +328,14 @@ export default function TokenPanel({ token, roomName, busy, onPatch, onDelete, o
             <label className="block">
               <span className={labelClass}>Quién conoce la consecuencia</span>
               <select
-                value={consequenceScope}
-                disabled={busy}
-                onChange={(event) => setConsequenceScope(event.target.value)}
+                value={draft.consequenceScope}
+                onChange={(event) => change({ consequenceScope: event.target.value })}
                 className={`${inputClass} mt-1 text-xs`}
               >
                 <option value="player">Solo el jugador implicado y el DM</option>
                 <option value="party">Todo el grupo</option>
               </select>
             </label>
-            <button
-              type="button"
-              disabled={
-                busy ||
-                (successConsequence === (token.successConsequence ?? '') &&
-                  failureConsequence === (token.failureConsequence ?? '') &&
-                  consequenceScope === (token.consequenceScope ?? 'player'))
-              }
-              onClick={() =>
-                onPatch(token.id, {
-                  successConsequence,
-                  failureConsequence,
-                  consequenceScope,
-                })
-              }
-              className="w-full rounded-sm border border-gold/30 px-2 py-1 text-xs text-gold hover:bg-gold/10 disabled:opacity-40"
-            >
-              Guardar consecuencias
-            </button>
             <p className="text-[0.65rem] text-bone/40">
               La app lo muestra al público elegido y lo registra en el chat; el DM sigue aplicando daño o estados narrados.
             </p>
@@ -613,6 +356,154 @@ export default function TokenPanel({ token, roomName, busy, onPatch, onDelete, o
         {token.hidden ? 'Oculto (solo DM) — hacer visible' : 'Visible ✓ — ocultar a los jugadores'}
       </button>
 
+      {(isEnemy || token.kind === 'aliado') && (
+        <details>
+          <summary className="cursor-pointer text-sm text-gold/80 hover:text-gold">
+            {isEnemy ? 'Jefe, variante y visión' : 'Visión'}
+          </summary>
+          <div className="mt-3 space-y-4">
+            {/* El DM como narrador (Fase 4d): nombre oculto y presentación de jefe */}
+            {isEnemy && (
+              <div className="rounded-sm border border-gold/15 bg-night-950/40 p-2">
+                <label className={labelClass} htmlFor="token-visible-name">Nombre que ve la mesa (opcional)</label>
+                <p className="mt-1 text-[0.65rem] text-bone/45">
+                  Mientras no lo reveles, los jugadores solo ven este nombre (y la criatura no entra en su
+                  bestiario). Vacío = el nombre real. Se revela desde la iniciativa de la mesa.
+                </p>
+                <input
+                  id="token-visible-name"
+                  className={`${inputClass} mt-1`}
+                  value={draft.visibleName}
+                  maxLength={60}
+                  placeholder="Criatura escamosa"
+                  onChange={(e) => change({ visibleName: e.target.value })}
+                />
+
+                <label className="mt-3 flex items-center gap-2 text-xs text-bone/80">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(token.bossIntro)}
+                    disabled={busy}
+                    onChange={(e) => onPatch(token.id, { bossIntro: e.target.checked })}
+                    className="accent-gold"
+                  />
+                  Presentación de jefe
+                  {token.bossIntroShown && <span className="text-bone/40">(ya presentado)</span>}
+                </label>
+                <p className="mt-1 text-[0.65rem] text-bone/45">
+                  La primera vez que la mesa lo vea, un cartel a pantalla completa con su nombre y su imagen.
+                </p>
+                {token.bossIntro && (
+                  <input
+                    className={`${inputClass} mt-1`}
+                    value={draft.bossTitle}
+                    maxLength={80}
+                    aria-label="Título del jefe"
+                    placeholder="Título (opcional): El terror del paso"
+                    onChange={(e) => change({ bossTitle: e.target.value })}
+                  />
+                )}
+              </div>
+            )}
+
+            {/* Variante por instancia (miniboss, Fase 17): solo enemigos */}
+            {isEnemy && (
+              <div className="rounded-sm border border-gold/15 bg-night-950/40 p-2">
+                <p className={labelClass}>Variante de esta instancia (miniboss)</p>
+                <p className="mt-1 text-[0.65rem] text-bone/45">
+                  Sobrescribe los stats de este enemigo concreto sin crear otra ficha. Vacío = usar los del
+                  compendio/jefe. Se aplica al aparecer en el tablero.
+                </p>
+                <div className="mt-2 grid grid-cols-3 gap-2">
+                  <OverrideNumber label="PG" value={overrides.hp} onChange={(v) => setOv('hp', v)} placeholder="SRD" />
+                  <OverrideNumber label="CA" value={overrides.ac} onChange={(v) => setOv('ac', v)} placeholder="SRD" />
+                  <OverrideNumber label="Vel (pies)" value={overrides.speed} onChange={(v) => setOv('speed', v)} placeholder="SRD" />
+                  <OverrideNumber label="Ataque +" value={overrides.attackBonus} onChange={(v) => setOv('attackBonus', v)} placeholder="0" />
+                  <OverrideNumber label="Daño +" value={overrides.damageBonus} onChange={(v) => setOv('damageBonus', v)} placeholder="0" />
+                </div>
+
+                <div className="mt-3">
+                  <div className="flex items-center justify-between">
+                    <span className={labelClass}>Rasgos añadidos</span>
+                    <button type="button" onClick={addTrait} className="text-xs text-gold/80 hover:text-gold">
+                      + Rasgo
+                    </button>
+                  </div>
+                  {(overrides.traits ?? []).map((t, i) => (
+                    <div key={i} className="mt-1.5 rounded-sm border border-bone/10 p-1.5">
+                      <div className="flex gap-1">
+                        <input
+                          value={t.name}
+                          onChange={(e) => patchTrait(i, { name: e.target.value })}
+                          placeholder="Nombre del rasgo"
+                          className="flex-1 rounded-sm border border-bone/15 bg-night-950 px-2 py-1 text-xs text-bone"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => removeTrait(i)}
+                          aria-label="Quitar rasgo"
+                          className="px-1 text-bone/40 hover:text-blood"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                      <textarea
+                        value={t.desc}
+                        onChange={(e) => patchTrait(i, { desc: e.target.value })}
+                        rows={2}
+                        placeholder="Qué hace (texto libre)"
+                        className="mt-1 w-full resize-y rounded-sm border border-bone/15 bg-night-950 px-2 py-1 text-xs text-bone"
+                      />
+                    </div>
+                  ))}
+                </div>
+
+                <div className="mt-3 grid max-w-[8rem] grid-cols-1 gap-2">
+                  <OverrideNumber
+                    label="Puntos legendarios"
+                    value={overrides.legendaryPointsMax}
+                    onChange={(value) => setOv('legendaryPointsMax', value == null ? null : Math.max(1, Math.min(5, value)))}
+                    placeholder="3"
+                  />
+                </div>
+                <BossActionEditor
+                  title="Acciones legendarias"
+                  legendary
+                  actions={overrides.legendaryActions ?? []}
+                  onChange={(legendaryActions) => setOv('legendaryActions', legendaryActions)}
+                />
+                <BossActionEditor
+                  title="Acciones de guarida"
+                  actions={overrides.lairActions ?? []}
+                  onChange={(lairActions) => setOv('lairActions', lairActions)}
+                />
+              </div>
+            )}
+
+            {(token.kind === 'enemigo' || token.kind === 'aliado') && (
+              <div className="rounded-sm border border-sky-400/15 bg-night-950/40 p-2">
+                <label className={labelClass} htmlFor="token-vision-radius">Alcance de visión / detección</label>
+                <p className="mt-1 text-[0.65rem] text-bone/45">
+                  El DM puede mostrar este alcance sobre el tablero. Las paredes, puertas cerradas y obstáculos
+                  cortan la línea de visión.
+                </p>
+                <div className="mt-2 flex items-center gap-2">
+                  <NumberField
+                    id="token-vision-radius"
+                    min={1}
+                    max={30}
+                    value={token.visionRadius ?? 6}
+                    onCommit={(visionRadius) => onPatch(token.id, { visionRadius })}
+                    className="w-20 rounded-sm border border-bone/20 bg-night-950 px-2 py-1 text-center font-mono text-xs text-bone"
+                  />
+                  <span className="text-xs text-bone/55">casillas</span>
+                </div>
+              </div>
+            )}
+          </div>
+        </details>
+      )}
+
       <div className="space-y-2 border-t border-gold/15 pt-3">
         {onSaveTemplate && (
           <button
@@ -628,9 +519,7 @@ export default function TokenPanel({ token, roomName, busy, onPatch, onDelete, o
         <button
           type="button"
           disabled={busy}
-          onClick={() => {
-            if (window.confirm(`¿Quitar "${token.name}" del mapa?`)) onDelete(token.id);
-          }}
+          onClick={() => onDelete(token.id)}
           className="w-full rounded-sm border border-blood/40 px-3 py-1.5 font-display text-sm text-blood hover:bg-blood/10 disabled:opacity-40"
         >
           Quitar marcador

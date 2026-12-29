@@ -1,5 +1,12 @@
 # Hoja de ruta de TriDnD
 
+## Primera sesión · [#187](https://github.com/vlljuan99/tri-dnd/issues/187)
+
+- [x] CAM1 a CAM5: eventos solo en sitios donde saltan, totales de salas reservados al DM, miembros en vivo, autoguardado del paso de Lore y turno anunciado solo con sesión y enemigos.
+- [x] Atlas, fase 1: Mundo y Mapas son un solo paso. Un árbol de lugares, donde cada uno es un tablero, otro mapa o una descripción, se crea y se mueve sin salir de la pantalla y se guarda solo. [Captura](docs/capturas/atlas.png).
+- [x] Atlas, fase 2: tablero sencillo. Sala, puerta, criatura, objeto e inicio del grupo a la vista; el resto, en «Más». Se guarda solo. [Captura](docs/capturas/tablero-sencillo.png).
+- [ ] Atlas, fase 3: fondos incluidos, lugar de inicio del grupo y repaso en móvil.
+
 ## Miniaturas y creador · [#177](https://github.com/vlljuan99/tri-dnd/issues/177)
 
 - [x] Armaduras, armas, materiales y accesorios del Salón, el asistente y la mesa. Las apariencias anteriores conservan sus ajustes.

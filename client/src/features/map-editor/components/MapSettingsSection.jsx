@@ -362,15 +362,6 @@ export default function MapSettingsSection({ map, busy, onRename, onPatch, onAct
               El aspecto solo cambia cómo se ven paredes, obstáculos y desniveles: bloquean igual en los dos.
             </p>
           </section>
-
-          <section className={cardClass}>
-            <p className="font-display text-base text-gold">Cómo seguir</p>
-            <ol className="mt-3 space-y-2 text-sm text-bone/60">
-              <li><span className="mr-2 text-gold/70">1.</span>Dibuja salas, paredes y puertas en «Estructura».</li>
-              <li><span className="mr-2 text-gold/70">2.</span>Coloca reparto, obstáculos y apariciones en «Contenido».</li>
-              <li><span className="mr-2 text-gold/70">3.</span>Añade luces, elevación y terreno en «Ambiente».</li>
-            </ol>
-          </section>
         </div>
       </div>
     </div>

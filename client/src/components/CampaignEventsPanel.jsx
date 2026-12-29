@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api.js';
+import { targetTypesFor } from '../lib/eventTargets.js';
 
 // Eventos del DM (Fases 18/19) en la gestión de la campaña: biblioteca
 // reutilizable (crear/editar/borrar) y enlaces a esta campaña (toda la
@@ -15,6 +16,14 @@ const labelClass = 'block text-[0.65rem] uppercase tracking-widest text-bone/50 
 const TRIGGER_LABELS = {
   manual: 'Manual (a la vista del DM)',
   rondas: 'Cada N rondas',
+};
+
+const TARGET_LABELS = {
+  campana: 'Toda la campaña',
+  sala: 'Una sala',
+  marcador: 'Un marcador',
+  ubicacion: 'Una ubicación del mundo',
+  ruta: 'Una ruta del mundo',
 };
 
 const emptyForm = () => ({ name: '', effect: '', description: '', triggerKind: 'manual', triggerEvery: 3, hidden: false });
@@ -193,9 +202,19 @@ export default function CampaignEventsPanel({
               ? 'al revelarse'
               : 'al revelarse o viajar'
         : 'manual';
-  const linkableEvents = linkTargetType === 'ruta'
-    ? events.filter((event) => event.triggerKind === 'revelar')
-    : events;
+  // Solo se ofrecen los sitios donde el evento elegido puede saltar
+  const targetTypes = targetTypesFor(
+    events.find((event) => event.id === Number(linkEventId))?.triggerKind,
+    { allowWorldLocations }
+  );
+
+  // Cambiar de evento, o editar su disparador, puede dejar sin sentido el
+  // sitio que estaba elegido.
+  useEffect(() => {
+    if (targetTypes.includes(linkTargetType)) return;
+    setLinkTargetType(targetTypes[0]);
+    setLinkTargetId('');
+  }, [targetTypes, linkTargetType]);
 
   return (
     <section>
@@ -262,7 +281,7 @@ export default function CampaignEventsPanel({
             <span className={labelClass}>Evento</span>
             <select className={inputClass} value={linkEventId} onChange={(e) => setLinkEventId(e.target.value)}>
               <option value="">— elegir —</option>
-              {linkableEvents.map((e) => (
+              {events.map((e) => (
                 <option key={e.id} value={e.id}>{e.name}</option>
               ))}
             </select>
@@ -275,24 +294,13 @@ export default function CampaignEventsPanel({
               onChange={(e) => {
                 setLinkTargetType(e.target.value);
                 setLinkTargetId('');
-                if (e.target.value === 'ruta') {
-                  const selectedEvent = events.find((event) => event.id === Number(linkEventId));
-                  if (selectedEvent?.triggerKind !== 'revelar') setLinkEventId('');
-                }
               }}
             >
-              <option value="campana">Toda la campaña</option>
-              <option value="sala">Una sala</option>
-              <option value="marcador">Un marcador</option>
-              {allowWorldLocations && <option value="ubicacion">Una ubicación del mundo</option>}
-              {allowWorldLocations && <option value="ruta">Una ruta del mundo</option>}
+              {targetTypes.map((type) => (
+                <option key={type} value={type}>{TARGET_LABELS[type]}</option>
+              ))}
             </select>
           </label>
-          {linkTargetType === 'ruta' && linkableEvents.length === 0 && (
-            <p className="max-w-xs text-xs text-bone/50">
-              Crea primero un evento con disparador «Al revelarse una sala / llegar / recorrer una ruta».
-            </p>
-          )}
           {linkTargetType !== 'campana' && (
             <label className="block">
               <span className={labelClass}>
@@ -347,6 +355,16 @@ export default function CampaignEventsPanel({
                   {link.fired && ' · ya disparado'}
                   {link.lastFiredRound != null && ` · última ronda ${link.lastFiredRound}`}
                 </p>
+                {link.canFire === false && (
+                  <p className="mt-0.5 text-xs text-ochre">
+                    ⚠ Aquí no saltará nunca. Quítalo y cuélgalo{' '}
+                    {link.event.triggerKind === 'revelar'
+                      ? allowWorldLocations
+                        ? 'de una sala, una ubicación o una ruta.'
+                        : 'de una sala.'
+                      : 'de la campaña, una sala, un marcador o una ubicación.'}
+                  </p>
+                )}
               </div>
               {(link.fired || link.lastFiredRound != null) && (
                 <button

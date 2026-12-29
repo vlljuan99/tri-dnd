@@ -1,6 +1,7 @@
 const SAFE_TALLER_STEPS = new Set([
   'identidad',
   'lore',
+  'atlas',
   'mundo',
   'reparto',
   'mapas',

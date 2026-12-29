@@ -185,6 +185,12 @@ export function notifyCampaignWorld(campaignId) {
   ioRef?.to(`campaign:${campaignId}`).emit('mundo:actualizado');
 }
 
+// Alguien se ha unido o ha salido. Solo es una señal: cada cliente vuelve a
+// pedir la campaña, que ya filtra por rol lo que devuelve.
+export function notifyCampaignMembers(campaignId) {
+  ioRef?.to(`campaign:${campaignId}`).emit('campana:miembros');
+}
+
 // Animación efímera de un trayecto por una arista. La actualización persistida
 // llega después por `mundo:actualizado` y vuelve a pasar por el filtro por rol.
 export function notifyWorldTravel(campaignId, travel) {

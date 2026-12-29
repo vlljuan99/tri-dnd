@@ -10,7 +10,7 @@ import { useTacticalMap } from '../hooks/useTacticalMap.js';
 import { useWorldState } from '../../world-map/hooks/useWorldState.js';
 import WorldMapView from '../../world-map/components/WorldMapView.jsx';
 import LoreScreen from '../../world-map/components/LoreScreen.jsx';
-import { initialCampaignScreen } from '../../../lib/gameContext.js';
+import { announcesTurn, initialCampaignScreen } from '../../../lib/gameContext.js';
 import { GameLoading, SceneFade, Sigil } from '../../main-menu/GameArt.jsx';
 import { rememberTable } from '../../main-menu/menu.js';
 import { play } from '../../../lib/sfx/index.js';
@@ -23,6 +23,7 @@ export default function CampaignGamePage() {
   const joinRoom = useRoom((s) => s.joinRoom);
   const mapVersion = useRoom((s) => s.mapVersion);
   const worldVersion = useRoom((s) => s.worldVersion);
+  const membersVersion = useRoom((s) => s.membersVersion);
   const pings = useRoom((s) => s.pings);
   const sendPing = useRoom((s) => s.sendPing);
   const isLive = useRoom((s) => s.isLive);
@@ -110,6 +111,15 @@ export default function CampaignGamePage() {
     setCampaignCharacters(characters ?? []);
     setCampaignMembers(members ?? []);
   }
+
+  // Alguien se ha unido o ha salido: solo se repiden miembros y fichas, sin
+  // volver a la pantalla de carga.
+  const seenMembersVersion = useRef(membersVersion);
+  useEffect(() => {
+    if (seenMembersVersion.current === membersVersion) return;
+    seenMembersVersion.current = membersVersion;
+    loadCharacters().catch(() => {});
+  }, [membersVersion]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const {
     map,
@@ -355,7 +365,7 @@ export default function CampaignGamePage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-          {combat.active && activeCombatant && (
+          {activeCombatant && announcesTurn({ combat, isLive, isSolo }) && (
             <span className="hud-header-turn font-display text-sm uppercase tracking-widest text-gold/90">
               Ronda {combat.round}
               {' · '}
@@ -528,9 +538,15 @@ export default function CampaignGamePage() {
                   <p className="font-display text-xs uppercase tracking-widest text-gold/70">Tablero</p>
                   {currentLocation?.mapId ? (
                     <p className="mt-1">
-                      {currentLocation.mapName} — {currentLocation.floorCount} planta
-                      {currentLocation.floorCount === 1 ? '' : 's'}, {currentLocation.roomCount} sala
-                      {currentLocation.roomCount === 1 ? '' : 's'}
+                      {currentLocation.mapName}
+                      {/* Los totales solo le llegan al DM */}
+                      {currentLocation.roomCount != null && (
+                        <>
+                          {' '}— {currentLocation.floorCount} planta
+                          {currentLocation.floorCount === 1 ? '' : 's'}, {currentLocation.roomCount} sala
+                          {currentLocation.roomCount === 1 ? '' : 's'}
+                        </>
+                      )}
                     </p>
                   ) : (
                     <p className="mt-1 italic text-bone/50">Sin tablero asignado a esta ubicación.</p>

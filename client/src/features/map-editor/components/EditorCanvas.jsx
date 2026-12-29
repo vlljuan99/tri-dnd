@@ -172,6 +172,9 @@ export default function EditorCanvas({
   onMoveToken,
 }) {
   const [zoom, setZoom] = useState(1);
+  // Al seleccionar en el móvil la cabecera puede crecer y desplazar el plano
+  // antes del clic: el gesto que empezó en una pieza no la deselecciona.
+  const pressedPieceRef = useRef(false);
   // { type: 'room'|'token', id, startX, startY, origX, origY, dx, dy, moved }
   const [drag, setDrag] = useState(null);
   // El trazo se conserva hasta que el guardado agrupado termina para que su
@@ -454,12 +457,13 @@ export default function EditorCanvas({
           )
       );
       if (target) onFluidCellClick({ roomId: target.id, x: cellPos.x, y: cellPos.y });
-    } else if (!room) {
+    } else if (!room && !pressedPieceRef.current) {
       onSelect(null);
     }
   }
 
   function startDrag(e, type, id, origX, origY) {
+    pressedPieceRef.current = true;
     onSelect({ type, id });
     svgRef.current.setPointerCapture?.(e.pointerId);
     setDrag({ type, id, startX: e.clientX, startY: e.clientY, origX, origY, dx: 0, dy: 0, moved: false });
@@ -564,6 +568,9 @@ export default function EditorCanvas({
         ref={svgRef}
         width={cols * cell}
         height={rows * cell}
+        onPointerDownCapture={() => {
+          pressedPieceRef.current = false;
+        }}
         onPointerDown={beginWallStroke}
         onClick={handleCanvasClick}
         onClickCapture={(e) => {

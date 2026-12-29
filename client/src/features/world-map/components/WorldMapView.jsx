@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Link } from 'react-router-dom';
 import { kindGlyph } from '../kinds.js';
+import WorldBackdrop from './WorldBackdrop.jsx';
 import { findTravelRoute, routeGeometry } from '../domain/routes.js';
 import { useRoom } from '../../../store/socket.js';
 
@@ -109,7 +110,7 @@ export default function WorldMapView({
           )}
           {canTravel && (
             <Link
-              to={`/campanas/${campaignId}/mundo`}
+              to={`/campanas/${campaignId}/taller/atlas?mapa=${currentMap?.id ?? ''}`}
               className="rounded-sm border border-gold/30 px-2.5 py-1 text-xs text-gold hover:bg-gold/10"
             >
               Editar mundo
@@ -156,14 +157,13 @@ export default function WorldMapView({
       )}
 
       <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-4">
-        {currentMap?.imageUrl ? (
+        {currentMap && (currentMap.imageUrl || locations.length > 0) ? (
           <div className="relative max-h-full max-w-full">
-            <img
-              src={currentMap.imageUrl}
-              alt={currentMap.name}
+            <WorldBackdrop
+              map={currentMap}
               onClick={pingAt}
-              className="max-h-[calc(100vh-9rem)] w-auto cursor-crosshair rounded-md border border-gold/20"
-              draggable={false}
+              heightClass="max-h-[calc(100vh-9rem)]"
+              className="cursor-crosshair rounded-md border border-gold/20"
             />
 
             <svg
@@ -302,7 +302,7 @@ export default function WorldMapView({
                 : 'El DM aún no ha preparado el mapa de mundo.'}
             </p>
             {canTravel && (
-              <Link to={`/campanas/${campaignId}/mundo`} className="mt-2 inline-block text-gold underline">
+              <Link to={`/campanas/${campaignId}/taller/atlas?mapa=${currentMap?.id ?? ''}`} className="mt-2 inline-block text-gold underline">
                 Preparar el mapa de mundo
               </Link>
             )}

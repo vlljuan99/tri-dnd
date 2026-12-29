@@ -8,43 +8,39 @@ export const TALLER_STEPS = [
     id: 'identidad',
     label: 'Identidad',
     hint: 'Nombre, sinopsis y plazas',
-    narrativeOnly: false,
   },
   {
     id: 'lore',
     label: 'Lore y trama',
     hint: 'Archivo privado y presentación pública',
-    narrativeOnly: true,
-  },
-  {
-    id: 'mundo',
-    label: 'Mundo',
-    hint: 'El mapa de mundo y sus ubicaciones',
-    narrativeOnly: true,
+    only: 'campana',
   },
   {
     id: 'reparto',
     label: 'Reparto',
     hint: 'PNJ, enemigos y su equipo',
-    narrativeOnly: false,
+  },
+  {
+    id: 'atlas',
+    label: 'Atlas',
+    hint: 'Mundo, regiones y tableros',
+    only: 'campana',
   },
   {
     id: 'mapas',
     label: 'Mapas',
     hint: 'Los tableros tácticos',
-    narrativeOnly: false,
+    only: 'escaramuza',
   },
   {
     id: 'eventos',
     label: 'Eventos',
     hint: 'Efectos y disparadores',
-    narrativeOnly: false,
   },
   {
     id: 'jugadores',
     label: 'Jugadores',
     hint: 'Invitación y grupo',
-    narrativeOnly: false,
   },
 ];
 
@@ -53,8 +49,8 @@ export function campaignTypeOf(campaign) {
   return campaign.campaignType ?? (campaign.hasWorldMap ? 'campana' : 'escaramuza');
 }
 
-/** Pasos visibles para una campaña concreta (la escaramuza omite los narrativos). */
+/** Pasos visibles para una campaña concreta: una escaramuza no tiene lore ni mundo. */
 export function stepsForCampaign(campaign) {
-  if (campaignTypeOf(campaign) === 'campana') return TALLER_STEPS;
-  return TALLER_STEPS.filter((step) => !step.narrativeOnly);
+  const type = campaignTypeOf(campaign);
+  return TALLER_STEPS.filter((step) => !step.only || step.only === type);
 }

@@ -1,4 +1,5 @@
 import { SKILLS } from '../../../lib/dnd.js';
+import NumberField from './NumberField.jsx';
 
 const labelClass = 'block text-[0.65rem] uppercase tracking-widest text-bone/50';
 
@@ -106,13 +107,11 @@ export default function DoorPanel({ door, rooms, busy, onPatch, onDelete }) {
             ))}
           </select>
           {door.skill && (
-            <input
-              type="number"
+            <NumberField
               min={1}
               max={30}
-              disabled={busy}
               value={door.dc ?? 10}
-              onChange={(e) => onPatch(door.id, { dc: Math.max(1, Math.min(30, parseInt(e.target.value, 10) || 1)) })}
+              onCommit={(dc) => onPatch(door.id, { dc })}
               className="w-16 rounded-sm border border-bone/20 bg-night-950 px-2 py-1 text-center font-mono text-xs text-bone"
               aria-label="Dificultad"
             />
@@ -124,9 +123,7 @@ export default function DoorPanel({ door, rooms, busy, onPatch, onDelete }) {
         <button
           type="button"
           disabled={busy}
-          onClick={() => {
-            if (window.confirm('¿Borrar esta puerta?')) onDelete(door.id);
-          }}
+          onClick={() => onDelete(door.id)}
           className="w-full rounded-sm border border-blood/40 px-3 py-1.5 font-display text-sm text-blood hover:bg-blood/10 disabled:opacity-40"
         >
           Borrar puerta

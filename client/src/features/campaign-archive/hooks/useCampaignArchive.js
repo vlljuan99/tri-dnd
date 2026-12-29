@@ -102,32 +102,48 @@ export function useCampaignArchive(campaignId, { initialData = null, onData = nu
     reload().catch(() => {});
   }, [initialData, reload]);
 
+  // Los cambios van en fila: con el autoguardado puede haber varios a la vez, y
+  // una recarga antigua no debe llegar después de una nueva. Los guardados
+  // automáticos no bloquean los botones (`quiet`).
+  const queueRef = useRef(Promise.resolve());
+  const loudRef = useRef(0);
   const mutate = useCallback(
-    async (action) => {
-      setBusy(true);
-      setError('');
-      try {
-        const result = await action();
-        await reload({ silent: true });
-        return result;
-      } catch (e) {
-        setError(e.message);
-        throw e;
-      } finally {
-        setBusy(false);
+    (action, { quiet = false } = {}) => {
+      if (!quiet) {
+        loudRef.current += 1;
+        setBusy(true);
       }
+      const run = queueRef.current.then(async () => {
+        setError('');
+        try {
+          const result = await action();
+          await reload({ silent: true });
+          return result;
+        } catch (e) {
+          setError(e.message);
+          throw e;
+        } finally {
+          if (!quiet) {
+            loudRef.current -= 1;
+            if (loudRef.current === 0) setBusy(false);
+          }
+        }
+      });
+      queueRef.current = run.catch(() => {});
+      return run;
     },
     [reload]
   );
 
   const createNode = (body) => mutate(() => api(`${base}/nodos`, { method: 'POST', body }));
-  const patchNode = (nodeId, body) => mutate(() => api(`${base}/nodos/${nodeId}`, { method: 'PATCH', body }));
+  const patchNode = (nodeId, body, options) =>
+    mutate(() => api(`${base}/nodos/${nodeId}`, { method: 'PATCH', body }), options);
   const deleteNode = (nodeId) => mutate(() => api(`${base}/nodos/${nodeId}`, { method: 'DELETE' }));
   const moveNode = (nodeId, body) => mutate(() => api(`${base}/nodos/${nodeId}/mover`, { method: 'POST', body }));
   const createBlock = (nodeId, body) =>
     mutate(() => api(`${base}/nodos/${nodeId}/bloques`, { method: 'POST', body }));
-  const patchBlock = (blockId, body) =>
-    mutate(() => api(`${base}/bloques/${blockId}`, { method: 'PATCH', body }));
+  const patchBlock = (blockId, body, options) =>
+    mutate(() => api(`${base}/bloques/${blockId}`, { method: 'PATCH', body }), options);
   const deleteBlock = (blockId) => mutate(() => api(`${base}/bloques/${blockId}`, { method: 'DELETE' }));
   const moveBlock = (blockId, body) =>
     mutate(() => api(`${base}/bloques/${blockId}/mover`, { method: 'POST', body }));
@@ -142,10 +158,8 @@ export function useCampaignArchive(campaignId, { initialData = null, onData = nu
   );
 
   const uploadBlockImage = useCallback(
-    async (blockId, file) => {
-      setBusy(true);
-      setError('');
-      try {
+    (blockId, file) =>
+      mutate(async () => {
         const response = await fetch(`/api${base}/bloques/${blockId}/imagen`, {
           method: 'PATCH',
           headers: { 'Content-Type': file.type || 'application/octet-stream' },
@@ -154,16 +168,9 @@ export function useCampaignArchive(campaignId, { initialData = null, onData = nu
         });
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.error || 'No se pudo subir la imagen');
-        await reload({ silent: true });
         return data;
-      } catch (e) {
-        setError(e.message);
-        throw e;
-      } finally {
-        setBusy(false);
-      }
-    },
-    [base, reload]
+      }),
+    [base, mutate]
   );
 
   return {

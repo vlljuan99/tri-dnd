@@ -8,6 +8,7 @@ import { MAP_UPLOADS_DIR } from '../config.js';
 import { generateMapImage } from '../services/mapImageGeneration.js';
 import { extensionForMimeType } from '../utils/uploads.js';
 import {
+  createMap,
   getActiveMapId,
   getMap,
   getFloor,
@@ -167,16 +168,7 @@ mapsRouter.post('/', (req, res) => {
   const { name } = req.body ?? {};
   const cleanName =
     typeof name === 'string' && name.trim() ? name.trim().slice(0, 80) : 'Mapa sin título';
-  const create = db.transaction(() => {
-    const info = db
-      .prepare('INSERT INTO maps (campaign_id, name) VALUES (?, ?)')
-      .run(req.params.campaignId, cleanName);
-    db.prepare("INSERT INTO map_floors (map_id, name, position) VALUES (?, 'Planta 1', 0)").run(
-      info.lastInsertRowid
-    );
-    return info.lastInsertRowid;
-  });
-  const map = getMap(req.params.campaignId, create());
+  const map = getMap(req.params.campaignId, createMap(req.params.campaignId, cleanName));
   res.status(201).json({ map: serializeFullMap(map, req.params.campaignId) });
 });
 

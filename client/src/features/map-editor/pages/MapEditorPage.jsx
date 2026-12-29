@@ -1,13 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../../../api.js';
 import BestiaryBrowser from '../../../components/BestiaryBrowser.jsx';
+import ConfirmationDialog from '../../../components/ConfirmationDialog.jsx';
 import SrdPicker from '../../../components/SrdPicker.jsx';
+import { useBoardActivation } from '../../taller/hooks/useBoardActivation.jsx';
 import { useMapEditor } from '../hooks/useMapEditor.js';
 import { buildObjectMarkerLoot } from '../lib/objectMarker.js';
+import { BASIC_TOOLS, isExtraTool, MORE_TOOLS, toolById } from '../lib/tools.js';
 import { applyWallStroke } from '../lib/wallBrush.js';
 import { brushObstacle } from '../lib/obstacleBrush.js';
-import { readMapCreationIntent } from '../lib/mapCreationIntent.js';
 import { FLUID_TYPES, paintFluidCell } from '../../tactical-map/domain/fluids.js';
 import EditorCanvas from '../components/EditorCanvas.jsx';
 import RoomPanel from '../components/RoomPanel.jsx';
@@ -15,12 +17,7 @@ import DoorPanel from '../components/DoorPanel.jsx';
 import TokenPanel from '../components/TokenPanel.jsx';
 import MapSettingsSection from '../components/MapSettingsSection.jsx';
 
-const TOKEN_KINDS = [
-  { key: 'enemigo', label: 'Enemigo' },
-  { key: 'aliado', label: 'Aliado / PNJ' },
-  { key: 'objeto', label: 'Objeto' },
-  { key: 'trampa', label: 'Trampa' },
-];
+const KIND_NAMES = { enemigo: 'Enemigo', aliado: 'Aliado / PNJ', objeto: 'Objeto', trampa: 'Trampa' };
 
 // Marcadores que pueden enlazarse a una ficha de personaje del DM (kind='boss'):
 // un enemigo importante o un PNJ aliado toman su avatar y sus stats.
@@ -40,77 +37,42 @@ const toolButton = (active) =>
     active ? 'border-gold bg-gold/15 text-gold' : 'border-bone/20 text-bone/60 hover:border-bone/40'
   }`;
 
-// Las herramientas se agrupan en tres capas de trabajo, que son tres
-// momentos de la cabeza del DM: dibujar la planta (Estructura), poblarla
-// (Contenido) y darle propiedades a las casillas (Ambiente). Mientras una
-// herramienta está activa, el lienzo atenúa las otras dos capas.
-const TOOL_LAYERS = [
-  {
-    id: 'estructura',
-    label: 'Estructura',
-    tools: [
-      { mode: 'add-room', label: 'Añadir sala' },
-      { mode: 'door', label: 'Puertas' },
-      { mode: 'wall', label: 'Paredes' },
-    ],
-  },
-  {
-    id: 'contenido',
-    label: 'Contenido',
-    tools: [
-      { mode: 'token', label: 'Marcadores' },
-      { mode: 'obstacle', label: 'Obstáculos' },
-      { mode: 'spawn', label: 'Aparición' },
-    ],
-  },
-  {
-    id: 'ambiente',
-    label: 'Ambiente',
-    tools: [
-      { mode: 'light', label: 'Luces' },
-      { mode: 'fluid', label: 'Fluidos' },
-      { mode: 'elevation', label: 'Elevación' },
-      { mode: 'terrain', label: 'Terreno' },
-    ],
-  },
-];
-
-const layerTabButton = (active) =>
-  `shrink-0 rounded-sm px-3 py-1 font-display text-xs uppercase tracking-widest ${
-    active ? 'bg-gold text-night-950' : 'text-bone/55 hover:bg-bone/10 hover:text-bone'
+const mainTool = (active) =>
+  `rounded-sm border px-3 py-1.5 text-sm disabled:opacity-35 ${
+    active ? 'border-gold bg-gold/15 text-gold' : 'border-bone/20 text-bone/75 hover:border-gold/50'
   }`;
 
 export default function MapEditorPage() {
   const { id } = useParams();
-  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const campaignId = Number(id);
-  const {
-    requestedMapId,
-    createMapIntent,
-    requestedMapName,
-    requestedLocationId,
-    returnToWorld,
-  } = readMapCreationIntent(searchParams);
+  const requestedMapId = Number(searchParams.get('mapa')) || null;
+  // Si se entra desde un lugar del Atlas, se vuelve a ese lugar
+  const placeId = Number(searchParams.get('lugar')) || null;
   const [campaign, setCampaign] = useState(null);
   const [campaignError, setCampaignError] = useState('');
 
   const editor = useMapEditor(campaignId, { initialMapId: requestedMapId });
   const { map, maps, busy, error } = editor;
+  const { requestActivation, activationDialog } = useBoardActivation({
+    progress: { campaign, maps },
+    run: (action) => editor.run(action).catch(() => null),
+    busy,
+  });
 
   const [activeFloorId, setActiveFloorId] = useState(null);
   const [selection, setSelection] = useState(null); // { type: 'room'|'door', id }
-  const [mode, setMode] = useState('select'); // select | add-room | door | token
-  const [activeLayer, setActiveLayer] = useState('estructura'); // estructura | contenido | ambiente
+  const [toolId, setToolId] = useState(null); // null = seleccionar
+  const [moreOpen, setMoreOpen] = useState(false);
+  const tool = toolById(toolId);
+  const mode = tool?.mode ?? 'select';
   const [template, setTemplate] = useState(ROOM_TEMPLATES[0]);
   const [customSize, setCustomSize] = useState({ width: 4, height: 4 });
   const [doorDraft, setDoorDraft] = useState(null); // { roomId, x, y }
-  // Colocado de puerta: 'edge' = puerta normal sobre una arista (un clic, como
-  // el pincel de paredes); 'link' = escalera/portal entre salas o plantas
-  // distintas (dos clics)
-  const [doorPlacement, setDoorPlacement] = useState('edge');
-  const [newMapName, setNewMapName] = useState(createMapIntent ? requestedMapName : '');
-  const [tokenKind, setTokenKind] = useState('enemigo');
+  const [newMapName, setNewMapName] = useState('');
+  const [creatureKind, setCreatureKind] = useState('enemigo');
+  const tokenKind = toolId === 'criatura' ? creatureKind : tool?.kinds?.[0] ?? 'enemigo';
+  const lastTokenToolRef = useRef(null);
   const [tokenName, setTokenName] = useState('');
   const [paintedObstacle, setPaintedObstacle] = useState(false); // pincel de obstáculos ya pintados en la ilustración
   const [terrainCost, setTerrainCost] = useState(2); // coste del pincel de terreno difícil
@@ -130,7 +92,46 @@ export default function MapEditorPage() {
   const [rightPanelOpen, setRightPanelOpen] = useState(false);
   const [showEmptyMapGuide, setShowEmptyMapGuide] = useState(true);
   const uvttInputRef = useRef(null);
-  const createIntentHandledRef = useRef(false);
+  // Desde el Atlas ya se ha elegido tablero: la lista de todos queda plegada
+  const [libraryOpen, setLibraryOpen] = useState(!placeId);
+  const [renamingFloor, setRenamingFloor] = useState(false);
+  const [request, setRequest] = useState(null); // borrado pendiente de confirmar
+  const navigate = useNavigate();
+
+  // Guardados pendientes de los paneles: salir o borrar los espera
+  const guardsRef = useRef(new Set());
+  const registerGuard = useCallback((guard) => {
+    guardsRef.current.add(guard);
+    return () => guardsRef.current.delete(guard);
+  }, []);
+  const flushPanels = async () => (await Promise.all([...guardsRef.current].map((guard) => guard()))).every(Boolean);
+
+  // Cambiar de tablero también: el panel abierto pertenece al anterior
+  const switchMap = async (action) => {
+    if (await flushPanels()) await action();
+  };
+
+  const leaveTo = (to) => ({
+    to,
+    onClick: async (event) => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+      event.preventDefault();
+      if (await flushPanels()) navigate(to);
+    },
+  });
+
+  async function confirmRequest() {
+    await flushPanels();
+    if (request.clearSelection) setSelection(null);
+    await request.run().catch(() => {});
+    setRequest(null);
+  }
+
+  const askDeleteMap = (item) => setRequest({
+    title: `Borrar «${item.name}»`,
+    description: 'Se borra el tablero con todas sus salas, criaturas y objetos.',
+    run: () => editor.deleteMap(item.id),
+  });
 
   useEffect(() => {
     api('/characters')
@@ -168,42 +169,6 @@ export default function MapEditorPage() {
       .then(({ campaign: loaded }) => setCampaign(loaded))
       .catch((e) => setCampaignError(e.message));
   }, [campaignId]);
-
-  // Una ubicación del mundo sin tableros ofrece una CTA explícita. Al llegar
-  // desde ella creamos el primer tablero, lo enlazamos y dejamos al DM dentro
-  // del lienzo; la cabecera conserva el camino de vuelta al mundo.
-  useEffect(() => {
-    if (
-      campaign?.role !== 'dm' ||
-      !createMapIntent ||
-      maps === null ||
-      createIntentHandledRef.current
-    ) {
-      return;
-    }
-
-    createIntentHandledRef.current = true;
-    editor
-      .createMap(requestedMapName)
-      .then(async (created) => {
-        if (requestedLocationId) {
-          await api(`/campaigns/${campaignId}/mundo/ubicaciones/${requestedLocationId}`, {
-            method: 'PATCH',
-            body: { mapId: created.id },
-          });
-          flash(`Tablero «${created.name}» creado y enlazado a la ubicación.`);
-        }
-        const nextParams = new URLSearchParams({ mapa: String(created.id) });
-        if (returnToWorld) nextParams.set('volver', 'mundo');
-        navigate(`/campanas/${campaignId}/editor?${nextParams.toString()}`, { replace: true });
-      })
-      .catch(() => {
-        createIntentHandledRef.current = false;
-      });
-    // El objeto editor se recrea en cada render; las dependencias primitivas
-    // describen por completo cuándo debe consumirse esta intención una sola vez.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [campaign?.role, maps, createMapIntent, requestedMapName, requestedLocationId, returnToWorld, campaignId, navigate]);
 
   // Planta activa: la primera del mapa al cargarlo o si la actual desapareció
   useEffect(() => {
@@ -256,7 +221,7 @@ export default function MapEditorPage() {
         y: cellPos.y,
       });
       setSelection({ type: 'room', id: room.id });
-      setMode('select');
+      setToolId(null);
       return;
     }
     const { width, height } = templateSize();
@@ -269,7 +234,7 @@ export default function MapEditorPage() {
       name: template.key === 'libre' ? 'Sala sin nombre' : template.label.split(' ')[0],
     });
     setSelection({ type: 'room', id: room.id });
-    setMode('select');
+    setToolId(null);
   }
 
   async function placeToken(target) {
@@ -289,8 +254,7 @@ export default function MapEditorPage() {
       boss?.name ||
       (CHARACTER_LINKABLE.has(tokenKind) && tokenMonster?.name) ||
       (tokenKind === 'objeto' && tokenItem?.name) ||
-      TOKEN_KINDS.find((k) => k.key === tokenKind)?.label ||
-      'Marcador';
+      KIND_NAMES[tokenKind];
     const { token } = await editor.addToken(target.roomId, {
       kind: tokenKind,
       name,
@@ -303,7 +267,7 @@ export default function MapEditorPage() {
       loot: tokenKind === 'objeto' ? buildObjectMarkerLoot(tokenItem) : undefined,
     });
     setSelection({ type: 'token', id: token.id });
-    setMode('select');
+    setToolId(null);
   }
 
   // Pinta o borra un obstáculo en la casilla pulsada de la sala. Con el otro
@@ -387,29 +351,30 @@ export default function MapEditorPage() {
     await editor.patchRoom(room.id, { spawnCells: next });
   }
 
-  // Activa una herramienta conservando el matiz de cada una: elegir una de
-  // colocado limpia la selección, y solo la de puertas conserva la puerta a
-  // medio crear.
-  function activateTool(nextMode) {
+  function activateTool(nextId) {
+    const next = toolById(nextId);
     setSettingsOpen(false);
-    setMode(nextMode);
-    if (nextMode !== 'select') setSelection(null);
-    if (nextMode !== 'door') setDoorDraft(null);
+    setToolId(next?.id ?? null);
+    if (next) setSelection(null);
+    if (next?.mode !== 'door') setDoorDraft(null);
+    // Repetir herramienta conserva la criatura elegida, para poner varias
+    if (next?.mode === 'token' && lastTokenToolRef.current !== next.id) {
+      lastTokenToolRef.current = next.id;
+      clearTokenChoice();
+    }
   }
 
-  function switchLayer(layerId) {
-    setSettingsOpen(false);
-    setActiveLayer(layerId);
-    const layer = TOOL_LAYERS.find((candidate) => candidate.id === layerId);
-    if (!layer.tools.some((tool) => tool.mode === mode)) {
-      setMode('select');
-      setDoorDraft(null);
-    }
+  function clearTokenChoice() {
+    setTokenName('');
+    setTokenMonster(null);
+    setTokenBossId('');
+    setTokenTemplateId('');
+    setTokenItem(null);
   }
 
   function openSettings() {
     setSettingsOpen(true);
-    setMode('select');
+    setToolId(null);
     setSelection(null);
     setDoorDraft(null);
     setRightPanelOpen(false);
@@ -493,8 +458,11 @@ export default function MapEditorPage() {
     });
     setDoorDraft(null);
     setSelection({ type: 'door', id: door.id });
-    setMode('select');
+    setToolId(null);
   }
+
+  const hasRooms = (activeFloor?.rooms.length ?? 0) > 0;
+  const showMore = moreOpen || isExtraTool(toolId);
 
   if (campaignError) {
     return (
@@ -525,26 +493,52 @@ export default function MapEditorPage() {
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-gold/20 bg-night-900 px-4 py-2">
         <div className="flex items-center gap-3">
           <Link
-            to={returnToWorld ? `/campanas/${campaignId}/mundo` : `/campanas/${campaignId}/taller/mapas`}
+            {...leaveTo(placeId ? `/campanas/${campaignId}/taller/atlas?lugar=${placeId}` : `/campanas/${campaignId}/taller/mapas`)}
             className="font-display text-sm text-gold/70 hover:text-gold"
           >
-            {returnToWorld ? '← Mapa de mundo' : '← Taller'}
+            {placeId ? '← Atlas' : '← Taller'}
           </Link>
-          <h1 className="font-display text-xl tracking-wide text-gold">Editor de mapas</h1>
-          <span className="text-sm text-bone/60">{campaign.name}</span>
-          <Link to={`/campanas/${campaignId}`} className="text-xs text-bone/50 underline hover:text-gold">
+          <h1 className="font-display text-xl tracking-wide text-gold">{map?.name ?? 'Tablero'}</h1>
+          <span className="hidden text-sm text-bone/60 sm:inline">{campaign.name}</span>
+          <Link {...leaveTo(`/campanas/${campaignId}`)} className="text-xs text-bone/50 underline hover:text-gold">
             Mesa
           </Link>
         </div>
         <div className="flex items-center gap-2">
-          {error && <p className="text-sm text-blood">{error}</p>}
+          {error ? (
+            <p role="alert" className="text-sm text-blood">{error}</p>
+          ) : (
+            map && <p role="status" className="text-xs text-bone/45">{editor.saving ? 'Guardando…' : 'Se guarda solo'}</p>
+          )}
+          {placeId && maps?.length > 1 && (
+            <button
+              type="button"
+              aria-expanded={libraryOpen}
+              onClick={() => setLibraryOpen((open) => !open)}
+              className="hidden rounded-sm border border-gold/25 px-2.5 py-1 text-xs text-gold/80 hover:border-gold hover:bg-gold/10 md:block"
+            >
+              Otros tableros
+            </button>
+          )}
+          {map && (map.isActive ? (
+            <span className="text-xs text-sage">● En la mesa</span>
+          ) : (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => requestActivation(map)}
+              className="rounded-sm border border-gold/40 px-2.5 py-1 text-xs text-gold hover:bg-gold/10 disabled:opacity-40"
+            >
+              Llevar a la mesa
+            </button>
+          ))}
           {selectedElement && !settingsOpen && (
             <button
               type="button"
               onClick={() => setRightPanelOpen((open) => !open)}
               className="rounded-sm border border-gold/25 px-2.5 py-1 text-xs text-gold/80 hover:border-gold hover:bg-gold/10"
             >
-              {rightPanelOpen ? 'Ocultar inspector' : 'Editar selección'}
+              {rightPanelOpen ? 'Ocultar panel' : 'Editar selección'}
             </button>
           )}
         </div>
@@ -557,14 +551,14 @@ export default function MapEditorPage() {
         hidden
         onChange={(event) => {
           const file = event.target.files?.[0];
-          if (file) editor.importUvtt(file).catch(() => {});
+          if (file) switchMap(() => editor.importUvtt(file)).catch(() => {});
           event.target.value = '';
         }}
       />
 
       <div className="relative flex min-h-0 flex-1">
         {/* Biblioteca de mapas */}
-        {maps?.length > 0 && <aside className="hidden w-60 shrink-0 flex-col border-r border-gold/15 bg-night-900/60 md:flex">
+        {maps?.length > 0 && libraryOpen && <aside className="hidden w-60 shrink-0 flex-col border-r border-gold/15 bg-night-900/60 md:flex">
           <p className="px-3 pb-1 pt-3 font-display text-xs uppercase tracking-widest text-gold/80">
             Mapas de la campaña
           </p>
@@ -573,7 +567,8 @@ export default function MapEditorPage() {
             onSubmit={(e) => {
               e.preventDefault();
               if (!newMapName.trim()) return;
-              editor.createMap(newMapName.trim());
+              const name = newMapName.trim();
+              switchMap(() => editor.createMap(name)).catch(() => {});
               setNewMapName('');
             }}
           >
@@ -606,7 +601,8 @@ export default function MapEditorPage() {
                 value=""
                 disabled={busy}
                 onChange={(e) => {
-                  if (e.target.value) editor.createMapFromTemplate(Number(e.target.value)).catch(() => {});
+                  const templateId = Number(e.target.value);
+                  if (templateId) switchMap(() => editor.createMapFromTemplate(templateId)).catch(() => {});
                   e.target.value = '';
                 }}
                 className="mt-1 w-full rounded-sm border border-gold/25 bg-night-950 px-2 py-1 text-xs text-gold/90 focus:border-gold focus:outline-none disabled:opacity-40"
@@ -641,7 +637,7 @@ export default function MapEditorPage() {
                 >
                   <button
                     type="button"
-                    onClick={() => editor.setSelectedMapId(m.id)}
+                    onClick={() => switchMap(() => editor.setSelectedMapId(m.id))}
                     className="block w-full truncate text-left font-display text-sm text-bone hover:text-gold"
                   >
                     {m.name}
@@ -659,7 +655,7 @@ export default function MapEditorPage() {
                       <button
                         type="button"
                         disabled={busy}
-                        onClick={() => editor.activateMap(m.id)}
+                        onClick={() => requestActivation(m)}
                         className="text-[0.65rem] uppercase tracking-widest text-gold/70 hover:text-gold disabled:opacity-40"
                       >
                         Llevar a la mesa
@@ -677,11 +673,7 @@ export default function MapEditorPage() {
                     <button
                       type="button"
                       disabled={busy}
-                      onClick={() => {
-                        if (window.confirm(`¿Borrar el mapa "${m.name}" con todas sus salas?`)) {
-                          editor.deleteMap(m.id);
-                        }
-                      }}
+                      onClick={() => askDeleteMap(m)}
                       className="ml-auto text-[0.65rem] uppercase tracking-widest text-blood/70 hover:text-blood disabled:opacity-40"
                     >
                       Borrar
@@ -701,7 +693,10 @@ export default function MapEditorPage() {
               <div className="flex items-center gap-2 overflow-x-auto whitespace-nowrap border-b border-gold/10 px-3 py-1.5 [scrollbar-width:thin]">
                 <select
                   value={editor.selectedMapId ?? ''}
-                  onChange={(event) => editor.setSelectedMapId(Number(event.target.value))}
+                  onChange={(event) => {
+                    const mapId = Number(event.target.value);
+                    switchMap(() => editor.setSelectedMapId(mapId));
+                  }}
                   className="max-w-44 rounded-sm border border-gold/25 bg-night-950 px-2 py-1 text-xs text-gold md:hidden"
                   aria-label="Mapa en edición"
                 >
@@ -709,21 +704,48 @@ export default function MapEditorPage() {
                 </select>
                 {/* Plantas */}
                 <div className="flex items-center gap-1">
-                  {map.floors.map((f) => (
-                    <button
-                      key={f.id}
-                      type="button"
-                      onClick={() => setActiveFloorId(f.id)}
-                      onDoubleClick={() => {
-                        const name = window.prompt('Nombre de la planta', f.name);
-                        if (name?.trim()) editor.renameFloor(f.id, name.trim());
-                      }}
-                      className={toolButton(f.id === activeFloorId)}
-                      title="Doble clic para renombrar"
-                    >
-                      {f.name}
-                    </button>
-                  ))}
+                  {map.floors.map((f) =>
+                    renamingFloor && f.id === activeFloorId ? (
+                      <input
+                        key={f.id}
+                        autoFocus
+                        defaultValue={f.name}
+                        maxLength={60}
+                        aria-label="Nombre de la planta"
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') event.currentTarget.blur();
+                          if (event.key === 'Escape') {
+                            event.currentTarget.value = f.name;
+                            event.currentTarget.blur();
+                          }
+                        }}
+                        onBlur={(event) => {
+                          const name = event.target.value.trim();
+                          setRenamingFloor(false);
+                          if (name && name !== f.name) editor.renameFloor(f.id, name).catch(() => {});
+                        }}
+                        className="w-32 rounded-sm border border-gold bg-night-950 px-2 py-1 text-xs text-bone focus:outline-none"
+                      />
+                    ) : (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setActiveFloorId(f.id)}
+                        className={toolButton(f.id === activeFloorId)}
+                      >
+                        {f.name}
+                      </button>
+                    )
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setRenamingFloor(true)}
+                    aria-label="Cambiar el nombre de la planta"
+                    title="Cambiar el nombre de la planta"
+                    className="rounded-sm px-1.5 py-1 text-xs text-bone/50 hover:text-gold"
+                  >
+                    ✎
+                  </button>
                   <button
                     type="button"
                     disabled={busy}
@@ -737,11 +759,12 @@ export default function MapEditorPage() {
                     <button
                       type="button"
                       disabled={busy}
-                      onClick={() => {
-                        if (window.confirm(`¿Borrar "${activeFloor.name}" y todas sus salas?`)) {
-                          editor.deleteFloor(activeFloor.id);
-                        }
-                      }}
+                      onClick={() => setRequest({
+                        title: `Borrar «${activeFloor.name}»`,
+                        description: 'Se borra la planta con todas sus salas y lo que contienen.',
+                        clearSelection: true,
+                        run: () => editor.deleteFloor(activeFloor.id),
+                      })}
                       className="rounded-sm border border-blood/30 px-2 py-1 text-xs text-blood/70 hover:text-blood disabled:opacity-40"
                     >
                       Borrar planta
@@ -749,49 +772,74 @@ export default function MapEditorPage() {
                   )}
                 </div>
 
-                <span className="mx-1 h-5 w-px bg-gold/15" />
-
-                {/* Capas de trabajo */}
-                <button type="button" onClick={() => activateTool('select')} className={toolButton(mode === 'select' && !settingsOpen)}>
-                  Seleccionar
+                <button
+                  type="button"
+                  aria-pressed={settingsOpen}
+                  onClick={() => (settingsOpen ? setSettingsOpen(false) : openSettings())}
+                  className={`ml-auto ${toolButton(settingsOpen)}`}
+                >
+                  Ajustes
                 </button>
-                <span className="mx-1 h-5 w-px bg-gold/15" />
-                <div className="flex shrink-0 items-center gap-0.5 rounded-sm border border-bone/15 p-0.5">
-                  {TOOL_LAYERS.map((layer) => (
+              </div>
+
+              {!settingsOpen && (
+                <div role="toolbar" aria-label="Herramientas" className="flex flex-wrap items-center gap-1.5 px-3 py-2">
+                  <button type="button" aria-pressed={!tool} onClick={() => activateTool(null)} className={mainTool(!tool)}>
+                    <span aria-hidden>↖</span> Seleccionar
+                  </button>
+                  {BASIC_TOOLS.map((item) => (
                     <button
-                      key={layer.id}
+                      key={item.id}
                       type="button"
-                      onClick={() => switchLayer(layer.id)}
-                      className={layerTabButton(activeLayer === layer.id && !settingsOpen)}
+                      aria-pressed={toolId === item.id}
+                      disabled={item.id !== 'sala' && !hasRooms}
+                      title={item.id !== 'sala' && !hasRooms ? 'Primero coloca una sala' : undefined}
+                      onClick={() => activateTool(toolId === item.id ? null : item.id)}
+                      className={mainTool(toolId === item.id)}
                     >
-                      {layer.label}
+                      <span aria-hidden>{item.glyph}</span> {item.label}
                     </button>
                   ))}
                   <button
                     type="button"
-                    onClick={openSettings}
-                    className={layerTabButton(settingsOpen)}
+                    aria-expanded={showMore}
+                    onClick={() => {
+                      if (showMore && isExtraTool(toolId)) activateTool(null);
+                      setMoreOpen(!showMore);
+                    }}
+                    className={mainTool(false)}
                   >
-                    Ajustes
+                    {showMore ? 'Menos' : 'Más…'}
                   </button>
                 </div>
-              </div>
+              )}
+              {!settingsOpen && showMore && (
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-gold/10 px-3 py-2">
+                  {MORE_TOOLS.map((group) => (
+                    <div key={group.label} role="group" aria-label={group.label} className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs text-bone/45">{group.label}</span>
+                      {group.tools.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          aria-pressed={toolId === item.id}
+                          disabled={!hasRooms}
+                          onClick={() => activateTool(toolId === item.id ? null : item.id)}
+                          className={toolButton(toolId === item.id)}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              )}
 
-              {/* Herramientas de la capa activa y controles contextuales */}
-              {!settingsOpen && <div className="flex items-center gap-2 overflow-x-auto whitespace-nowrap px-3 py-1.5 [scrollbar-width:thin]">
-                {TOOL_LAYERS.find((layer) => layer.id === activeLayer).tools.map((tool) => (
-                  <button
-                    key={tool.mode}
-                    type="button"
-                    onClick={() => activateTool(mode === tool.mode ? 'select' : tool.mode)}
-                    className={toolButton(mode === tool.mode)}
-                  >
-                    {tool.label}
-                  </button>
-                ))}
+              {/* Opciones de la herramienta activa */}
+              {!settingsOpen && <div className="flex flex-wrap items-center gap-2 border-t border-gold/10 px-3 py-1.5">
                 {mode === 'select' && (
                   <span className="text-xs italic text-bone/40">
-                    elige una herramienta, o pulsa una pieza del plano para editarla
+                    {hasRooms ? 'pulsa una pieza del plano para editarla, o arrástrala para moverla' : 'empieza por colocar una sala'}
                   </span>
                 )}
 
@@ -852,39 +900,13 @@ export default function MapEditorPage() {
                   </>
                 )}
                 {mode === 'door' && (
-                  <>
-                    <div className="flex gap-1">
-                      <button
-                        type="button"
-                        onClick={() => { setDoorPlacement('edge'); setDoorDraft(null); }}
-                        className={`rounded-sm border px-2 py-1 text-xs ${
-                          doorPlacement === 'edge'
-                            ? 'border-gold bg-gold/15 text-gold'
-                            : 'border-bone/20 text-bone/70 hover:border-bone/40'
-                        }`}
-                      >
-                        En muro
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => { setDoorPlacement('link'); setDoorDraft(null); }}
-                        className={`rounded-sm border px-2 py-1 text-xs ${
-                          doorPlacement === 'link'
-                            ? 'border-gold bg-gold/15 text-gold'
-                            : 'border-bone/20 text-bone/70 hover:border-bone/40'
-                        }`}
-                      >
-                        Escalera/Portal
-                      </button>
-                    </div>
-                    <span className="text-xs italic text-bone/50">
-                      {doorPlacement === 'edge'
-                        ? 'clic cerca del borde de una casilla para poner una puerta en ese muro (cerrada bloquea, abierta deja pasar y ver)'
-                        : doorDraft
-                          ? 'ahora pulsa la casilla de destino en otra sala (puedes cambiar de planta)'
-                          : 'pulsa la casilla de origen dentro de una sala'}
-                    </span>
-                  </>
+                  <span className="text-xs italic text-bone/50">
+                    {tool.doorPlacement === 'edge'
+                      ? 'clic cerca del borde de una casilla para poner una puerta en ese muro (cerrada bloquea, abierta deja pasar y ver)'
+                      : doorDraft
+                        ? 'ahora pulsa la casilla de destino en otra sala (puedes cambiar de planta)'
+                        : 'pulsa la casilla de origen dentro de una sala'}
+                  </span>
                 )}
                 {mode === 'obstacle' && (
                   <>
@@ -1008,30 +1030,31 @@ export default function MapEditorPage() {
                 )}
                 {mode === 'spawn' && (
                   <span className="text-xs italic text-bone/50">
-                    clic en una casilla de una sala para marcarla como punto de aparición (sustituye al spawn automático)
+                    pulsa las casillas donde aparecerá el grupo; repite para quitarlas. Sin marcar, se colocan solos
                   </span>
                 )}
                 {mode === 'token' && (
                   <>
-                    <select
-                      value={tokenKind}
-                      onChange={(e) => {
-                        setTokenKind(e.target.value);
-                        setTokenMonster(null);
-                        setTokenBossId('');
-                        setTokenTemplateId('');
-                        setTokenItem(null);
-                      }}
-                      className="rounded-sm border border-gold/20 bg-night-950 px-2 py-1 text-xs text-bone focus:border-gold focus:outline-none"
-                    >
-                      {TOKEN_KINDS.map((k) => (
-                        <option key={k.key} value={k.key}>{k.label}</option>
-                      ))}
-                    </select>
+                    {toolId === 'criatura' && (
+                      <select
+                        value={creatureKind}
+                        aria-label="Bando de la criatura"
+                        onChange={(e) => {
+                          setCreatureKind(e.target.value);
+                          clearTokenChoice();
+                        }}
+                        className="rounded-sm border border-gold/20 bg-night-950 px-2 py-1 text-xs text-bone focus:border-gold focus:outline-none"
+                      >
+                        {tool.kinds.map((kind) => (
+                          <option key={kind} value={kind}>{KIND_NAMES[kind]}</option>
+                        ))}
+                      </select>
+                    )}
                     <input
                       value={tokenName}
                       onChange={(e) => setTokenName(e.target.value)}
-                      placeholder="Nombre (Esqueleto, Cofre…)"
+                      placeholder={{ criatura: 'Nombre (Esqueleto…)', objeto: 'Nombre (Cofre…)' }[toolId] ?? 'Nombre (Foso…)'}
+                      aria-label="Nombre"
                       className="w-44 rounded-sm border border-gold/20 bg-night-950 px-2 py-1 text-xs text-bone placeholder:text-bone/35 focus:border-gold focus:outline-none"
                     />
                     {CHARACTER_LINKABLE.has(tokenKind) && !tokenTemplateId && (
@@ -1040,7 +1063,7 @@ export default function MapEditorPage() {
                         onClick={() => setShowMonsterPicker(true)}
                         className="rounded-sm border border-gold/30 px-2 py-1 text-xs text-gold hover:bg-gold/10"
                       >
-                        {tokenMonster ? `SRD: ${tokenMonster.name}` : 'Bestiario o personaje…'}
+                        {tokenMonster ? tokenMonster.name : 'Elegir criatura…'}
                       </button>
                     )}
                     {tokenKind === 'objeto' && (
@@ -1117,7 +1140,7 @@ export default function MapEditorPage() {
                   busy={busy}
                   onRename={(mapId, name) => editor.renameMap(mapId, name).catch(() => {})}
                   onPatch={(mapId, fields) => editor.patchMap(mapId, fields).catch(() => {})}
-                  onActivate={(mapId) => editor.activateMap(mapId).catch(() => {})}
+                  onActivate={() => requestActivation(map)}
                   onBack={() => setSettingsOpen(false)}
                 />
               ) : (
@@ -1128,9 +1151,9 @@ export default function MapEditorPage() {
                     tokens={floorTokens}
                     selection={selection}
                     mode={mode}
-                    activeLayer={activeLayer}
+                    activeLayer={tool?.layer ?? null}
                     doorDraft={doorDraft}
-                    doorPlacement={doorPlacement}
+                    doorPlacement={tool?.doorPlacement ?? 'edge'}
                     wallColor={map.wallColor}
                     busy={busy}
                     onSelect={(nextSelection) => {
@@ -1166,8 +1189,7 @@ export default function MapEditorPage() {
                       <button
                         type="button"
                         onClick={() => {
-                          setActiveLayer('estructura');
-                          activateTool('add-room');
+                          activateTool('sala');
                           setShowEmptyMapGuide(false);
                         }}
                         className="mt-3 rounded-sm bg-gold px-4 py-2 font-display text-sm text-night-950 hover:bg-gold/90"
@@ -1176,6 +1198,81 @@ export default function MapEditorPage() {
                       </button>
                     </div>
                   )}
+                  {/* Panel derecho contextual */}
+                  {selectedElement && rightPanelOpen && !settingsOpen && <aside className="absolute inset-x-0 bottom-0 z-20 max-h-[55%] overflow-y-auto border-t border-gold/25 bg-night-900 shadow-2xl shadow-black/25 md:static md:max-h-none md:w-80 md:shrink-0 md:border-l md:border-t-0 md:shadow-none">
+                    <div className="sticky top-0 z-10 flex items-center justify-between border-b border-gold/15 bg-night-900/95 px-3 py-2 backdrop-blur">
+                      <div className="min-w-0">
+                        <p className="truncate font-display text-sm tracking-wide text-gold">
+                          {selectedRoom
+                            ? `Sala · ${selectedRoom.name}`
+                            : selectedDoor
+                              ? 'Puerta / conexión'
+                              : selectedToken
+                                ? `${selectedToken.kind === 'objeto' ? 'Objeto' : selectedToken.kind} · ${selectedToken.name}`
+                                : ''}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setRightPanelOpen(false)}
+                        aria-label="Cerrar panel"
+                        className="rounded-sm px-2 py-1 text-bone/50 hover:bg-bone/5 hover:text-bone"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                    {selectedRoom ? (
+                      <RoomPanel
+                        key={selectedRoom.id}
+                        room={selectedRoom}
+                        busy={busy}
+                        registerGuard={registerGuard}
+                        onSave={(roomId, fields) => editor.patchRoom(roomId, fields, { quiet: true })}
+                        onPatch={(roomId, fields) => editor.patchRoom(roomId, fields).catch(() => {})}
+                        onDelete={() => setRequest({
+                          title: `Borrar «${selectedRoom.name}»`,
+                          description: 'Se borra la sala con sus puertas, criaturas y objetos.',
+                          clearSelection: true,
+                          run: () => editor.deleteRoom(selectedRoom.id),
+                        })}
+                        onSaveTemplate={(roomId) => saveTemplateOf('sala', () => editor.saveRoomTemplate(roomId))}
+                        onUploadImage={(roomId, file) => editor.uploadRoomImage(roomId, file).catch(() => {})}
+                        onGenerateImage={(roomId, opts) => editor.generateRoomImage(roomId, opts).catch(() => {})}
+                        onRemoveImage={(roomId) => editor.removeRoomImage(roomId).catch(() => {})}
+                      />
+                    ) : selectedDoor ? (
+                      <DoorPanel
+                        key={selectedDoor.id}
+                        door={selectedDoor}
+                        rooms={allRooms}
+                        busy={busy}
+                        onPatch={(doorId, fields) => editor.patchDoor(doorId, fields).catch(() => {})}
+                        onDelete={() => setRequest({
+                          title: 'Borrar esta puerta',
+                          description: 'Las salas que une se quedan como están.',
+                          clearSelection: true,
+                          run: () => editor.deleteDoor(selectedDoor.id),
+                        })}
+                      />
+                    ) : (
+                      <TokenPanel
+                        key={selectedToken.id}
+                        token={selectedToken}
+                        registerGuard={registerGuard}
+                        onSave={(tokenId, fields) => editor.patchToken(tokenId, fields, { quiet: true })}
+                        roomName={allRooms.find((r) => r.id === selectedToken.roomId)?.name || 'Sala'}
+                        busy={busy}
+                        onPatch={(tokenId, fields) => editor.patchToken(tokenId, fields).catch(() => {})}
+                        onSaveTemplate={(tokenId) => saveTemplateOf('enemigo', () => editor.saveTokenTemplate(tokenId))}
+                        onDelete={() => setRequest({
+                          title: `Quitar «${selectedToken.name}»`,
+                          description: 'Se quita del tablero con su botín y su configuración.',
+                          clearSelection: true,
+                          run: () => editor.deleteToken(selectedToken.id),
+                        })}
+                      />
+                    )}
+                  </aside>}
                 </div>
               )}
             </>
@@ -1189,138 +1286,78 @@ export default function MapEditorPage() {
                 <div className="w-full max-w-xl rounded-lg border border-gold/20 bg-night-900/55 p-6 text-center shadow-xl shadow-black/15">
                   <p className="text-[0.65rem] uppercase tracking-[0.22em] text-gold/55">Primer paso</p>
                   <h2 className="mt-2 font-display text-2xl text-gold">
-                    {createMapIntent ? `Creando «${requestedMapName}»` : 'Crea tu primer tablero'}
+                    Crea tu primer tablero
                   </h2>
                   <p className="mx-auto mt-2 max-w-md text-sm text-bone/55">
                     Empieza en blanco, importa un UVTT o reutiliza una plantilla. Después podrás añadir salas y llevarlo a la mesa.
                   </p>
-                  {createMapIntent && busy ? (
-                    <p className="mt-5 text-sm text-sage">Creando y enlazando el tablero a la ubicación…</p>
-                  ) : (
-                    <>
-                      <form
-                        className="mx-auto mt-5 flex max-w-md flex-col gap-2 sm:flex-row"
-                        onSubmit={(event) => {
-                          event.preventDefault();
-                          const name = newMapName.trim();
-                          if (!name) return;
-                          editor.createMap(name).catch(() => {});
-                          setNewMapName('');
+                  <form
+                    className="mx-auto mt-5 flex max-w-md flex-col gap-2 sm:flex-row"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      const name = newMapName.trim();
+                      if (!name) return;
+                      editor.createMap(name).catch(() => {});
+                      setNewMapName('');
+                    }}
+                  >
+                    <input
+                      autoFocus
+                      value={newMapName}
+                      maxLength={80}
+                      onChange={(event) => setNewMapName(event.target.value)}
+                      placeholder="Cripta inferior, Taberna del puerto…"
+                      className="min-w-0 flex-1 rounded-sm border border-gold/25 bg-night-950 px-3 py-2 text-sm text-bone placeholder:text-bone/30 focus:border-gold focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={busy || !newMapName.trim()}
+                      className="rounded-sm bg-gold px-4 py-2 font-display text-sm text-night-950 hover:bg-gold/90 disabled:opacity-40"
+                    >
+                      Crear y empezar →
+                    </button>
+                  </form>
+                  <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => uvttInputRef.current?.click()}
+                      className="rounded-sm border border-gold/30 px-3 py-2 text-xs text-gold hover:bg-gold/10 disabled:opacity-40"
+                    >
+                      Importar UVTT
+                    </button>
+                    {mapTemplates.length > 0 && (
+                      <select
+                        value=""
+                        disabled={busy}
+                        onChange={(event) => {
+                          if (event.target.value) editor.createMapFromTemplate(Number(event.target.value)).catch(() => {});
+                          event.target.value = '';
                         }}
+                        className="rounded-sm border border-gold/30 bg-night-950 px-3 py-2 text-xs text-gold focus:border-gold focus:outline-none"
                       >
-                        <input
-                          autoFocus
-                          value={newMapName}
-                          maxLength={80}
-                          onChange={(event) => setNewMapName(event.target.value)}
-                          placeholder="Cripta inferior, Taberna del puerto…"
-                          className="min-w-0 flex-1 rounded-sm border border-gold/25 bg-night-950 px-3 py-2 text-sm text-bone placeholder:text-bone/30 focus:border-gold focus:outline-none"
-                        />
-                        <button
-                          type="submit"
-                          disabled={busy || !newMapName.trim()}
-                          className="rounded-sm bg-gold px-4 py-2 font-display text-sm text-night-950 hover:bg-gold/90 disabled:opacity-40"
-                        >
-                          Crear y empezar →
-                        </button>
-                      </form>
-                      <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => uvttInputRef.current?.click()}
-                          className="rounded-sm border border-gold/30 px-3 py-2 text-xs text-gold hover:bg-gold/10 disabled:opacity-40"
-                        >
-                          Importar UVTT
-                        </button>
-                        {mapTemplates.length > 0 && (
-                          <select
-                            value=""
-                            disabled={busy}
-                            onChange={(event) => {
-                              if (event.target.value) editor.createMapFromTemplate(Number(event.target.value)).catch(() => {});
-                              event.target.value = '';
-                            }}
-                            className="rounded-sm border border-gold/30 bg-night-950 px-3 py-2 text-xs text-gold focus:border-gold focus:outline-none"
-                          >
-                            <option value="">Crear desde plantilla…</option>
-                            {mapTemplates.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-                          </select>
-                        )}
-                      </div>
-                    </>
-                  )}
+                        <option value="">Crear desde plantilla…</option>
+                        {mapTemplates.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                      </select>
+                    )}
+                  </div>
                 </div>
               )}
             </div>
           )}
         </main>
-
-        {/* Panel derecho contextual */}
-        {selectedElement && rightPanelOpen && !settingsOpen && <aside className="absolute inset-y-0 right-0 z-20 w-[min(20rem,92vw)] shrink-0 overflow-y-auto border-l border-gold/15 bg-night-900/95 shadow-2xl shadow-black/25 xl:static xl:z-auto xl:w-80 xl:bg-night-900/70">
-          <div className="sticky top-0 z-10 flex items-center justify-between border-b border-gold/15 bg-night-900/95 px-3 py-2 backdrop-blur">
-            <div className="min-w-0">
-              <p className="truncate font-display text-sm tracking-wide text-gold">
-                {selectedRoom
-                  ? `Sala · ${selectedRoom.name}`
-                  : selectedDoor
-                    ? 'Puerta / conexión'
-                    : selectedToken
-                      ? `${selectedToken.kind === 'objeto' ? 'Objeto' : selectedToken.kind} · ${selectedToken.name}`
-                      : ''}
-              </p>
-              <p className="text-[0.65rem] text-bone/40">Cambios del elemento seleccionado</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setRightPanelOpen(false)}
-              aria-label="Cerrar inspector"
-              className="rounded-sm px-2 py-1 text-bone/50 hover:bg-bone/5 hover:text-bone"
-            >
-              ✕
-            </button>
-          </div>
-          {selectedRoom ? (
-            <RoomPanel
-              room={selectedRoom}
-              busy={busy}
-              onPatch={(roomId, fields) => editor.patchRoom(roomId, fields).catch(() => {})}
-              onDelete={(roomId) => {
-                setSelection(null);
-                editor.deleteRoom(roomId).catch(() => {});
-              }}
-              onSaveTemplate={(roomId) => saveTemplateOf('sala', () => editor.saveRoomTemplate(roomId))}
-              onUploadImage={(roomId, file) => editor.uploadRoomImage(roomId, file).catch(() => {})}
-              onGenerateImage={(roomId, opts) => editor.generateRoomImage(roomId, opts).catch(() => {})}
-              onRemoveImage={(roomId) => editor.removeRoomImage(roomId).catch(() => {})}
-            />
-          ) : selectedDoor ? (
-            <DoorPanel
-              door={selectedDoor}
-              rooms={allRooms}
-              busy={busy}
-              onPatch={(doorId, fields) => editor.patchDoor(doorId, fields).catch(() => {})}
-              onDelete={(doorId) => {
-                setSelection(null);
-                editor.deleteDoor(doorId).catch(() => {});
-              }}
-            />
-          ) : (
-            <TokenPanel
-              token={selectedToken}
-              roomName={allRooms.find((r) => r.id === selectedToken.roomId)?.name || 'Sala'}
-              busy={busy}
-              onPatch={(tokenId, fields) => editor.patchToken(tokenId, fields).catch(() => {})}
-              onSaveTemplate={(tokenId) => saveTemplateOf('enemigo', () => editor.saveTokenTemplate(tokenId))}
-              onDelete={(tokenId) => {
-                setSelection(null);
-                editor.deleteToken(tokenId).catch(() => {});
-              }}
-            />
-          )}
-        </aside>}
       </div>
 
+      {activationDialog}
+      <ConfirmationDialog
+        open={Boolean(request)}
+        title={request?.title ?? ''}
+        description={request?.description ?? ''}
+        confirmLabel="Borrar"
+        busy={busy}
+        onConfirm={confirmRequest}
+        onCancel={() => setRequest(null)}
+      />
       {showMonsterPicker && (
         <BestiaryBrowser
           creationCategory={tokenKind === 'aliado' ? 'pnj' : 'enemigo'}

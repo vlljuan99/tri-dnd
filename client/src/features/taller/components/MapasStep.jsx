@@ -1,14 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../../../api.js';
 import ConfirmationDialog from '../../../components/ConfirmationDialog.jsx';
-import { mapActivationContext } from '../../../lib/confirmations.js';
-import { useRoom } from '../../../store/socket.js';
+import { useBoardActivation } from '../hooks/useBoardActivation.jsx';
 import StepShell from './StepShell.jsx';
 
-// Paso 5 — Mapas: los tableros tácticos de la campaña. Crear, activar y
-// borrar se hace aquí; el dibujado fino (salas, muros, luces…) es el editor
-// a pantalla completa, que al cerrarse devuelve a este paso.
+// Mapas: los tableros de una escaramuza. En las campañas viven en el Atlas.
+// Crear, activar y borrar se hace aquí; el dibujo fino es el editor a pantalla
+// completa, que al cerrarse devuelve a este paso.
 export default function MapasStep({ progress }) {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -19,16 +18,6 @@ export default function MapasStep({ progress }) {
   const [renamingId, setRenamingId] = useState(null);
   const [renameValue, setRenameValue] = useState('');
   const [mapToDelete, setMapToDelete] = useState(null);
-  const [activationRequest, setActivationRequest] = useState(null);
-  const joinRoom = useRoom((state) => state.joinRoom);
-  const roomCampaignId = useRoom((state) => state.campaignId);
-  const roomIsLive = useRoom((state) => state.isLive);
-  const online = useRoom((state) => state.online);
-  const campaignId = Number(id);
-
-  useEffect(() => {
-    joinRoom(campaignId);
-  }, [campaignId, joinRoom]);
 
   async function run(action) {
     setBusy(true);
@@ -67,27 +56,7 @@ export default function MapasStep({ progress }) {
     if (result?.map) setRenamingId(null);
   }
 
-  async function activateMap(map) {
-    const result = await run(() =>
-      api(`/campaigns/${id}/mapas/${map.id}/activar`, { method: 'POST' })
-    );
-    if (result?.map) setActivationRequest(null);
-  }
-
-  function requestActivation(map) {
-    const sessionIsLive =
-      roomCampaignId === campaignId ? roomIsLive : Boolean(progress.campaign?.isLive);
-    const context = mapActivationContext({
-      isLive: sessionIsLive,
-      online: roomCampaignId === campaignId ? online : [],
-      dmUserId: progress.campaign?.dmUserId,
-    });
-    if (context.requiresConfirmation) {
-      setActivationRequest({ map, playerCount: context.playerCount, isLive: context.isLive });
-    } else {
-      activateMap(map);
-    }
-  }
+  const { requestActivation, activationDialog } = useBoardActivation({ progress, run, busy });
 
   return (
     <StepShell
@@ -239,31 +208,7 @@ export default function MapasStep({ progress }) {
         </ul>
       )}
 
-      <ConfirmationDialog
-        open={Boolean(activationRequest)}
-        tone="warning"
-        title={`Llevar «${activationRequest?.map.name ?? ''}» a la mesa`}
-        description={
-          activationRequest
-            ? activationRequest.isLive
-              ? `La sesión está en vivo y ${activationRequest.playerCount} ${
-                  activationRequest.playerCount === 1 ? 'jugador conectado verá' : 'jugadores conectados verán'
-                } el cambio inmediatamente.`
-              : `La sesión está cerrada, pero hay ${activationRequest.playerCount} ${
-                  activationRequest.playerCount === 1 ? 'jugador conectado' : 'jugadores conectados'
-                }. El cambio de tablero también se enviará a su mesa.`
-            : ''
-        }
-        detail={
-          activationRequest
-            ? `El tablero activo cambiará de «${maps?.find((map) => map.isActive)?.name ?? 'sin mapa'}» a «${activationRequest.map.name}».`
-            : null
-        }
-        confirmLabel="Cambiar tablero ahora"
-        busy={busy}
-        onCancel={() => setActivationRequest(null)}
-        onConfirm={() => activateMap(activationRequest.map)}
-      />
+      {activationDialog}
 
       <ConfirmationDialog
         open={Boolean(mapToDelete)}
