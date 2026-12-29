@@ -34,7 +34,8 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: 'npm run dev --prefix server',
+      // Sin `node --watch`: un reinicio a mitad de una prueba corta la partida
+      command: 'npm start --prefix server',
       url: `http://localhost:${API_PORT}/api/health`,
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,

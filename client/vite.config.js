@@ -33,6 +33,9 @@ export default defineConfig({
     },
   },
   server: {
+    // En las pruebas nadie edita el código: vigilarlo solo recarga páginas a mitad
+    // de un recorrido y, con varias copias a la vez, hace caer Vite en Windows
+    watch: process.env.API_PORT ? null : undefined,
     // PORT la asignan herramientas de preview para no chocar con otro dev server
     port: Number(process.env.PORT) || 5173,
     proxy: {
