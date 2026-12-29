@@ -1688,6 +1688,11 @@ export const migrations = [
   `
   ALTER TABLE map_rooms ADD COLUMN floor_material TEXT;
   `,
+  // Obstáculos que la ilustración ya trae pintados ([col, fila]): el tablero no
+  // les pone pieza 3D. Es cosmético; el bloqueo sigue en obstacle_cells.
+  `
+  ALTER TABLE map_rooms ADD COLUMN painted_cells TEXT NOT NULL DEFAULT '[]';
+  `,
 ];
 
 export function runMigrations() {

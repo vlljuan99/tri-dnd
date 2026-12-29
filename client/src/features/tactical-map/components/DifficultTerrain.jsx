@@ -4,7 +4,7 @@ import { cellGroundY } from '../domain/elevation.js';
 
 // Terreno difícil: trazos sueltos, como grava dibujada en un plano, en vez de
 // teñir la casilla. Se reconoce por la forma y deja ver el arte de debajo.
-function strokeTexture() {
+function strokeTexture(strokes) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 128;
   const context = canvas.getContext('2d');
@@ -12,11 +12,10 @@ function strokeTexture() {
   for (const [width, style] of [[9, 'rgba(20,12,4,.55)'], [4.5, '#e2b266']]) {
     context.lineWidth = width;
     context.strokeStyle = style;
-    for (const [x, y, size] of [[34, 40, 13], [88, 30, 9], [68, 72, 14], [28, 96, 9], [100, 98, 12]]) {
+    for (const [start, ...points] of strokes) {
       context.beginPath();
-      context.moveTo(x - size, y + size * 0.55);
-      context.lineTo(x - size * 0.1, y - size * 0.6);
-      context.lineTo(x + size, y + size * 0.55);
+      context.moveTo(...start);
+      for (const point of points) context.lineTo(...point);
       context.stroke();
     }
   }
@@ -26,8 +25,28 @@ function strokeTexture() {
   return texture;
 }
 
-export default function DifficultTerrain({ cells, gridSize, elevation }) {
-  const texture = useMemo(strokeTexture, []);
+const GRAVEL = [[34, 40, 13], [88, 30, 9], [68, 72, 14], [28, 96, 9], [100, 98, 12]].map(([x, y, size]) => [
+  [x - size, y + size * 0.55], [x - size * 0.1, y - size * 0.6], [x + size, y + size * 0.55],
+]);
+// Aspa entre esquinas: «aquí no se pisa», sin tapar la columna pintada
+const BLOCKED = [
+  [[14, 34], [14, 14], [34, 14]], [[94, 14], [114, 14], [114, 34]],
+  [[114, 94], [114, 114], [94, 114]], [[34, 114], [14, 114], [14, 94]],
+  [[46, 46], [82, 82]], [[82, 46], [46, 82]],
+];
+
+export default function DifficultTerrain(props) {
+  return <CellMarks strokes={GRAVEL} opacity={0.5} {...props} />;
+}
+
+// Obstáculos que solo existen en la ilustración: siguen bloqueando el paso, así
+// que se señalan mientras se planea un movimiento.
+export function PaintedObstacles(props) {
+  return <CellMarks strokes={BLOCKED} opacity={0.85} {...props} />;
+}
+
+function CellMarks({ cells, gridSize, elevation, strokes, opacity }) {
+  const texture = useMemo(() => strokeTexture(strokes), [strokes]);
   useEffect(() => () => texture.dispose(), [texture]);
   const geometry = useMemo(() => {
     const positions = [];
@@ -52,7 +71,7 @@ export default function DifficultTerrain({ cells, gridSize, elevation }) {
   if (!cells.length) return null;
   return (
     <mesh geometry={geometry} renderOrder={2} raycast={() => null}>
-      <meshBasicMaterial map={texture} transparent opacity={0.5} depthWrite={false} toneMapped={false} />
+      <meshBasicMaterial map={texture} transparent opacity={opacity} depthWrite={false} toneMapped={false} />
     </mesh>
   );
 }

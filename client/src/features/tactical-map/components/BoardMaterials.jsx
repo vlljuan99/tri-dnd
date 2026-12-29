@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState } from 
 import * as THREE from 'three';
 import { gridDimensions } from '../domain/cells.js';
 import { buildBoardField, fieldKey, fieldScale } from '../lib/boardField.js';
-import { patchFloorShader } from '../lib/surfaceShader.js';
+import { artUniforms, patchArtShader, patchFloorShader, updateArtUniforms } from '../lib/surfaceShader.js';
 import { resolveFloorMaterial } from '../../../../../shared/floorMaterials.mjs';
 
 const MaterialsContext = createContext(null);
@@ -297,6 +297,15 @@ export function FloorMaterial({ material, ...props }) {
   }
   return <meshStandardMaterial key={name} map={stone.color} normalMap={stone.normal} normalScale={[look.normal, look.normal]}
     aoMap={stone.arm} roughnessMap={stone.arm} color={tint} onBeforeCompile={patch} {...props} />;
+}
+
+// La misma piedra, teñida por la ilustración de su sala.
+export function ArtRockMaterial({ texture, room, gridSize, ...props }) {
+  // El material se compila una vez y conserva estos mismos objetos: si cambia
+  // la ilustración o la sala, cambian sus valores.
+  const uniforms = useMemo(artUniforms, []);
+  updateArtUniforms(uniforms, texture, room, gridSize);
+  return <RockMaterial onBeforeCompile={(shader) => patchArtShader(shader, uniforms)} {...props} />;
 }
 
 export function RockMaterial(props) {

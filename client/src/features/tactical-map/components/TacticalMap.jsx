@@ -14,7 +14,7 @@ import { CAMERA_KEYS, matchShortcut } from '../domain/shortcuts.js';
 import { targetRangeState, weaponRangeCells } from '../domain/weaponSlots.js';
 import { useMonsterAttacks } from '../hooks/useMonsterAttacks.js';
 import { useCharacterWeapons } from '../hooks/useCharacterWeapons.js';
-import { cellKey } from '../domain/cells.js';
+import { cellKey, paintedObstacles } from '../domain/cells.js';
 import { buildBoardWalkable, findBoardPath, reachableWithin, buildBoardElevation } from '../domain/pathfinding.js';
 import { buildBoardWalls } from '../domain/walls.js';
 import { computeBoardVision, hasBoardLineOfSight, sightFrom } from '../domain/vision.js';
@@ -834,6 +834,11 @@ export default function TacticalMap({
     return cells;
   }, [map.rooms]);
 
+  // Con una ficha elegida se planea un movimiento: hay que ver qué casillas
+  // bloquea la ilustración aunque no tengan pieza 3D.
+  const planning = Boolean(selectedToken);
+  const blockedCells = useMemo(() => (planning ? paintedObstacles(map.rooms) : []), [map.rooms, planning]);
+
   // Área de movimiento: casillas alcanzables por el combatiente activo con
   // lo que le queda de movimiento (visible para toda la mesa al seleccionar
   // su token). Misma regla que valida el servidor: coste del camino real
@@ -1349,6 +1354,7 @@ export default function TacticalMap({
           aimTargetStates={aimTargetStates}
           aimLine={aimLine}
           terrainCells={terrainCells}
+          blockedCells={blockedCells}
           pathCells={movePreview?.path ?? []}
           pathTooFar={tooFar}
           threats={risk.threats}

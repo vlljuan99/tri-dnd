@@ -4,7 +4,7 @@ import { useFrame, useLoader } from '@react-three/fiber';
 import * as THREE from 'three';
 import { disabledCellsToSet, cellKey } from '../domain/cells.js';
 import { FLUID_TYPE_KEYS } from '../domain/fluids.js';
-import { BoardMaterials, FloorMaterial, ImageFloorMaterial, RockMaterial, useBoardUniforms } from './BoardMaterials.jsx';
+import { ArtRockMaterial, BoardMaterials, FloorMaterial, ImageFloorMaterial, RockMaterial, useBoardUniforms } from './BoardMaterials.jsx';
 import {
   buildElevationGeometry,
   buildObstacleGeometry,
@@ -51,10 +51,15 @@ function boardDoorEdges(doors = []) {
   return edges;
 }
 
-function RoomImageFloor({ room, gridSize }) {
+function useRoomArt(room) {
   const texture = useLoader(THREE.TextureLoader, room.backgroundUrl);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 8;
+  return texture;
+}
+
+function RoomImageFloor({ room, gridSize }) {
+  const texture = useRoomArt(room);
   const geometry = useRoomGeometry(room, gridSize);
 
   return (
@@ -78,12 +83,20 @@ function RoomPlainFloor({ room, gridSize }) {
 // Una malla por familia y sala, con materiales/texturas compartidos. El
 // detalle de cada piedra no añade draw calls ni captura clics del tablero. El
 // tono de cada pieza viaja en el color de vértice, así que el material es blanco.
-function StructureMesh({ geometry, room }) {
+function StructureMesh({ geometry, room, gridSize }) {
   useEffect(() => () => geometry.dispose(), [geometry]);
   if (!geometry.getAttribute('position')?.count) return null;
+  const mesh = { geometry, castShadow: room.revealed !== false, receiveShadow: true, raycast: () => null };
+  const plain = <mesh {...mesh}><RockMaterial vertexColors {...dimmedProps(room)} /></mesh>;
+  if (!room.backgroundUrl) return plain;
+  return <Suspense fallback={plain}><ArtStructureMesh mesh={mesh} room={room} gridSize={gridSize} /></Suspense>;
+}
+
+function ArtStructureMesh({ mesh, room, gridSize }) {
+  const texture = useRoomArt(room);
   return (
-    <mesh geometry={geometry} castShadow={room.revealed !== false} receiveShadow raycast={() => null}>
-      <RockMaterial vertexColors {...dimmedProps(room)} />
+    <mesh {...mesh}>
+      <ArtRockMaterial texture={texture} room={room} gridSize={gridSize} vertexColors {...dimmedProps(room)} />
     </mesh>
   );
 }
@@ -92,8 +105,8 @@ function StructureMesh({ geometry, room }) {
 // obstáculo. Bloquean paso y visión en el servidor; aquí solo se pintan.
 function RoomObstacles({ room, gridSize, look }) {
   const geometry = useMemo(() => buildObstacleGeometry(room, gridSize, look),
-    [room.col, room.row, room.width, room.height, room.obstacleCells, room.disabledCells, room.elevationCells, gridSize, look]);
-  return <StructureMesh geometry={geometry} room={room} />;
+    [room.col, room.row, room.width, room.height, room.obstacleCells, room.paintedCells, room.disabledCells, room.elevationCells, gridSize, look]);
+  return <StructureMesh geometry={geometry} room={room} gridSize={gridSize} />;
 }
 
 // Paredes por arista de la sala: sillería o piedra seca según el estilo del
@@ -101,7 +114,7 @@ function RoomObstacles({ room, gridSize, look }) {
 function RoomWalls({ room, gridSize, doorEdges, look }) {
   const geometry = useMemo(() => buildWallGeometry(room, gridSize, doorEdges, look),
     [room.col, room.row, room.wallEdges, room.elevationCells, gridSize, doorEdges, look]);
-  return <StructureMesh geometry={geometry} room={room} />;
+  return <StructureMesh geometry={geometry} room={room} gridSize={gridSize} />;
 }
 
 // El suelo ya sigue la altura: aquí se cierran los desniveles expuestos con un
@@ -110,7 +123,7 @@ function RoomWalls({ room, gridSize, doorEdges, look }) {
 function RoomElevation({ room, gridSize, look }) {
   const geometry = useMemo(() => buildElevationGeometry(room, gridSize, look),
     [room.col, room.row, room.width, room.height, room.disabledCells, room.elevationCells, gridSize, look]);
-  return <StructureMesh geometry={geometry} room={room} />;
+  return <StructureMesh geometry={geometry} room={room} gridSize={gridSize} />;
 }
 
 // Los fluidos comparten un único shader barato. Cada tipo presente construye

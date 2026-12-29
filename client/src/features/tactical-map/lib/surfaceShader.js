@@ -1,4 +1,4 @@
-import { ShaderChunk } from 'three';
+import { ShaderChunk, Vector4 } from 'three';
 
 // Acabado común de los suelos: visión nocturna, sombra de contacto y borde.
 // La piedra añade además manchas grandes y humedad, que rompen la repetición.
@@ -59,6 +59,37 @@ const STONE = `
   roughnessFactor = mix(roughnessFactor, mix(.34, .2, boardWet), damp * .8);
   diffuseColor.rgb *= 1. - damp * mix(.3, .5, boardWet);
 `;
+
+// Muros, columnas y desniveles sobre una ilustración: toman la luz y el color
+// de la zona pintada que tienen debajo, leída muy desenfocada. Conservan parte
+// del suyo para que la pieza siga distinguiéndose del dibujo.
+export function patchArtShader(shader, uniforms) {
+  Object.assign(shader.uniforms, uniforms);
+  shader.vertexShader = `varying vec2 vArt; uniform vec4 artRoom;\n${shader.vertexShader}`.replace('#include <begin_vertex>', `
+    #include <begin_vertex>
+    vArt = (position.xz - artRoom.xy) / artRoom.zw;`);
+  shader.fragmentShader = `varying vec2 vArt; uniform sampler2D artMap; uniform float artLod;\n${shader.fragmentShader}`.replace('#include <color_fragment>', `
+    #include <color_fragment>
+    vec3 art = textureLod(artMap, vec2(vArt.x, 1. - vArt.y), artLod).rgb;
+    float artLight = dot(art, vec3(.2126, .7152, .0722));
+    float ownLight = dot(diffuseColor.rgb, vec3(.2126, .7152, .0722));
+    vec3 artHue = clamp(art / max(artLight, .004), .45, 1.9);
+    diffuseColor.rgb = mix(diffuseColor.rgb, ownLight * artHue, .6);
+    diffuseColor.rgb *= clamp(sqrt(artLight / .09), .56, 1.1);`);
+}
+
+export const artUniforms = () => ({
+  artMap: { value: null },
+  artRoom: { value: new Vector4() },
+  artLod: { value: 0 },
+});
+
+export function updateArtUniforms(uniforms, texture, room, gridSize) {
+  uniforms.artMap.value = texture;
+  uniforms.artRoom.value.set(room.col, room.row, room.width, room.height).multiplyScalar(gridSize);
+  // El nivel de detalle en el que una muestra abarca más o menos una casilla
+  uniforms.artLod.value = Math.max(0, Math.log2((texture.image?.width || 1) / room.width));
+}
 
 export function patchFloorShader(shader, uniforms, stone) {
   Object.assign(shader.uniforms, uniforms);

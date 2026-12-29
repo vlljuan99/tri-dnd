@@ -189,6 +189,8 @@ export function composeBoardFromMap(map, preferredFloorId) {
       floorMaterial: r.floorMaterial ?? null,
       disabledCells: r.disabledCells,
       obstacleCells: r.obstacleCells ?? [],
+      // Obstáculos ya pintados en la ilustración: bloquean, pero sin pieza 3D
+      paintedCells: r.paintedCells ?? [],
       // Terreno difícil [col, fila, coste] relativo a la sala: lo pinta el
       // tablero y lo usa el pathfinding de la vista previa de movimiento
       terrainCells: r.terrainCells ?? [],

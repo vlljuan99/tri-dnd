@@ -28,6 +28,8 @@ export function serializeRoom(row, { forPlayer = false } = {}) {
     floorMaterial: row.floor_material ?? null,
     disabledCells: JSON.parse(row.disabled_cells || '[]'),
     obstacleCells: JSON.parse(row.obstacle_cells || '[]'),
+    // Los que la ilustración ya trae pintados: bloquean igual, sin pieza 3D
+    paintedCells: JSON.parse(row.painted_cells || '[]'),
     spawnCells: JSON.parse(row.spawn_cells || '[]'),
     // Terreno difícil ([col, fila, coste]): visible también para el jugador,
     // el coste de moverse no es información oculta
@@ -505,7 +507,7 @@ export function serializeFullMap(map, campaignId) {
 }
 
 // Capas de una sala con una entrada por casilla ([col, fila, ...])
-const CELL_LAYERS = [
+const CELL_LAYERS = ['paintedCells', 
   'terrainCells', 'obstacleCells', 'spawnCells', 'elevationCells', 'fluidCells', 'lightCells',
 ];
 

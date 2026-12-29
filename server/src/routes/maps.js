@@ -529,7 +529,7 @@ mapsRouter.patch('/:mapId/salas/:roomId', (req, res) => {
   const {
     name, x, y, width, height, disabledCells, obstacleCells, spawnCells,
     terrainCells, wallEdges, elevationCells, lightCells, fluidCells, notes, revealed,
-    floorMaterial,
+    floorMaterial, paintedCells,
   } = req.body ?? {};
   if (name !== undefined && (typeof name !== 'string' || !name.trim())) {
     return res.status(400).json({ error: 'La sala necesita un nombre' });
@@ -547,6 +547,9 @@ mapsRouter.patch('/:mapId/salas/:roomId', (req, res) => {
   }
   if (obstacleCells !== undefined && !isValidDisabledCells(obstacleCells)) {
     return res.status(400).json({ error: 'Lista de obstáculos no válida' });
+  }
+  if (paintedCells !== undefined && !isValidDisabledCells(paintedCells)) {
+    return res.status(400).json({ error: 'Lista de obstáculos pintados no válida' });
   }
   if (spawnCells !== undefined && !isValidDisabledCells(spawnCells)) {
     return res.status(400).json({ error: 'Lista de puntos de aparición no válida' });
@@ -606,6 +609,11 @@ mapsRouter.patch('/:mapId/salas/:roomId', (req, res) => {
   const insideRoom = ([col, row]) => col < nextWidth && row < nextHeight;
   const nextDisabled = (disabledCells ?? JSON.parse(room.disabled_cells || '[]')).filter(insideRoom);
   const nextObstacles = (obstacleCells ?? JSON.parse(room.obstacle_cells || '[]')).filter(insideRoom);
+  // Solo se puede dar por pintado lo que es un obstáculo: quitar el bloqueo
+  // quita también la marca
+  const obstacleKeys = new Set(nextObstacles.map(([c, r]) => `${c},${r}`));
+  const nextPainted = (paintedCells ?? JSON.parse(room.painted_cells || '[]'))
+    .filter(([c, r]) => obstacleKeys.has(`${c},${r}`));
   const nextSpawns = (spawnCells ?? JSON.parse(room.spawn_cells || '[]')).filter(insideRoom);
   const nextTerrain = (terrainCells ?? JSON.parse(room.terrain_cells || '[]')).filter(insideRoom);
   const nextWalls = (wallEdges ?? JSON.parse(room.wall_edges || '[]')).filter(insideRoom);
@@ -626,7 +634,7 @@ mapsRouter.patch('/:mapId/salas/:roomId', (req, res) => {
       `UPDATE map_rooms SET name = ?, x = ?, y = ?, width = ?, height = ?,
          disabled_cells = ?, obstacle_cells = ?, spawn_cells = ?, terrain_cells = ?,
          wall_edges = ?, elevation_cells = ?, light_cells = ?, fluid_cells = ?,
-         notes = ?, revealed = ?, floor_material = ? WHERE id = ?`
+         notes = ?, revealed = ?, floor_material = ?, painted_cells = ? WHERE id = ?`
     ).run(
       name !== undefined ? name.trim().slice(0, 80) : room.name,
       nextX,
@@ -644,6 +652,7 @@ mapsRouter.patch('/:mapId/salas/:roomId', (req, res) => {
       notes ?? room.notes,
       revealed !== undefined ? Number(Boolean(revealed)) : room.revealed,
       floorMaterial !== undefined ? floorMaterial : room.floor_material,
+      JSON.stringify(nextPainted),
       room.id
     );
 

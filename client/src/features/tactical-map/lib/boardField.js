@@ -85,8 +85,10 @@ export function buildBoardField(rooms, cols, rows) {
       cell(levels, c, r, level);
       heights.add(level);
     }
+    // La ilustración ya sombrea los obstáculos que trae pintados.
+    const painted = disabledCellsToSet(room.paintedCells ?? []);
     for (const [c, r] of room.obstacleCells ?? []) {
-      if (!active(c, r)) continue;
+      if (!active(c, r) || painted.has(cellKey(c, r))) continue;
       const x = room.col + c;
       const z = room.row + r;
       paint(solid, x + 0.12, z + 0.12, x + 0.88, z + 0.88, 1);
@@ -122,7 +124,7 @@ export function buildBoardField(rooms, cols, rows) {
 // salas, pero no obliga a hornearlo otra vez.
 export const fieldKey = (rooms) => JSON.stringify(rooms.map((room) => [
   room.col, room.row, room.width, room.height, [...disabledCellsToSet(room.disabledCells)],
-  room.fluidCells, room.elevationCells, room.obstacleCells, room.wallEdges,
+  room.fluidCells, room.elevationCells, room.obstacleCells, room.paintedCells, room.wallEdges,
 ]));
 
 // Para convertir una coordenada en casillas a la textura: (casilla + margen) / tamaño

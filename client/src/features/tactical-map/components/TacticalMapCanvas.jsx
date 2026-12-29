@@ -10,7 +10,7 @@ import { attackReaction } from '../domain/tokenMotion.js';
 import { canMoveToken } from '../domain/permissions.js';
 import { sceneLighting } from '../domain/weather.js';
 import AimOverlay, { Obstruction } from './AimOverlay.jsx';
-import DifficultTerrain from './DifficultTerrain.jsx';
+import DifficultTerrain, { PaintedObstacles } from './DifficultTerrain.jsx';
 import MapDoor from './MapDoor.jsx';
 import MapFloor from './MapFloor.jsx';
 import MapGrid from './MapGrid.jsx';
@@ -125,6 +125,7 @@ export default function TacticalMapCanvas({
   // Línea recta hasta el objetivo apuntado: { from, to, state } en casillas
   aimLine = null,
   terrainCells = [],
+  blockedCells = [],
   pathCells = [],
   pathTooFar = false,
   threats = [],
@@ -195,6 +196,7 @@ export default function TacticalMapCanvas({
       {/* Terreno difícil, visión, camino y peligros conservan su relleno. Solo
           el alcance usa contorno para no teñir la ilustración del suelo. */}
       <DifficultTerrain cells={terrainCells} gridSize={map.gridSize} elevation={elevation} />
+      <PaintedObstacles cells={blockedCells} gridSize={map.gridSize} elevation={elevation} />
       <MovementRange cells={visionCells} gridSize={map.gridSize} color="#6cb7d9" opacity={0.24} y={0.018} elevation={elevation} />
       <MovementOutline cells={reachableCells} gridSize={map.gridSize} elevation={elevation} />
       {/* Naranja para el alcance del arma, frente al verde del movimiento: son
