@@ -4,6 +4,7 @@ import SaveStatus from '../../../components/SaveStatus.jsx';
 import { useAutosave } from '../../../hooks/useAutosave.js';
 import GridCalibrationModal from './GridCalibrationModal.jsx';
 import NumberField from './NumberField.jsx';
+import RoomEvents from './RoomEvents.jsx';
 
 const inputClass =
   'w-full rounded-sm border border-gold/20 bg-night-950 px-2 py-1.5 text-sm text-bone focus:border-gold focus:outline-none';
@@ -14,6 +15,7 @@ const bodyOf = (draft) => ({ name: draft.name.trim(), notes: draft.notes });
 // Panel de la sala seleccionada. Se guarda solo; `key` por sala, para que al
 // cambiar de una a otra el desmontaje guarde lo pendiente.
 export default function RoomPanel({
+  campaignId,
   room,
   busy,
   registerGuard,
@@ -106,6 +108,8 @@ export default function RoomPanel({
           {room.revealed ? 'Revelada ✓' : 'Oculta — revelar'}
         </button>
       </div>
+
+      <RoomEvents campaignId={campaignId} room={room} />
 
       <div className="border-t border-gold/15 pt-3">
         <p className={labelClass}>Suelo de la sala</p>

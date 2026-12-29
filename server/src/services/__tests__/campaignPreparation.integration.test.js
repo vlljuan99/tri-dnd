@@ -101,3 +101,87 @@ test('CAM4: el autoguardado del Archivo no hace una copia completa por cada paus
     await server.stop();
   }
 });
+
+// Tablero con una sala, para colocar criaturas y colgar eventos
+async function boardWithRoom(call, dm, base) {
+  const { map } = await call(dm, 'POST', `${base}/mapas`, { name: 'Cripta' });
+  const { room } = await call(dm, 'POST', `${base}/mapas/${map.id}/plantas/${map.floors[0].id}/salas`, {
+    name: 'Nave', x: 0, y: 0, width: 8, height: 6,
+  });
+  const place = (body) => call(dm, 'POST', `${base}/mapas/${map.id}/salas/${room.id}/fichas`, { y: 1, ...body });
+  return { map, room, place };
+}
+
+test('CAM7: el elenco reúne lo elegido del bestiario y lo colocado en los tableros', async () => {
+  const { server, dm, player, call, campaign, base } = await setup();
+  try {
+    const db = new Database(path.join(server.dataDir, 'tri-dnd.db'));
+    const insert = db.prepare("INSERT INTO srd_entries (category, idx, name_en, name_es, data) VALUES ('monsters', ?, ?, ?, ?)");
+    for (const [index, name] of [['skeleton', 'Esqueleto'], ['ghoul', 'Necrófago']]) {
+      insert.run(index, index, name, JSON.stringify({ index, hit_points: 13, armor_class: [{ value: 13 }], challenge_rating: 0.25 }));
+    }
+    db.close();
+    const cast = async () => call(dm, 'GET', `${base}/gestion`);
+    assert.deepEqual((await cast()).creatures, []);
+
+    await call(dm, 'PUT', `${base}/criaturas/skeleton`);
+    await call(dm, 'PUT', `${base}/criaturas/skeleton`);
+    await call(dm, 'PUT', `${base}/criaturas/inventado`, undefined, 404);
+    await call(player, 'POST', '/campaigns/join', { code: campaign.inviteCode });
+    await call(player, 'PUT', `${base}/criaturas/ghoul`, undefined, 403);
+    await call(player, 'GET', `${base}/gestion`, undefined, 403);
+
+    const { character } = await call(dm, 'POST', '/characters', { kind: 'boss', dm_category: 'jefe' });
+    const { map, place } = await boardWithRoom(call, dm, base);
+    const { token } = await place({ kind: 'enemigo', name: 'Guardia', monsterIndex: 'ghoul', x: 1 });
+    await place({ kind: 'enemigo', name: 'Otro guardia', monsterIndex: 'ghoul', x: 2 });
+    await place({ kind: 'aliado', name: 'Farera', x: 3 });
+    await place({ kind: 'enemigo', name: 'Regente', characterId: character.id, x: 4 });
+    await place({ kind: 'objeto', name: 'Cofre', x: 5 });
+
+    const summary = ({ creatures }) => creatures.map((c) => [c.name, c.index, c.dmCategory, c.assigned, c.placed, c.maps]);
+    const full = await cast();
+    assert.deepEqual(summary(full), [
+      ['Esqueleto', 'skeleton', 'enemigo', true, 0, []],
+      ['Farera', null, 'pnj', false, 1, ['Cripta']],
+      ['Necrófago', 'ghoul', 'enemigo', false, 2, ['Cripta']],
+    ]);
+    assert.equal(full.creatures[0].meta.hp, 13);
+    const boss = full.characters.find((entry) => entry.id === character.id);
+    assert.deepEqual([boss.assigned, boss.placed, boss.maps], [false, 1, ['Cripta']]);
+
+    // Lo colocado no se copia: al quitarlo del tablero deja de contar
+    await call(dm, 'DELETE', `${base}/mapas/${map.id}/fichas/${token.id}`);
+    assert.equal((await cast()).creatures.find((c) => c.index === 'ghoul').placed, 1);
+    await call(dm, 'DELETE', `${base}/criaturas/skeleton`);
+    assert.ok(!(await cast()).creatures.some((c) => c.index === 'skeleton'));
+
+    // El elenco es de cada campaña
+    const { campaign: other } = await call(dm, 'POST', '/campaigns', { campaignType: 'campana' });
+    assert.deepEqual((await call(dm, 'GET', `/campaigns/${other.id}/gestion`)).creatures, []);
+  } finally {
+    await server.stop();
+  }
+});
+
+test('CAM12: un evento se crea y se cuelga a la vez, o no se crea', async () => {
+  const { server, dm, call, base } = await setup();
+  try {
+    const { room } = await boardWithRoom(call, dm, base);
+    const event = { name: 'Crujido', effect: 'El suelo cede', triggerKind: 'revelar' };
+    await call(dm, 'POST', `${base}/eventos`, { event, targetType: 'sala', targetId: room.id }, 201);
+    const { links } = await call(dm, 'GET', `${base}/eventos`);
+    assert.deepEqual(
+      links.map((link) => [link.event.name, link.targetType, link.targetId, link.canFire]),
+      [['Crujido', 'sala', room.id, true]]
+    );
+
+    // Sitio imposible, sala ajena o sin nombre: no queda un evento suelto
+    await call(dm, 'POST', `${base}/eventos`, { event, targetType: 'campana' }, 400);
+    await call(dm, 'POST', `${base}/eventos`, { event, targetType: 'sala', targetId: 9999 }, 400);
+    await call(dm, 'POST', `${base}/eventos`, { event: { ...event, name: ' ' }, targetType: 'sala', targetId: room.id }, 400);
+    assert.equal((await call(dm, 'GET', '/eventos')).events.length, 1);
+  } finally {
+    await server.stop();
+  }
+});

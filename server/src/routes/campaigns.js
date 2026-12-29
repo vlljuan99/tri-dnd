@@ -51,8 +51,9 @@ import {
 } from '../services/skirmishImages.js';
 import { isInstallationAdmin } from '../services/admin.js';
 import { getTemplateData, saveTemplate, serializeTemplate, snapshotMap } from '../services/templates.js';
+import { addCastCreature, campaignCast, removeCastCreature } from '../services/campaignCast.js';
 import { campaignBestiary } from '../services/bestiary.js';
-import { serializeEvent } from './events.js';
+import { cleanEventFields, insertEvent, serializeEvent } from './events.js';
 import {
   narrativeImagesForCampaign,
   removeNarrativeImage,
@@ -881,26 +882,6 @@ campaignsRouter.get('/:id/gestion', (req, res) => {
   const campaign = requireDm(req, res);
   if (!campaign) return;
 
-  // Personajes del DM (kind='boss'): sirven como jefes hostiles y como PNJ.
-  // `assigned` = ya vinculado a esta campaña (characters.campaign_id).
-  const characters = db
-    .prepare(
-      `SELECT id, name, level, hp_max, ac, avatar_path AS avatarUrl, campaign_id, dm_category
-       FROM characters WHERE user_id = ? AND kind = 'boss' ORDER BY name`
-    )
-    .all(req.user.id)
-    .map((c) => ({
-      id: c.id,
-      name: c.name,
-      level: c.level,
-      hpMax: c.hp_max,
-      ac: c.ac,
-      avatarUrl: c.avatarUrl,
-      dmCategory: c.dm_category ?? 'jefe',
-      assigned: c.campaign_id === campaign.id,
-      otherCampaign: c.campaign_id != null && c.campaign_id !== campaign.id,
-    }));
-
   const assignedIds = {
     objeto: new Set(
       db.prepare("SELECT content_id FROM campaign_library WHERE campaign_id = ? AND content_type = 'objeto'").all(campaign.id).map((r) => r.content_id)
@@ -916,9 +897,26 @@ campaignsRouter.get('/:id/gestion', (req, res) => {
     }));
 
   res.json({
-    characters,
+    ...campaignCast(campaign.id, req.user.id),
     library: { objetos: serializeLib('objetos'), hechizos: serializeLib('hechizos') },
   });
+});
+
+// Criaturas del compendio en el elenco (las colocadas ya cuentan solas)
+campaignsRouter.put('/:id/criaturas/:monsterIndex', (req, res) => {
+  const campaign = requireDm(req, res);
+  if (!campaign) return;
+  if (!addCastCreature(campaign.id, req.params.monsterIndex)) {
+    return res.status(404).json({ error: 'Criatura no encontrada en el compendio' });
+  }
+  res.json({ ok: true });
+});
+
+campaignsRouter.delete('/:id/criaturas/:monsterIndex', (req, res) => {
+  const campaign = requireDm(req, res);
+  if (!campaign) return;
+  removeCastCreature(campaign.id, req.params.monsterIndex);
+  res.json({ ok: true });
 });
 
 campaignsRouter.put('/:id/biblioteca/:tipo/:contentId', (req, res) => {
@@ -1055,11 +1053,16 @@ campaignsRouter.get('/:id/eventos', (req, res) => {
 campaignsRouter.post('/:id/eventos', (req, res) => {
   const campaign = requireDm(req, res);
   if (!campaign) return;
-  const { eventId, targetType = 'campana', targetId } = req.body ?? {};
-  const event = db.prepare('SELECT id, trigger_kind FROM dm_events WHERE id = ? AND user_id = ?').get(eventId, req.user.id);
-  if (!event) return res.status(404).json({ error: 'Evento no encontrado' });
+  // Con `event` se crea y se cuelga a la vez; con `eventId` se reutiliza uno
+  const { event: draft, eventId, targetType = 'campana', targetId } = req.body ?? {};
+  const fields = draft ? cleanEventFields(draft) : null;
+  if (fields?.error) return res.status(400).json({ error: fields.error });
+  const triggerKind = fields
+    ? fields.triggerKind
+    : db.prepare('SELECT trigger_kind FROM dm_events WHERE id = ? AND user_id = ?').get(eventId, req.user.id)?.trigger_kind;
+  if (!triggerKind) return res.status(404).json({ error: 'Evento no encontrado' });
   if (!EVENT_TARGET_TYPES.has(targetType)) return res.status(400).json({ error: 'Destino no válido' });
-  if (!eventFitsTarget(event.trigger_kind, targetType)) {
+  if (!eventFitsTarget(triggerKind, targetType)) {
     return res.status(400).json({
       error:
         targetType === 'ruta'
@@ -1102,10 +1105,13 @@ campaignsRouter.post('/:id/eventos', (req, res) => {
     cleanTargetId = route.id;
   }
 
-  const info = db
-    .prepare('INSERT INTO event_links (event_id, campaign_id, target_type, target_id) VALUES (?, ?, ?, ?)')
-    .run(eventId, campaign.id, targetType, cleanTargetId);
-  res.status(201).json({ ok: true, linkId: info.lastInsertRowid });
+  const linkId = db.transaction(() => {
+    const id = fields ? insertEvent(req.user.id, fields).id : eventId;
+    return db
+      .prepare('INSERT INTO event_links (event_id, campaign_id, target_type, target_id) VALUES (?, ?, ?, ?)')
+      .run(id, campaign.id, targetType, cleanTargetId).lastInsertRowid;
+  })();
+  res.status(201).json({ ok: true, linkId });
 });
 
 // Rearmar un enlace ya disparado (revelar es de un solo uso): vuelve a quedar

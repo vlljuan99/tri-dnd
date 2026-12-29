@@ -146,6 +146,11 @@ export default function MapEditorPage() {
   };
   useEffect(reloadTemplates, []);
 
+  const isCast = (character) => character.campaign_id === Number(campaignId);
+  const bossGroups = [
+    ['De esta campaña', bosses.filter(isCast)],
+    ['Otras fichas tuyas', bosses.filter((character) => !isCast(character))],
+  ];
   const mapTemplates = templates.filter((t) => t.kind === 'mapa');
   const roomTemplates = templates.filter((t) => t.kind === 'sala');
   const enemyTemplates = templates.filter((t) => t.kind === 'enemigo');
@@ -1129,8 +1134,10 @@ export default function MapEditorPage() {
                         <option value="">
                           {tokenKind === 'aliado' ? '— o enlazar una ficha tuya —' : '— o una criatura creada —'}
                         </option>
-                        {bosses.map((b) => (
-                          <option key={b.id} value={b.id}>{b.name}</option>
+                        {bossGroups.map(([label, list]) => list.length > 0 && (
+                          <optgroup key={label} label={label}>
+                            {list.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                          </optgroup>
                         ))}
                       </select>
                     )}
@@ -1230,6 +1237,7 @@ export default function MapEditorPage() {
                     {selectedRoom ? (
                       <RoomPanel
                         key={selectedRoom.id}
+                        campaignId={campaignId}
                         room={selectedRoom}
                         busy={busy}
                         registerGuard={registerGuard}
@@ -1366,6 +1374,8 @@ export default function MapEditorPage() {
       />
       {showMonsterPicker && (
         <BestiaryBrowser
+          campaignId={campaignId}
+          showCast
           creationCategory={tokenKind === 'aliado' ? 'pnj' : 'enemigo'}
           onBossesChanged={setBosses}
           onPick={(pick) => {

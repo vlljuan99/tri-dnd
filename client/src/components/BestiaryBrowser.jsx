@@ -5,7 +5,9 @@ import { MonsterStatsContent } from './MonsterStatBlock.jsx';
 import CharacterAvatarPanel from './CharacterAvatarPanel.jsx';
 import { uploadMonsterImage, generateMonsterImage, removeMonsterImage } from '../lib/monsterImage.js';
 import { formatModifier } from '../lib/dnd.js';
+import { inCampaign } from '../features/taller/lib/reparto.js';
 
+const CAST_TAB = { key: 'campana', label: 'Campaña' };
 const TABS = [
   { key: 'compendio', label: 'Compendio' },
   { key: 'favoritos', label: 'Favoritos' },
@@ -118,14 +120,22 @@ function StarButton({ active, busy, onToggle }) {
  * acceso a las criaturas propias (crearlas en blanco o como copia editable de un
  * monstruo). `onPick` recibe { type: 'monster', index, name } o
  * { type: 'boss', id, name } según lo elegido para colocar en el mapa.
+ * Con `campaignId`, lo que se crea aquí entra en su elenco; con `showCast`, ese
+ * elenco es la primera pestaña. `isPicked` marca lo que ya se había elegido.
  */
 export default function BestiaryBrowser({
   onPick,
   onClose,
   onBossesChanged,
   creationCategory = 'enemigo',
+  campaignId = null,
+  showCast = false,
+  pickLabel = 'Usar en el mapa',
+  pickedLabel = '',
+  isPicked = () => false,
 }) {
-  const [tab, setTab] = useState('compendio');
+  const [tab, setTab] = useState(showCast ? CAST_TAB.key : 'compendio');
+  const [cast, setCast] = useState(null); // elenco: { characterIds, creatures }
   const [q, setQ] = useState('');
   const [monsters, setMonsters] = useState([]);
   const [favorites, setFavorites] = useState([]);
@@ -164,6 +174,23 @@ export default function BestiaryBrowser({
       .catch(() => setFavorites([]));
   }, []);
 
+  // El elenco sale primero; si aún está vacío, se abre el compendio
+  useEffect(() => {
+    if (!showCast) return;
+    api(`/campaigns/${campaignId}/gestion`)
+      .then(({ characters, creatures }) => {
+        const next = {
+          characterIds: new Set(characters.filter(inCampaign).map((c) => c.id)),
+          creatures: creatures.filter((c) => c.index),
+        };
+        setCast(next);
+        if (!next.characterIds.size && !next.creatures.length) {
+          setTab((current) => (current === CAST_TAB.key ? 'compendio' : current));
+        }
+      })
+      .catch(() => setTab((current) => (current === CAST_TAB.key ? 'compendio' : current)));
+  }, [campaignId, showCast]);
+
   async function refreshBosses() {
     try {
       const { characters } = await api('/characters');
@@ -178,7 +205,7 @@ export default function BestiaryBrowser({
   // Al entrar en "Mis criaturas" se recarga: una ficha recién editada en otra
   // pestaña del navegador aparece al volver aquí
   useEffect(() => {
-    if (tab === 'jefes') refreshBosses();
+    if (tab === 'jefes' || tab === CAST_TAB.key) refreshBosses();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
 
@@ -214,8 +241,16 @@ export default function BestiaryBrowser({
         : list;
     if (tab === 'compendio') return monsters;
     if (tab === 'favoritos') return filter(favorites);
+    if (tab === CAST_TAB.key) {
+      const starred = new Set(favorites.map((e) => e.index));
+      return filter([
+        ...bosses.filter((b) => cast?.characterIds.has(b.id)),
+        ...(cast?.creatures ?? []).map((c) => ({ ...c, favorite: starred.has(c.index) })),
+      ]);
+    }
     return filter(bosses);
-  }, [tab, q, monsters, favorites, bosses]);
+  }, [tab, q, monsters, favorites, bosses, cast]);
+  const listLoading = tab === 'compendio' ? loading : tab === CAST_TAB.key && !cast;
 
   function applyFavorite(index, favorite, entry) {
     setMonsters((list) => list.map((e) => (e.index === index ? { ...e, favorite } : e)));
@@ -243,6 +278,7 @@ export default function BestiaryBrowser({
     setMonsters((list) => list.map((e) => (e.index === index ? { ...e, imageUrl } : e)));
     setFavorites((list) => list.map((e) => (e.index === index ? { ...e, imageUrl } : e)));
     setDetail((d) => (d && d.index === index ? { ...d, imageUrl } : d));
+    setCast((c) => c && { ...c, creatures: c.creatures.map((e) => (e.index === index ? { ...e, imageUrl } : e)) });
   }
 
   async function runImageAction(action) {
@@ -271,6 +307,10 @@ export default function BestiaryBrowser({
               body: { kind: 'boss', dm_category: creationCategory },
             })
           ).character;
+      if (campaignId) {
+        await api(`/characters/${character.id}`, { method: 'PUT', body: { campaign_id: Number(campaignId) } });
+        setCast((c) => c && { ...c, characterIds: new Set([...c.characterIds, character.id]) });
+      }
       await refreshBosses();
       window.open(`/personajes/${character.id}`, '_blank', 'noopener');
       if (fromMonster) setSelected({ type: 'boss', id: character.id });
@@ -298,6 +338,8 @@ export default function BestiaryBrowser({
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
+        role="dialog"
+        aria-label="Bestiario"
         className="flex h-[90vh] w-full max-w-4xl flex-col rounded-t-lg border border-gold/25 bg-night-900 text-bone sm:h-[85vh] sm:rounded-lg"
         onClick={(e) => e.stopPropagation()}
       >
@@ -311,8 +353,8 @@ export default function BestiaryBrowser({
         <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
           {/* Columna izquierda: pestañas, búsqueda y listado */}
           <div className="flex max-h-[45%] min-h-0 flex-col border-b border-gold/15 sm:max-h-none sm:w-72 sm:shrink-0 sm:border-b-0 sm:border-r">
-            <div className="flex gap-1 p-2">
-              {TABS.map((t) => (
+            <div className={showCast ? 'grid grid-cols-2 gap-1 p-2' : 'flex gap-1 p-2'}>
+              {(showCast ? [CAST_TAB, ...TABS] : TABS).map((t) => (
                 <button
                   key={t.key}
                   type="button"
@@ -361,7 +403,7 @@ export default function BestiaryBrowser({
               {tab === 'jefes' && actionError && (
                 <p className="px-2 pb-2 text-xs text-blood">{actionError}</p>
               )}
-              {tab === 'compendio' && loading ? (
+              {listLoading ? (
                 <p className="py-6 text-center text-sm text-bone/50">Buscando…</p>
               ) : visibleList.length === 0 ? (
                 <p className="px-3 py-6 text-center text-sm text-bone/50">
@@ -369,12 +411,14 @@ export default function BestiaryBrowser({
                     ? 'Sin favoritos todavía: márcalos con la estrella desde el compendio.'
                     : tab === 'jefes'
                       ? `Sin criaturas todavía: crea el primer ${creationNoun} arriba.`
-                      : 'Sin resultados'}
+                      : tab === CAST_TAB.key && !q.trim()
+                        ? 'Esta campaña aún no tiene elenco: elige del compendio o de tus criaturas.'
+                        : 'Sin resultados'}
                 </p>
               ) : (
                 <ul className="divide-y divide-bone/10">
                   {visibleList.map((entry) =>
-                    tab === 'jefes' ? (
+                    entry.index == null ? (
                       <li key={entry.id}>
                         <button
                           type="button"
@@ -496,9 +540,10 @@ export default function BestiaryBrowser({
                   <button
                     type="button"
                     onClick={() => onPick({ type: 'boss', id: selectedBoss.id, name: selectedBoss.name })}
-                    className="rounded-sm bg-gold px-4 py-1.5 font-display text-sm tracking-wide text-night-950 hover:bg-gold/90"
+                    disabled={isPicked({ type: 'boss', id: selectedBoss.id })}
+                    className="rounded-sm bg-gold px-4 py-1.5 font-display text-sm tracking-wide text-night-950 hover:bg-gold/90 disabled:opacity-50"
                   >
-                    Usar en el mapa
+                    {isPicked({ type: 'boss', id: selectedBoss.id }) ? pickedLabel : pickLabel}
                   </button>
                   <a
                     href={`/personajes/${selectedBoss.id}`}
@@ -562,9 +607,10 @@ export default function BestiaryBrowser({
                     <button
                       type="button"
                       onClick={() => onPick({ type: 'monster', index: detail.index, name: detail.name })}
-                      className="rounded-sm bg-gold px-4 py-1.5 font-display text-sm tracking-wide text-night-950 hover:bg-gold/90"
+                      disabled={isPicked({ type: 'monster', index: detail.index })}
+                      className="rounded-sm bg-gold px-4 py-1.5 font-display text-sm tracking-wide text-night-950 hover:bg-gold/90 disabled:opacity-50"
                     >
-                      Usar en el mapa
+                      {isPicked({ type: 'monster', index: detail.index }) ? pickedLabel : pickLabel}
                     </button>
                     <button
                       type="button"
@@ -583,7 +629,7 @@ export default function BestiaryBrowser({
               <div className="flex h-full items-center justify-center px-6 text-center text-sm text-bone/50">
                 <p>
                   Elige un monstruo del compendio o una de tus criaturas para ver su ficha completa,
-                  guardarlo en favoritos, ponerle imagen o colocarlo en el mapa.
+                  guardarlo en favoritos, ponerle imagen o elegirlo.
                 </p>
               </div>
             )}

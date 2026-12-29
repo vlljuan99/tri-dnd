@@ -6,6 +6,8 @@
 - [x] Atlas, fase 1: Mundo y Mapas son un solo paso. Un árbol de lugares, donde cada uno es un tablero, otro mapa o una descripción, se crea y se mueve sin salir de la pantalla y se guarda solo. [Captura](docs/capturas/atlas.png).
 - [x] Atlas, fase 2: tablero sencillo. Sala, puerta, criatura, objeto e inicio del grupo a la vista; el resto, en «Más». Se guarda solo. [Captura](docs/capturas/tablero-sencillo.png).
 - [x] Atlas, fase 3: cinco fondos incluidos, «Empezar aquí» para decidir dónde aparece el grupo y todos los pasos del Taller a la vista en móvil. [Captura](docs/capturas/primeros-minutos.png).
+- [x] CAM7: el bestiario se elige desde Reparto, lo colocado en los tableros aparece ahí solo y el elenco sale primero en el editor. [Captura](docs/capturas/reparto-bestiario.png).
+- [x] CAM12: crear un evento pregunta cuándo y dónde y lo deja activo; también se crea desde la sala, en el editor.
 
 ## Miniaturas y creador · [#177](https://github.com/vlljuan99/tri-dnd/issues/177)
 
