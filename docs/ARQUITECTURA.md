@@ -55,10 +55,13 @@ refactorización pendiente que haya que hacer de golpe.
 Personajes, clases, niveles, reglas de equipo, combate, conjuros, condiciones,
 descansos, competencia, progresión.
 
-> **Hoy**: repartido entre `client/src/lib/dnd.js` (modificadores, competencia, ataques)
-> y varios servicios del servidor (`combatRules.js`, `damageResolution.js`,
-> `concentration.js`, `opportunityAttacks.js`, `perception.js`, `turnEconomy.js`).
-> `abilityModifier` y `proficiencyBonus` están **duplicados en cinco archivos**.
+> **Hoy**: repartido entre `client/src/lib/dnd.js` (modificadores, competencia, ataques),
+> `server/src/rules/` (`abilities.js`, `proficiency.js`, `equipment.js`, `leveling.js`,
+> `rest.js`, `checks.js`) y varios servicios del servidor (`combatRules.js`,
+> `damageResolution.js`, `concentration.js`, `opportunityAttacks.js`, `perception.js`,
+> `turnEconomy.js`). ~~`abilityModifier` y `proficiencyBonus` están duplicados en cinco
+> archivos~~ — consolidados en `server/src/rules/abilities.js` en la Fase B (PR `#8`,
+> conciliado el 28-dic-2026).
 > **Dirección**: un núcleo de reglas en el servidor como única autoridad, con el cliente
 > como espejo de *presentación y predicción*, nunca de decisión.
 
@@ -214,10 +217,15 @@ Núcleo del Rules Engine: descanso corto y largo, dados de golpe, recuperación 
 y espacios de conjuro, condiciones, concentración, salvaciones de muerte, acción /
 acción adicional / reacción, movimiento y recursos por turno.
 
-- **Hoy**: la economía de turno está resuelta (`turnEconomy.js`), y las condiciones y la
-  concentración también. Los descansos y los dados de golpe existen (`rest.js`) y los
-  espacios de conjuro se gastan en el servidor (`spellSlots.js`). Faltan los recursos de
-  clase, los rituales y lanzar curaciones desde el tablero.
+- **Hoy** (conciliado el 28-dic-2026): la economía de turno (`turnEconomy.js`), las
+  condiciones y la concentración están resueltas; los descansos y dados de golpe
+  (`rest.js`, `rest.integration.test.js`), los espacios de conjuro (`spellSlots.js`,
+  `e2e/spell-slots.spec.js`), las curaciones desde el tablero (`healing.integration.test.js`)
+  y los recursos de clase del SRD (`classResources.js`, `e2e/class-resources.spec.js`)
+  ya se validan en el servidor. Faltan los rituales y los rasgos pendientes en
+  [#17](https://github.com/vlljuan99/tri-dnd/issues/17),
+  [#18](https://github.com/vlljuan99/tri-dnd/issues/18) y el
+  [índice #15](https://github.com/vlljuan99/tri-dnd/issues/15).
 
 ### 4.9 Reloj de campaña (capacidad opcional)
 El DM elige **al crear la campaña** si quiere reloj, y puede cambiarlo después sin romper
@@ -314,14 +322,15 @@ completo y rebanada en **[MINIATURA-3D.md](MINIATURA-3D.md)** (rebanada vertical
 - **Decisiones permanentes**: sin `lookAt`/seguimiento de mirada, sin ragdoll (al morir,
   animación `death` y pose estable), sin físicas cosméticas (cloth/hair), sin VFX ni voces en
   el MVP.
-- **Hoy**: el token es un cilindro (peana) con un retrato 2D (`avatar_path`/`TokenIcon`).
-  **No existe pipeline glTF, ni animación, ni skinning, ni `@react-three/drei`**: todo ese
-  subsistema (loader, rig, `AnimationMixer`, cache, LOD) es nuevo y es la parte cara de la
-  rebanada. Dependencia nueva propuesta: `@react-three/drei` (aporta `useGLTF`,
-  `useAnimations`, `GLTFLoader` y `SkeletonUtils` vía `three-stdlib`).
-- **Decisión**: la Fase A (slots) ya está cerrada, así que no hay bloqueo; conviene no solapar
-  las fases de ficha/tablero con las fases D y F de la rebanada 1. No se implementa por estar
-  aquí escrito.
+- **Hoy** (conciliado el 28-dic-2026): ya existe una primera línea completa de figuras 3D
+  procedurales articuladas en el Salón de héroes, el creador y el tablero (`00339b6`,
+  [#177](https://github.com/vlljuan99/tri-dnd/issues/177), `e2e/hero-hall.spec.js`,
+  `miniature.integration.test.js`), sin introducir glTF ni `@react-three/drei`.
+- **Decisión** (actualizada tras [#30](https://github.com/vlljuan99/tri-dnd/issues/30)):
+  [#155](https://github.com/vlljuan99/tri-dnd/issues/155) acuerda perfeccionar las figuras
+  procedurales actuales en lugar de abrir un pipeline glTF. El seguimiento vive en
+  [#24](https://github.com/vlljuan99/tri-dnd/issues/24) y
+  [#177](https://github.com/vlljuan99/tri-dnd/issues/177).
 
 ### 4.16 Notas de la Fase 5b (creador de personaje)
 - **Habilidades a elegir que concede la especie** (la «Versatilidad» del semielfo son dos
@@ -339,12 +348,19 @@ completo y rebanada en **[MINIATURA-3D.md](MINIATURA-3D.md)** (rebanada vertical
 
 ### 4.17 Ideas de mesa aparcadas (23-sep-2026)
 Salieron al diseñar las fases 4b–4d del programa de gameplay; Juan decidió dejarlas fuera.
+*Conciliación · 28-dic-2026:* ambas propuestas tienen ya decisión de producto cerrada en
+[#30](https://github.com/vlljuan99/tri-dnd/issues/30) (pendientes de implementación en el
+[índice #15](https://github.com/vlljuan99/tri-dnd/issues/15)):
 
-- **Inspiración** (SRD 5.1): el DM la concede por interpretar bien y el jugador la gasta
-  para tener ventaja en una tirada. Regla oficial, no homebrew: campo booleano en el PJ que
-  solo escribe el DM, consumo en servidor y motivo «Ventaja: inspiración» en el revelado de
-  la 4b. Premia el rol; entra cuando se abra superficie nueva.
-- **Tirar con dados físicos**: el jugador escribe el número que le ha salido en la mesa real
-  y queda registrado como «dado físico», marcado así ante la mesa. Es del modo presencial
-  (Fase 10 del ROADMAP, aparcada). Rompe la autoridad del servidor sobre el d20, así que
-  necesita decisión explícita (capacidad por campaña, apagada por defecto).
+- **Inspiración** (SRD 5.1; acuerdo [#143](https://github.com/vlljuan99/tri-dnd/issues/143):
+  inspiración personal sin transferencia): el DM la concede por interpretar bien y el
+  jugador la gasta para tener ventaja en una tirada. Regla oficial, no homebrew: campo
+  booleano en el PJ que solo escribe el DM, consumo en servidor y motivo «Ventaja:
+  inspiración» en el revelado de la 4b. Premia el rol; entra cuando se abra superficie
+  nueva.
+- **Tirar con dados físicos** (acuerdo [#141](https://github.com/vlljuan99/tri-dnd/issues/141):
+  dados físicos o digitales por tablero, sin modo híbrido): el jugador escribe el número
+  que le ha salido en la mesa real y queda registrado como «dado físico», marcado así ante
+  la mesa. Es del modo presencial (Fase 10 del ROADMAP, aparcada). Rompe la autoridad del
+  servidor sobre el d20, así que es una capacidad opcional por tablero, apagada por
+  defecto.
