@@ -8,11 +8,14 @@ import RoutePanel from '../../world-map/components/RoutePanel.jsx';
 import WorldMapSettings from '../../world-map/components/WorldMapSettings.jsx';
 import { useAtlas } from '../hooks/useAtlas.js';
 import { buildAtlasTree, contentOf, destinationsFor, pathTo, routesOf } from '../lib/tree.js';
+import { WORLD_BACKDROPS } from '../../../../../shared/worldBackdrops.mjs';
 import AtlasCanvas from './AtlasCanvas.jsx';
 import AtlasTree from './AtlasTree.jsx';
 import { dangerButton, mainButton, MapSelect, plainButton } from './fields.jsx';
 import NewPlaceForm from './NewPlaceForm.jsx';
 import PlacePanel from './PlacePanel.jsx';
+
+const isIncluded = (url) => WORLD_BACKDROPS.some((backdrop) => backdrop.url === url);
 
 const paneTab = (active) =>
   `flex-1 rounded-sm px-3 py-1.5 text-sm ${active ? 'bg-gold text-night-950' : 'text-bone/60'}`;
@@ -69,7 +72,7 @@ export default function AtlasStep({ progress }) {
     );
   const [activating, setActivating] = useState(false);
   const [activationError, setActivationError] = useState('');
-  const { requestActivation, activationDialog } = useBoardActivation({
+  const { requestActivation, requestStart, activationDialog } = useBoardActivation({
     progress,
     busy: activating,
     run: async (action) => {
@@ -77,6 +80,9 @@ export default function AtlasStep({ progress }) {
       setActivationError('');
       try {
         const result = await action();
+        // Llevar un tablero a la mesa también puede colocar al grupo
+        if (result.world) progress.updateResource('world', result.world);
+        else await progress.refreshResource('world');
         await progress.refreshResource('maps');
         return result;
       } catch (error) {
@@ -245,7 +251,6 @@ export default function AtlasStep({ progress }) {
           key={place.id}
           campaignId={campaignId}
           place={place}
-          board={boards?.find((board) => board.id === place.mapId)}
           world={world}
           // Un mapa suelto que contiene este lugar no puede ir dentro de él
           loose={loose.filter((node) => !node.worldMap || !pathTo(world, place.worldMapId).includes(node.worldMap))}
@@ -263,7 +268,7 @@ export default function AtlasStep({ progress }) {
             setView('ajustes');
           }}
           onUseTemplate={(templateId) => settle(atlas.placeTemplate(place.id, templateId))}
-          onActivate={requestActivation}
+          onStart={() => requestStart(place)}
         />
       ),
     };
@@ -410,7 +415,7 @@ export default function AtlasStep({ progress }) {
                   </button>
                 )}
                 <button type="button" onClick={() => setView('ajustes')} className={toolButton(false)}>
-                  {map.imageUrl ? 'Imagen y plantillas' : 'Ponerle una imagen'}
+                  {map.imageUrl ? 'Fondo y plantillas' : 'Ponerle un fondo'}
                 </button>
               </>
             )}
@@ -432,6 +437,16 @@ export default function AtlasStep({ progress }) {
                     onConfirm: () => settle(atlas.removeImage(map.id)),
                   })
                 }
+                onUseBackdrop={(target, backdrop) => {
+                  const apply = () => settle(atlas.setBackdrop(target, backdrop.id));
+                  if (!map.imageUrl || isIncluded(map.imageUrl)) return apply();
+                  return setConfirmation({
+                    title: `Usar el fondo «${backdrop.name}»`,
+                    description: 'Sustituirá la imagen actual de este mapa. Sus lugares se quedan donde están.',
+                    confirmLabel: 'Cambiar fondo',
+                    onConfirm: apply,
+                  });
+                }}
                 onGenerate={(target, body) => settle(atlas.generateImage(target, body))}
                 onRename={(target, name) => settle(atlas.renameMap(target, name))}
                 onDelete={() => deleteMap(map)}
@@ -453,6 +468,7 @@ export default function AtlasStep({ progress }) {
                   map={map}
                   mode={creating ? 'nuevo' : view === 'rutas' ? 'rutas' : 'lugares'}
                   selectedId={place?.id}
+                  startId={world.currentLocationId}
                   selectedRouteId={route?.id}
                   routeStartId={routeStartId}
                   draftPoint={creating ? draftPoint : null}

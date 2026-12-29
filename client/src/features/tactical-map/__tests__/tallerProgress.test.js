@@ -55,7 +55,22 @@ test('los pasos admiten estado vacío, empezado y completo', () => {
   assert.equal(computeStatuses(progressData()).identidad, 'done');
 });
 
-test('la primera sesión exige simultáneamente mapa activo y jugador', () => {
+test('una campaña pide un lugar de inicio, tenga tablero o no', () => {
+  const members = [{ id: 2, role: 'jugador' }];
+  const world = (extra, locations = [{ id: 8, name: 'Puerto', mapId: null }]) => ({
+    rootMapId: 1, currentMapId: 1, currentLocationId: null, maps: [{ id: 1, locations }], ...extra,
+  });
+  const labels = (data) => computeReadiness({ members, maps: [{ id: 4, isActive: true }], ...data }).missing.map((item) => item.label);
+  assert.match(labels({ world: world({}, []) })[0], /crea en el Atlas/);
+  // Un tablero activo no basta: la mesa se abriría en el mapa del mundo
+  assert.match(labels({ world: world({}) })[0], /elige en el Atlas/);
+  const ready = computeReadiness({ members, maps: [], world: world({ currentLocationId: 8 }) });
+  assert.equal(ready.ready, true);
+  assert.equal(ready.start.name, 'Puerto');
+  assert.deepEqual(labels({ world: world({ currentMapId: 3 }) }), []);
+});
+
+test('la primera sesión exige simultáneamente dónde jugar y un jugador', () => {
   const missingBoth = computeReadiness({ members: [], maps: [{ id: 4, isActive: false }] });
   assert.equal(missingBoth.ready, false);
   assert.deepEqual(
@@ -66,6 +81,7 @@ test('la primera sesión exige simultáneamente mapa activo y jugador', () => {
   assert.equal(skirmish.missing[0].id, 'mapas');
 
   const ready = computeReadiness({
+    campaign: { campaignType: 'escaramuza' },
     members: [{ id: 1, role: 'dm' }, { id: 2, role: 'jugador' }],
     maps: [{ id: 4, name: 'Cripta', isActive: true }],
   });

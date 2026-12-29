@@ -13,8 +13,8 @@ const bodyOf = (draft) => ({ name: draft.name.trim(), lore: draft.lore, hidden: 
 // Todo lo de un lugar. Se guarda solo; `key` por lugar, para que al cambiar de
 // uno a otro el desmontaje guarde lo pendiente.
 export default function PlacePanel({
-  campaignId, place, board, world, loose, templates, busy, registerGuard,
-  onSave, onSetIcon, onSetContent, onMove, onDelete, onOpenMap, onMapSettings, onUseTemplate, onActivate,
+  campaignId, place, world, loose, templates, busy, registerGuard,
+  onSave, onSetIcon, onSetContent, onMove, onDelete, onOpenMap, onMapSettings, onUseTemplate, onStart,
 }) {
   const [more, setMore] = useState(false);
   const { draft, change, status, flush } = useAutosave({
@@ -25,6 +25,8 @@ export default function PlacePanel({
     registerGuard,
   });
   const content = contentOf(place);
+  const isStart = world.currentLocationId === place.id;
+  const start = world.maps.flatMap((map) => map.locations).find((candidate) => candidate.id === world.currentLocationId);
   const submap = world.maps.find((map) => map.id === place.targetMapId) ?? null;
 
   // Lo que se esté escribiendo se guarda antes de cambiar nada más
@@ -47,13 +49,6 @@ export default function PlacePanel({
           <Link to={`/campanas/${campaignId}/editor?mapa=${place.mapId}&lugar=${place.id}`} className={mainButton}>
             {place.roomCount ? 'Editar el tablero →' : 'Dibujar el tablero →'}
           </Link>
-          {board?.isActive ? (
-            <p className="text-center text-xs text-sage">● Está en la mesa</p>
-          ) : (
-            <button type="button" disabled={busy || !board} onClick={() => onActivate(board)} className={plainButton}>
-              Llevar a la mesa
-            </button>
-          )}
           <p className="text-center text-xs text-bone/45">
             {place.mapName !== place.name && `«${place.mapName}» · `}
             {place.floorCount} {place.floorCount === 1 ? 'planta' : 'plantas'} · {place.roomCount} {place.roomCount === 1 ? 'sala' : 'salas'}
@@ -64,7 +59,7 @@ export default function PlacePanel({
         <div className="space-y-2">
           <button type="button" onClick={() => onOpenMap(submap.id)} className={mainButton}>Abrir este mapa</button>
           <button type="button" onClick={() => onMapSettings(submap.id)} className={plainButton}>
-            {submap.imageUrl ? 'Imagen y plantillas' : 'Ponerle una imagen'}
+            {submap.imageUrl ? 'Fondo y plantillas' : 'Ponerle un fondo'}
           </button>
           <p className="text-center text-xs text-bone/45">
             {submap.locations.length === 0
@@ -106,6 +101,20 @@ export default function PlacePanel({
         </div>
       )}
 
+      {/* En un mapa se elige el sitio concreto de dentro */}
+      {isStart ? (
+        <p className="text-center text-sm text-sage">● El grupo empieza aquí</p>
+      ) : (
+        content !== 'mapa' && (
+          <div>
+            <button type="button" disabled={busy} onClick={afterSaving(onStart)} className={plainButton}>Empezar aquí</button>
+            <p className="mt-1 text-center text-xs text-bone/45">
+              {start ? `Ahora el grupo empieza en «${start.name}».` : 'El grupo aparecerá aquí al abrir la mesa.'}
+            </p>
+          </div>
+        )
+      )}
+
       <div>
         <label className={labelClass} htmlFor="place-lore">Lo que lee el grupo al llegar</label>
         <textarea id="place-lore" rows={5} maxLength={5000} value={draft.lore} onChange={(event) => change({ lore: event.target.value })} className={`${inputClass} resize-y`} />
@@ -115,7 +124,7 @@ export default function PlacePanel({
         <input type="checkbox" className="mt-0.5" checked={draft.hidden} onChange={(event) => change({ hidden: event.target.checked })} />
         <span>
           Oculto para los jugadores
-          <span className="block text-xs text-bone/45">Aparece cuando el grupo viaja aquí.</span>
+          <span className="block text-xs text-bone/45">Aparece cuando el grupo llega aquí.</span>
         </span>
       </label>
 

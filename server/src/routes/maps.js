@@ -21,7 +21,8 @@ import {
   serializeFullMap,
   spawnRoomEnemies,
 } from '../services/mapLibrary.js';
-import { notifyCampaignMap, notifyIfActive, notifyCombat, notifyCombatStarted, notifyBestiary } from '../services/liveMap.js';
+import { placeGroupAtBoard } from '../services/atlas.js';
+import { notifyCampaignMap, notifyCampaignWorld, notifyIfActive, notifyCombat, notifyCombatStarted, notifyBestiary } from '../services/liveMap.js';
 import { trySpendEnemyMovement } from '../services/turnEconomy.js';
 import { movementRoute } from '../services/movementRoute.js';
 import { primordial } from '../services/primordial.js';
@@ -358,6 +359,7 @@ mapsRouter.post('/:mapId/activar', (req, res) => {
   db.prepare(
     "UPDATE game_tables SET active_map_id = ?, updated_at = datetime('now') WHERE campaign_id = ?"
   ).run(map.id, req.params.campaignId);
+  if (placeGroupAtBoard(map.campaign_id, map.id)) notifyCampaignWorld(map.campaign_id);
   notifyCampaignMap(map.campaign_id);
   res.json({ map: serializeFullMap(map, req.params.campaignId) });
 });

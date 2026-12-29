@@ -4,7 +4,14 @@
 // de Vite, usando el `request` del CONTEXTO del navegador: así la cookie de
 // sesión httpOnly queda pegada a ese contexto y las páginas que abra ya están
 // autenticadas, sin pasar por la pantalla de acceso en cada test.
+import os from 'node:os';
+import path from 'node:path';
 import { io as ioClient } from 'socket.io-client';
+
+// Copia de la app contra la que se prueba (ver playwright.config.js)
+export const WEB_PORT = Number(process.env.E2E_PORT) || 5173;
+export const APP_URL = `http://localhost:${WEB_PORT}`;
+export const E2E_DATA_DIR = path.join(os.tmpdir(), process.env.E2E_PORT ? `tridnd-e2e-data-${WEB_PORT}` : 'tridnd-e2e-data');
 
 // Nombre único por ejecución para no chocar entre reintentos ni tests.
 export function uniqueUser(prefix) {
@@ -47,7 +54,7 @@ export async function joinCampaign(context, inviteCode) {
 // Extrae la cookie de sesión (`tri_dnd_token`) de un contexto de navegador,
 // para reutilizarla en un socket de Node que emule al DM.
 export async function sessionCookie(context) {
-  const cookies = await context.cookies('http://localhost:5173');
+  const cookies = await context.cookies(APP_URL);
   const token = cookies.find((c) => c.name === 'tri_dnd_token');
   if (!token) throw new Error('El contexto no tiene cookie de sesión');
   return `${token.name}=${token.value}`;
@@ -57,7 +64,7 @@ export async function sessionCookie(context) {
 // campaña. Se usa para que el DM dispare tiradas sin depender del selector del
 // dado en la interfaz. Recuerda cerrarlo con socket.close().
 export async function openDmSocket(cookie, campaignId) {
-  const socket = ioClient('http://localhost:5173', {
+  const socket = ioClient(APP_URL, {
     path: '/socket.io',
     transports: ['websocket'],
     forceNew: true,

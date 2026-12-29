@@ -75,6 +75,7 @@ export function useAtlas(campaignId, progress) {
         return data;
       }),
     generateImage: (id, body) => send('POST', `/mapas/${id}/imagen/generar`, body),
+    setBackdrop: (id, fondo) => send('PUT', `/mapas/${id}/fondo`, { fondo }),
     removeImage: (id) => send('DELETE', `/mapas/${id}/imagen`),
     saveTemplate: (id) => api(`${base}/mapas/${id}/guardar-plantilla`, { method: 'POST', body: {} }),
     applyTemplate: (id, templateId) => send('POST', `/mapas/${id}/aplicar-plantilla`, { templateId }, all),

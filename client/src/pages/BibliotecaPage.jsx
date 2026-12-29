@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api.js';
+import { useDialog } from '../hooks/useDialog.jsx';
 import {
   listLibrary,
   createLibrary,
@@ -600,6 +601,7 @@ function templateSummary(t) {
 // Las plantillas se guardan desde los editores (mapas y mundo); aquí solo se
 // consultan, renombran y borran.
 function TemplatesSection({ q }) {
+  const { ask, dialog } = useDialog();
   const [templates, setTemplates] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -622,13 +624,22 @@ function TemplatesSection({ q }) {
     }
   }
 
-  const rename = (t) => {
-    const name = window.prompt('Nuevo nombre de la plantilla', t.name);
-    if (!name?.trim() || name.trim() === t.name) return;
-    run(() => api(`/plantillas/${t.id}`, { method: 'PATCH', body: { name: name.trim() } }));
+  const rename = async (t) => {
+    const name = await ask({
+      title: `Renombrar «${t.name}»`,
+      field: { label: 'Nombre', initial: t.name },
+      confirmLabel: 'Renombrar',
+    });
+    if (!name || name === t.name) return;
+    run(() => api(`/plantillas/${t.id}`, { method: 'PATCH', body: { name } }));
   };
-  const remove = (t) => {
-    if (!window.confirm(`¿Borrar la plantilla "${t.name}"?`)) return;
+  const remove = async (t) => {
+    const accepted = await ask({
+      title: `Borrar «${t.name}»`,
+      description: 'Desaparecerá de tu biblioteca. Lo que ya creaste con ella se conserva.',
+      confirmLabel: 'Borrar plantilla',
+    });
+    if (!accepted) return;
     run(() => api(`/plantillas/${t.id}`, { method: 'DELETE' }));
   };
 
@@ -638,6 +649,7 @@ function TemplatesSection({ q }) {
 
   return (
     <>
+      {dialog}
       {error && <p className="mb-3 text-sm text-ember">{error}</p>}
       <p className="mb-4 text-sm text-ink/60">
         Salas, dungeons, ciudades y enemigos guardados desde los editores de mapas y de mundo. Se instancian
@@ -695,6 +707,7 @@ const SINGULAR = { objetos: 'objeto', hechizos: 'hechizo', clases: 'clase', raza
 const NEW_LABEL = { objetos: 'Nuevo objeto', hechizos: 'Nuevo hechizo', clases: 'Nueva clase', razas: 'Nueva raza' };
 
 export default function BibliotecaPage() {
+  const { ask, dialog } = useDialog();
   const [tipo, setTipo] = useState('objetos');
   const [entries, setEntries] = useState(null);
   const [q, setQ] = useState('');
@@ -743,7 +756,12 @@ export default function BibliotecaPage() {
   }
 
   async function remove(entry) {
-    if (!window.confirm(`¿Borrar "${entry.name}" de la biblioteca?`)) return;
+    const accepted = await ask({
+      title: `Borrar «${entry.name}»`,
+      description: 'Se borrará de tu biblioteca.',
+      confirmLabel: 'Borrar',
+    });
+    if (!accepted) return;
     setBusy(true);
     try {
       await deleteLibrary(tipo, entry.index.replace('custom:', ''));
@@ -768,6 +786,7 @@ export default function BibliotecaPage() {
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-8">
+      {dialog}
       <h2 className="mb-1 font-display text-3xl font-semibold text-ink">Biblioteca del DM</h2>
       <p className="mb-6 text-sm text-ink/60">
         Crea objetos, hechizos, clases y razas para tus campañas.

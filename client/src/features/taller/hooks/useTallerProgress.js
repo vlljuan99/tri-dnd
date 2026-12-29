@@ -88,15 +88,24 @@ export function computeStatuses({ campaign, members, world, gestion, maps, archi
 
 // La preparación editorial y la posibilidad de sentarse a jugar son cosas
 // distintas. Esta comprobación se limita a los dos requisitos operativos de
-// una primera sesión: tablero activo y alguien a quien dirigirla.
-export function computeReadiness({ campaign, members, maps }) {
+// una primera sesión: un sitio donde empezar y alguien a quien dirigirla. En una
+// campaña ese sitio es un lugar del Atlas (con tablero o narrado); en una
+// escaramuza, el tablero activo.
+export function computeReadiness({ campaign, members, maps, world }) {
   const playerCount = (members ?? []).filter((member) => member.role === 'jugador').length;
   const activeMap = (maps ?? []).find((map) => map.isActive) ?? null;
   const missing = [];
 
-  if (!activeMap) {
-    const step = campaignTypeOf(campaign) === 'campana' ? 'atlas' : 'mapas';
-    missing.push({ id: step, label: 'lleva un tablero a la mesa' });
+  const places = (world?.maps ?? []).flatMap((map) => map.locations ?? []);
+  const start = places.find((place) => place.id === world?.currentLocationId) ?? null;
+  if (campaignTypeOf(campaign) === 'escaramuza') {
+    if (!activeMap) missing.push({ id: 'mapas', label: 'lleva un tablero a la mesa' });
+  } else if (!start && (world?.currentMapId ?? null) === (world?.rootMapId ?? null)) {
+    // Dentro de una región el grupo ya está situado, aunque no en un lugar
+    missing.push({
+      id: 'atlas',
+      label: places.length ? 'elige en el Atlas dónde empieza el grupo' : 'crea en el Atlas el lugar donde empieza el grupo',
+    });
   }
   if (playerCount < 1) missing.push({ id: 'jugadores', label: 'invita al menos a un jugador' });
 
@@ -104,6 +113,7 @@ export function computeReadiness({ campaign, members, maps }) {
     ready: missing.length === 0,
     missing,
     activeMap,
+    start,
     playerCount,
   };
 }
@@ -302,7 +312,7 @@ export function useTallerProgress(campaignId) {
     }
   }, []);
 
-  const readiness = computeReadiness({ campaign, members, maps: resources.maps });
+  const readiness = computeReadiness({ campaign, members, maps: resources.maps, world: resources.world });
 
   return {
     campaign,

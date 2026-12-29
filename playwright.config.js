@@ -1,6 +1,5 @@
-import path from 'node:path';
-import os from 'node:os';
 import { defineConfig, devices } from '@playwright/test';
+import { APP_URL, E2E_DATA_DIR, WEB_PORT } from './e2e/helpers.js';
 
 // Pruebas E2E de TriDnD. Arrancan la app entera (`npm run dev`: servidor 4000 +
 // cliente 5173) y la conducen con un navegador real. A diferencia de las
@@ -11,7 +10,10 @@ import { defineConfig, devices } from '@playwright/test';
 // tocar la base local del desarrollador. Está vacía de SRD: sirve para acceso,
 // campañas y la mesa en vivo; los flujos que necesiten compendio (asistente de
 // personaje) requieren `npm run sync-srd` en esa carpeta antes.
-const E2E_DATA_DIR = path.join(os.tmpdir(), 'tridnd-e2e-data');
+//
+// Con E2E_PORT las pruebas usan otra copia de la app (ese puerto para el cliente
+// y el siguiente para el servidor) y otra base: dos tandas pueden ir a la vez.
+const API_PORT = process.env.E2E_PORT ? WEB_PORT + 1 : 4000;
 
 export default defineConfig({
   testDir: './e2e',
@@ -21,7 +23,7 @@ export default defineConfig({
   workers: 1,
   reporter: process.env.CI ? [['github'], ['html', { open: 'never' }]] : [['list']],
   use: {
-    baseURL: 'http://localhost:5173',
+    baseURL: APP_URL,
     trace: 'on-first-retry',
     video: 'retain-on-failure',
   },
@@ -30,17 +32,26 @@ export default defineConfig({
     // Descomenta para la matriz móvil (Fase 10, vista presencial):
     // { name: 'mobile', use: { ...devices['Pixel 7'] } },
   ],
-  webServer: {
-    command: 'npm run dev',
-    // A través del cliente, para esperar también al servidor de juego.
-    url: 'http://localhost:5173/api/health',
-    reuseExistingServer: !process.env.CI,
-    timeout: 120_000,
-    env: {
-      TRIDND_DATA_DIR: E2E_DATA_DIR,
-      JWT_SECRET: 'secreto-solo-para-e2e',
-      APP_VERSION: 'e2e',
-      GIT_SHA: 'sha-e2e',
+  webServer: [
+    {
+      command: 'npm run dev --prefix server',
+      url: `http://localhost:${API_PORT}/api/health`,
+      reuseExistingServer: !process.env.CI,
+      timeout: 120_000,
+      env: {
+        PORT: String(API_PORT),
+        TRIDND_DATA_DIR: E2E_DATA_DIR,
+        JWT_SECRET: 'secreto-solo-para-e2e',
+        APP_VERSION: 'e2e',
+        GIT_SHA: 'sha-e2e',
+      },
     },
-  },
+    {
+      command: 'npm run dev --prefix client -- --strictPort',
+      url: APP_URL,
+      reuseExistingServer: !process.env.CI,
+      timeout: 120_000,
+      env: { PORT: String(WEB_PORT), API_PORT: String(API_PORT) },
+    },
+  ],
 });

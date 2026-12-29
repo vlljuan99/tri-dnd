@@ -3,6 +3,7 @@ import ArchiveTree from './ArchiveTree.jsx';
 import ArchiveEntryList from './ArchiveEntryList.jsx';
 import ArchiveEntryEditor from './ArchiveEntryEditor.jsx';
 import ArchiveEntryViewer from './ArchiveEntryViewer.jsx';
+import { useDialog } from '../../../hooks/useDialog.jsx';
 import { useCampaignArchive } from '../hooks/useCampaignArchive.js';
 
 const paneButton = (active) =>
@@ -15,6 +16,7 @@ const paneButton = (active) =>
 // taller del DM y en las Crónicas de campaña del jugador.
 export default function ArchiveWorkspace({ campaignId, canEdit, initialData = null, onData = null, registerGuard = null }) {
   const archive = useCampaignArchive(campaignId, { initialData, onData });
+  const { ask, dialog } = useDialog();
   const [selectedSectionId, setSelectedSectionId] = useState(null);
   const [selectedEntryId, setSelectedEntryId] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -111,10 +113,14 @@ export default function ArchiveWorkspace({ campaignId, canEdit, initialData = nu
   const safe = (promise) => promise.catch(() => null);
 
   async function createSection(parentId) {
-    const title = window.prompt(parentId == null ? 'Nombre de la nueva sección' : 'Nombre de la nueva subsección');
-    if (!title?.trim()) return;
+    const title = await ask({
+      title: parentId == null ? 'Nueva sección' : 'Nueva subsección',
+      field: { label: 'Nombre' },
+      confirmLabel: 'Crear',
+    });
+    if (!title) return;
     const result = await safe(
-      archive.createNode({ parentId, kind: 'seccion', title: title.trim(), summary: '' })
+      archive.createNode({ parentId, kind: 'seccion', title, summary: '' })
     );
     if (result?.node) {
       setSelectedSectionId(Number(result.node.id));
@@ -125,9 +131,13 @@ export default function ArchiveWorkspace({ campaignId, canEdit, initialData = nu
   }
 
   async function renameSection(section) {
-    const title = window.prompt('Nuevo nombre de la sección', section.title);
-    if (!title?.trim() || title.trim() === section.title) return;
-    await safe(archive.patchNode(section.id, { title: title.trim() }));
+    const title = await ask({
+      title: `Renombrar «${section.title}»`,
+      field: { label: 'Nombre', initial: section.title },
+      confirmLabel: 'Renombrar',
+    });
+    if (!title || title === section.title) return;
+    await safe(archive.patchNode(section.id, { title }));
   }
 
   async function changeSectionIcon(section, icon) {
@@ -135,13 +145,12 @@ export default function ArchiveWorkspace({ campaignId, canEdit, initialData = nu
   }
 
   async function deleteSection(section) {
-    if (
-      !window.confirm(
-        `¿Borrar la sección «${section.title}»? También se borrarán sus subsecciones, entradas y bloques.`
-      )
-    ) {
-      return;
-    }
+    const accepted = await ask({
+      title: `Borrar «${section.title}»`,
+      description: 'También se borrarán sus subsecciones, entradas y bloques.',
+      confirmLabel: 'Borrar sección',
+    });
+    if (!accepted) return;
     const parentId = section.parentId;
     await flushAll();
     const result = await safe(archive.deleteNode(section.id));
@@ -152,13 +161,17 @@ export default function ArchiveWorkspace({ campaignId, canEdit, initialData = nu
   }
 
   async function createEntry() {
-    const title = window.prompt('Título de la nueva entrada', 'Nueva entrada');
-    if (!title?.trim()) return;
+    const title = await ask({
+      title: 'Nueva entrada',
+      field: { label: 'Título' },
+      confirmLabel: 'Crear',
+    });
+    if (!title) return;
     const result = await safe(
       archive.createNode({
         parentId: selectedSectionId,
         kind: 'entrada',
-        title: title.trim(),
+        title,
         summary: '',
         visibility: 'private',
       })
@@ -342,6 +355,7 @@ export default function ArchiveWorkspace({ campaignId, canEdit, initialData = nu
           )}
         </div>
       </div>
+      {dialog}
     </div>
   );
 }

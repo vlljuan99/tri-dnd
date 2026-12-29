@@ -1,8 +1,7 @@
 import { test, expect } from '@playwright/test';
-import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { joinCampaign, registerInContext, uniqueUser } from './helpers.js';
+import { E2E_DATA_DIR, joinCampaign, registerInContext, uniqueUser } from './helpers.js';
 
 const Database = createRequire(path.resolve('server/package.json'))('better-sqlite3');
 
@@ -17,7 +16,7 @@ for (const view of [
   const username = uniqueUser('cazador');
   await registerInContext(context, { username });
   // Solo en la SQLite temporal de Playwright, sin compendio.
-  const db = new Database(path.join(os.tmpdir(), 'tridnd-e2e-data', 'tri-dnd.db'), { fileMustExist: true });
+  const db = new Database(path.join(E2E_DATA_DIR, 'tri-dnd.db'), { fileMustExist: true });
   try {
     const characterId = Number(db.prepare(`INSERT INTO characters (user_id,name,level,hp_max,hp_current,ac,status,kind,abilities)
       SELECT id,'Elara',9,72,72,16,'complete','pj','{"str":16,"dex":14,"con":14,"int":10,"wis":12,"cha":10}' FROM users WHERE username=?`).run(username).lastInsertRowid);
@@ -67,7 +66,7 @@ test('el DM gira, mueve y ataca con el Primordial desde el tablero', async ({ br
   test.setTimeout(90000);
   const dmContext = await browser.newContext({ viewport: { width: 1280, height: 720 }, reducedMotion: 'reduce' });
   const playerContext = await browser.newContext();
-  const db = new Database(path.join(os.tmpdir(), 'tridnd-e2e-data', 'tri-dnd.db'), { fileMustExist: true });
+  const db = new Database(path.join(E2E_DATA_DIR, 'tri-dnd.db'), { fileMustExist: true });
   try {
     const username = uniqueUser('grupo');
     await registerInContext(dmContext, { username: uniqueUser('dm') });

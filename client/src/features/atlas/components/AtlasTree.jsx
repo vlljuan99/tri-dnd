@@ -99,7 +99,11 @@ export default function AtlasTree({ world, boards, selectedKey, viewedMapId, onS
             <span aria-hidden>{node.place ? kindGlyph(node.place.kind) : node.key === 'mundo' ? '🌍' : contentGlyph(node.content)}</span>
             <span className={`truncate ${isMap && node.worldMap?.id === viewedMapId ? 'font-semibold' : ''}`}>{node.name}</span>
             {node.place?.hidden && <span className="shrink-0 text-[0.65rem] text-bone/40">oculto</span>}
-            {node.board?.isActive && <span className="shrink-0 text-[0.65rem] text-sage">● en la mesa</span>}
+            {node.place && node.place.id === world.currentLocationId ? (
+              <span className="shrink-0 text-[0.65rem] text-sage">● inicio</span>
+            ) : (
+              node.board?.isActive && <span className="shrink-0 text-[0.65rem] text-sage">● en la mesa</span>
+            )}
           </button>
         </div>
         {open && node.children.length > 0 && <ul>{node.children.map((child) => row(child, depth + 1))}</ul>}
