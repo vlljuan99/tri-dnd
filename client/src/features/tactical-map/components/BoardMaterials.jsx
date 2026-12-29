@@ -1,5 +1,9 @@
-import { createContext, useContext, useEffect, useMemo } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { gridDimensions } from '../domain/cells.js';
+import { buildBoardField, fieldKey, fieldScale } from '../lib/boardField.js';
+import { patchFloorShader } from '../lib/surfaceShader.js';
+import { resolveFloorMaterial } from '../../../../../shared/floorMaterials.mjs';
 
 const MaterialsContext = createContext(null);
 
@@ -119,19 +123,129 @@ function rockTextures() {
   return finishTextures(albedo, height);
 }
 
-export function BoardMaterials({ children }) {
-  const resources = useMemo(() => ({
-    ...stoneTextures(),
-    rock: rockTextures(),
+// Piedra fotografiada (CC0, ver NOTICE.md): color, relieve y un mapa con la
+// oclusión en R y la aspereza en G. Se pide al abrir el tablero; mientras
+// llega, o si falla, se juega sobre la piedra generada por código.
+function loadStone(name, repeat = 1) {
+  const loader = new THREE.TextureLoader();
+  return Promise.allSettled(['color', 'normal', 'arm'].map((kind) =>
+    loader.loadAsync(`/texturas/${name}-${kind}.webp`))).then((results) => {
+    const loaded = results.map((result) => result.value);
+    if (loaded.some((texture) => !texture)) {
+      loaded.forEach((texture) => texture?.dispose());
+      return null;
+    }
+    const [color, normal, arm] = loaded;
+    color.colorSpace = THREE.SRGBColorSpace;
+    for (const texture of loaded) {
+      texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+      texture.anisotropy = 8;
+      texture.repeat.setScalar(repeat);
+    }
+    return { color, normal, arm };
+  });
+}
+
+const disposeStone = (stone) => Object.values(stone ?? {}).forEach((texture) => texture.dispose());
+
+function useStone(name) {
+  const [stone, setStone] = useState(null);
+  useEffect(() => {
+    let current = null;
+    let gone = false;
+    loadStone(name).then((loaded) => {
+      if (gone) disposeStone(loaded);
+      else setStone(current = loaded);
+    });
+    return () => { gone = true; disposeStone(current); };
+  }, [name]);
+  return stone;
+}
+
+// Cómo se viste cada suelo. `tint` compensa la exposición de la foto, `gray` la
+// acerca a la paleta del tablero, `damp` reparte humedad y `mix` elige cómo se
+// esconde la repetición: 1 alterna dos lecturas, 2 desplaza la foto por zonas y
+// 0 la deja tal cual (los tablones se cortarían).
+const FLOORS = {
+  losa: { tint: [1.16, 1.2, 1.22], gray: 0.5, damp: 1, mix: 1, repeat: 1, normal: 1.25, plain: '#aaa99d' },
+  roca: { tint: [0.43, 0.44, 0.45], gray: 0.3, damp: 0.7, mix: 2, repeat: 0.8, normal: 1.6, plain: '#77736b' },
+  tierra: { tint: [1.0, 0.97, 0.92], gray: 0.12, damp: 0.6, mix: 2, repeat: 0.8, normal: 1.1, plain: '#75624a' },
+  hierba: { tint: [1.35, 1.6, 1.7], gray: 0.16, damp: 0.25, mix: 2, repeat: 0.75, normal: 1.2, plain: '#56602f' },
+  madera: { tint: [2.0, 1.75, 1.5], gray: 0.05, damp: 0.25, mix: 0, repeat: 1, normal: 1.1, plain: '#6b513a' },
+  nieve: { tint: [1.45, 1.5, 1.58], gray: 0.2, damp: 0, mix: 2, repeat: 0.7, normal: 0.9, plain: '#c9d2dc' },
+};
+
+// Solo los suelos que se ven en este tablero, y ninguno si todas las salas
+// traen su imagen.
+function useFloors(rooms, terrainStyle) {
+  const wanted = [...new Set(rooms.filter((room) => !room.backgroundUrl)
+    .map((room) => resolveFloorMaterial(room.floorMaterial, terrainStyle)))].sort().join(',');
+  const [floors, setFloors] = useState({});
+  const held = useRef(new Map());
+  useEffect(() => {
+    const names = wanted ? wanted.split(',') : [];
+    for (const name of names) {
+      if (held.current.has(name)) continue;
+      const entry = { gone: false, stone: null };
+      held.current.set(name, entry);
+      loadStone(name, FLOORS[name].repeat).then((stone) => {
+        if (entry.gone) return disposeStone(stone);
+        entry.stone = stone;
+        if (stone) setFloors((current) => ({ ...current, [name]: stone }));
+      });
+    }
+    for (const [name, entry] of held.current) {
+      if (names.includes(name)) continue;
+      release(held.current, name, entry);
+      setFloors(({ [name]: _, ...rest }) => rest);
+    }
+  }, [wanted]);
+  useEffect(() => {
+    const entries = held.current;
+    return () => { for (const [name, entry] of entries) release(entries, name, entry); };
+  }, []);
+  return floors;
+}
+
+function release(entries, name, entry) {
+  entry.gone = true;
+  disposeStone(entry.stone);
+  entries.delete(name);
+}
+
+export function BoardMaterials({ map, rooms, children }) {
+  const drawn = useMemo(() => ({ floor: stoneTextures(), rock: rockTextures() }), []);
+  useEffect(() => () => { disposeStone(drawn.floor); disposeStone(drawn.rock); }, [drawn]);
+  const floors = useFloors(rooms, map.terrainStyle);
+  const rock = useStone('roca');
+
+  // Los uniforms son siempre los mismos objetos: al abrirse una sala cambia la
+  // textura, sin recompilar materiales.
+  const { cols, rows } = gridDimensions(map);
+  const geometry = useMemo(() => fieldKey(rooms), [rooms]);
+  const field = useMemo(() => {
+    const { data, width, height } = buildBoardField(rooms, cols, rows);
+    const texture = new THREE.DataTexture(data, width, height);
+    texture.magFilter = texture.minFilter = THREE.LinearFilter;
+    texture.needsUpdate = true;
+    return texture;
+    // `geometry` resume lo que se lee de `rooms`
+  }, [geometry, cols, rows]);
+  useEffect(() => () => field.dispose(), [field]);
+  const uniforms = useMemo(() => ({
+    boardField: { value: null }, boardSize: { value: new THREE.Vector2() }, boardGrid: { value: 1 }, boardWet: { value: 0 },
   }), []);
-  useEffect(() => () => {
-    resources.color.dispose();
-    resources.relief.dispose();
-    resources.rock.color.dispose();
-    resources.rock.relief.dispose();
-  }, [resources]);
+  uniforms.boardField.value = field;
+  uniforms.boardSize.value.set(...fieldScale(cols, rows));
+  uniforms.boardGrid.value = map.gridSize;
+  uniforms.boardWet.value = map.weather === 'lluvia' ? 1 : 0;
+
+  const natural = map.terrainStyle === 'natural';
+  const resources = useMemo(() => ({ drawn, floors, rock, uniforms, natural }), [drawn, floors, rock, uniforms, natural]);
   return <MaterialsContext.Provider value={resources}>{children}</MaterialsContext.Provider>;
 }
+
+export const useBoardUniforms = () => useContext(MaterialsContext).uniforms;
 
 // La bruma usa el mismo ruido periódico que la piedra, sin costuras al
 // desplazarse. Una sola textura de un canal para todas sus capas.
@@ -154,14 +268,43 @@ export function mistTexture() {
   return texture;
 }
 
-export function StoneMaterial({ color = '#aaa99d', ...props }) {
-  const textures = useContext(MaterialsContext);
-  return <meshStandardMaterial map={textures.color} bumpMap={textures.relief} bumpScale={0.045}
-    color={color} roughness={0.92} metalness={0.02} {...props} />;
+// La ilustración del DM con el mismo acabado que la piedra. Su propia
+// luminancia hace de relieve: las antorchas del tablero la recorren.
+export function ImageFloorMaterial({ texture, ...props }) {
+  const uniforms = useBoardUniforms();
+  return <meshStandardMaterial map={texture} bumpMap={texture} bumpScale={0.9}
+    onBeforeCompile={(shader) => patchFloorShader(shader, uniforms, false)}
+    vertexColors emissive="#ffffff" emissiveMap={texture} emissiveIntensity={0.3} roughness={0.82} {...props} />;
 }
 
-export function RockMaterial({ color = '#a49a87', ...props }) {
-  const { rock } = useContext(MaterialsContext);
-  return <meshStandardMaterial map={rock.color} bumpMap={rock.relief} bumpScale={0.025}
-    color={color} roughness={0.96} metalness={0} {...props} />;
+// Tinte de muros y columnas: más claro en interior, donde apenas llega luz.
+const ROCK_TINT = new THREE.Color(3.9, 4.1, 4.4);
+const BOULDER_TINT = new THREE.Color(2.3, 2.5, 2.75);
+
+export function FloorMaterial({ material, ...props }) {
+  const { drawn, floors, uniforms, natural } = useContext(MaterialsContext);
+  const name = resolveFloorMaterial(material, natural ? 'natural' : 'construido');
+  const look = FLOORS[name];
+  const stone = floors[name];
+  const [tint, own] = useMemo(() => [new THREE.Color(...look.tint), {
+    floorGray: { value: look.gray }, floorDamp: { value: look.damp }, floorMix: { value: look.mix },
+  }], [look]);
+  const patch = (shader) => patchFloorShader(shader, { ...uniforms, ...own }, true);
+  if (!stone) {
+    const plain = name === 'losa' ? drawn.floor : drawn.rock;
+    return <meshStandardMaterial key={`${name}-dibujado`} map={plain.color} bumpMap={plain.relief} bumpScale={0.045}
+      color={look.plain} roughness={0.92} onBeforeCompile={patch} {...props} />;
+  }
+  return <meshStandardMaterial key={name} map={stone.color} normalMap={stone.normal} normalScale={[look.normal, look.normal]}
+    aoMap={stone.arm} roughnessMap={stone.arm} color={tint} onBeforeCompile={patch} {...props} />;
+}
+
+export function RockMaterial(props) {
+  const { drawn, rock, natural } = useContext(MaterialsContext);
+  if (!rock) {
+    return <meshStandardMaterial key="dibujada" map={drawn.rock.color} bumpMap={drawn.rock.relief} bumpScale={0.025}
+      color="#ffffff" roughness={0.96} {...props} />;
+  }
+  return <meshStandardMaterial key="roca" map={rock.color} normalMap={rock.normal} normalScale={[1.1, 1.1]}
+    roughnessMap={rock.arm} color={natural ? BOULDER_TINT : ROCK_TINT} {...props} />;
 }

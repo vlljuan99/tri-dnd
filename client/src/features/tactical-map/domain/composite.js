@@ -186,6 +186,7 @@ export function composeBoardFromMap(map, preferredFloorId) {
       width: r.width,
       height: r.height,
       backgroundUrl: r.backgroundUrl || null,
+      floorMaterial: r.floorMaterial ?? null,
       disabledCells: r.disabledCells,
       obstacleCells: r.obstacleCells ?? [],
       // Terreno difícil [col, fila, coste] relativo a la sala: lo pinta el

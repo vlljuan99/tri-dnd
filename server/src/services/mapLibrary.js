@@ -24,6 +24,8 @@ export function serializeRoom(row, { forPlayer = false } = {}) {
     width: row.width,
     height: row.height,
     backgroundUrl: row.background_url,
+    // Aspecto del suelo cuando no hay imagen; null = según el estilo del mapa
+    floorMaterial: row.floor_material ?? null,
     disabledCells: JSON.parse(row.disabled_cells || '[]'),
     obstacleCells: JSON.parse(row.obstacle_cells || '[]'),
     spawnCells: JSON.parse(row.spawn_cells || '[]'),
