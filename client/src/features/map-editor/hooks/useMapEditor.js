@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../../api.js';
 import { parseUvtt, uvttImageBlob } from '../lib/uvtt.js';
 
@@ -7,12 +7,21 @@ import { parseUvtt, uvttImageBlob } from '../lib/uvtt.js';
 // preparación es más simple y fiable que mantener el estado a mano.
 export function useMapEditor(campaignId, { initialMapId = null } = {}) {
   const [maps, setMaps] = useState(null);
-  const [selectedMapId, setSelectedMapId] = useState(null);
+  const [selectedMapId, selectMap] = useState(null);
+  const selectedRef = useRef(null);
   const [map, setMap] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const queueRef = useRef(Promise.resolve());
+  const waitingRef = useRef({ all: 0, loud: 0 });
 
   const base = `/campaigns/${campaignId}/mapas`;
+
+  const setSelectedMapId = useCallback((mapId) => {
+    selectedRef.current = mapId;
+    selectMap(mapId);
+  }, []);
 
   const loadMaps = useCallback(async () => {
     const data = await api(base);
@@ -27,7 +36,8 @@ export function useMapEditor(campaignId, { initialMapId = null } = {}) {
         return;
       }
       const data = await api(`${base}/${mapId}`);
-      setMap(data.map);
+      // Un guardado de otro tablero puede acabar después de haber cambiado
+      if (selectedRef.current === mapId) setMap(data.map);
     },
     [base]
   );
@@ -47,7 +57,7 @@ export function useMapEditor(campaignId, { initialMapId = null } = {}) {
     return () => {
       cancelled = true;
     };
-  }, [loadMaps, initialMapId]);
+  }, [loadMaps, initialMapId, setSelectedMapId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -61,22 +71,37 @@ export function useMapEditor(campaignId, { initialMapId = null } = {}) {
     };
   }, [selectedMapId, loadMap]);
 
-  // Envuelve una mutación: gestiona busy/error y recarga lista y mapa
+  // Envuelve una mutación y recarga lista y mapa. Van en fila: el autoguardado
+  // puede coincidir con otra acción y la recarga antigua pisaría a la nueva.
+  // `quiet` es ese autoguardado, que no bloquea el resto del editor.
   const mutate = useCallback(
-    async (action, { refreshMap = true, refreshList = true } = {}) => {
-      setBusy(true);
-      setError('');
-      try {
-        const result = await action();
-        if (refreshList) await loadMaps();
-        if (refreshMap && selectedMapId) await loadMap(selectedMapId);
-        return result;
-      } catch (e) {
-        setError(e.message);
-        throw e;
-      } finally {
-        setBusy(false);
+    (action, { quiet = false } = {}) => {
+      const waiting = waitingRef.current;
+      waiting.all += 1;
+      setSaving(true);
+      if (!quiet) {
+        waiting.loud += 1;
+        setBusy(true);
       }
+      const job = queueRef.current.then(async () => {
+        setError('');
+        try {
+          const result = await action();
+          await loadMaps();
+          if (selectedMapId && selectedRef.current === selectedMapId) await loadMap(selectedMapId);
+          return result;
+        } catch (e) {
+          setError(e.message);
+          throw e;
+        } finally {
+          waiting.all -= 1;
+          if (!quiet) waiting.loud -= 1;
+          if (waiting.loud === 0) setBusy(false);
+          if (waiting.all === 0) setSaving(false);
+        }
+      });
+      queueRef.current = job.catch(() => {});
+      return job;
     },
     [loadMaps, loadMap, selectedMapId]
   );
@@ -89,6 +114,8 @@ export function useMapEditor(campaignId, { initialMapId = null } = {}) {
     error,
     setError,
     busy,
+    saving,
+    run: mutate,
 
     createMap: (name) =>
       mutate(async () => {
@@ -153,7 +180,6 @@ export function useMapEditor(campaignId, { initialMapId = null } = {}) {
         await api(`${base}/${mapId}`, { method: 'DELETE' });
         if (mapId === selectedMapId) setSelectedMapId(null);
       }),
-    activateMap: (mapId) => mutate(() => api(`${base}/${mapId}/activar`, { method: 'POST' })),
 
     addFloor: () => mutate(() => api(`${base}/${selectedMapId}/plantas`, { method: 'POST', body: {} })),
     renameFloor: (floorId, name) =>
@@ -165,8 +191,8 @@ export function useMapEditor(campaignId, { initialMapId = null } = {}) {
       mutate(() =>
         api(`${base}/${selectedMapId}/plantas/${floorId}/salas`, { method: 'POST', body: room })
       ),
-    patchRoom: (roomId, fields) =>
-      mutate(() => api(`${base}/${selectedMapId}/salas/${roomId}`, { method: 'PATCH', body: fields })),
+    patchRoom: (roomId, fields, options) =>
+      mutate(() => api(`${base}/${selectedMapId}/salas/${roomId}`, { method: 'PATCH', body: fields }), options),
     // Un trazo del pincel puede afectar a varias salas. El backend aplica
     // todas sus paredes de forma atómica y aquí solo recargamos el mapa una
     // vez al terminar, en lugar de lanzar una petición por arista.
@@ -179,8 +205,8 @@ export function useMapEditor(campaignId, { initialMapId = null } = {}) {
       mutate(() =>
         api(`${base}/${selectedMapId}/salas/${roomId}/fichas`, { method: 'POST', body: token })
       ),
-    patchToken: (tokenId, fields) =>
-      mutate(() => api(`${base}/${selectedMapId}/fichas/${tokenId}`, { method: 'PATCH', body: fields })),
+    patchToken: (tokenId, fields, options) =>
+      mutate(() => api(`${base}/${selectedMapId}/fichas/${tokenId}`, { method: 'PATCH', body: fields }), options),
     deleteToken: (tokenId) =>
       mutate(() => api(`${base}/${selectedMapId}/fichas/${tokenId}`, { method: 'DELETE' })),
 

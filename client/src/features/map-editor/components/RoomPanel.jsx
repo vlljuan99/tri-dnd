@@ -1,14 +1,22 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
+import SaveStatus from '../../../components/SaveStatus.jsx';
+import { useAutosave } from '../../../hooks/useAutosave.js';
 import GridCalibrationModal from './GridCalibrationModal.jsx';
+import NumberField from './NumberField.jsx';
 
 const inputClass =
   'w-full rounded-sm border border-gold/20 bg-night-950 px-2 py-1.5 text-sm text-bone focus:border-gold focus:outline-none';
 const labelClass = 'block text-[0.65rem] uppercase tracking-widest text-bone/50';
 
-// Panel lateral de la sala seleccionada: datos, revelado, notas, imagen y borrado
+const bodyOf = (draft) => ({ name: draft.name.trim(), notes: draft.notes });
+
+// Panel de la sala seleccionada. Se guarda solo; `key` por sala, para que al
+// cambiar de una a otra el desmontaje guarde lo pendiente.
 export default function RoomPanel({
   room,
   busy,
+  registerGuard,
+  onSave,
   onPatch,
   onDelete,
   onSaveTemplate,
@@ -16,37 +24,31 @@ export default function RoomPanel({
   onGenerateImage,
   onRemoveImage,
 }) {
-  const [form, setForm] = useState(room);
+  const { draft, change, status } = useAutosave({
+    source: { name: room.name, notes: room.notes ?? '' },
+    snapshot: (value) => JSON.stringify(bodyOf(value)),
+    validate: (value) => (value.name.trim() ? '' : 'la sala necesita un nombre'),
+    save: (value) => onSave(room.id, bodyOf(value)),
+    registerGuard,
+  });
   const [prompt, setPrompt] = useState('');
   const [provider, setProvider] = useState('openai');
   // Imagen elegida pendiente de calibrar su cuadrícula antes de subirla
   const [pendingFile, setPendingFile] = useState(null);
   const fileRef = useRef(null);
 
-  // Al cambiar de sala seleccionada se descartan los cambios sin guardar
-  useEffect(() => setForm(room), [room]);
-
-  function field(name, parse = (v) => v) {
-    return {
-      value: form[name] ?? '',
-      onChange: (e) => setForm((f) => ({ ...f, [name]: parse(e.target.value) })),
-    };
-  }
-
-  function save() {
-    const numeric = ['x', 'y', 'width', 'height'];
-    if (numeric.some((k) => !Number.isInteger(form[k]))) return;
-    onPatch(room.id, {
-      name: form.name,
-      x: form.x,
-      y: form.y,
-      width: form.width,
-      height: form.height,
-      notes: form.notes,
-    });
-  }
-
-  const toInt = (v) => (v === '' || v === '-' ? v : Number.parseInt(v, 10));
+  const measure = (name, label, limits) => (
+    <div>
+      <label className={labelClass} htmlFor={`room-${name}`}>{label}</label>
+      <NumberField
+        id={`room-${name}`}
+        className={inputClass}
+        value={room[name]}
+        onCommit={(value) => onPatch(room.id, { [name]: value })}
+        {...limits}
+      />
+    </div>
+  );
 
   // Imagen calibrada: se sube el recorte alineado y la sala pasa a medir las
   // casillas reales de la imagen, para que ambas cuadrículas coincidan 1:1
@@ -72,43 +74,20 @@ export default function RoomPanel({
 
   return (
     <div className="space-y-4 p-3">
-      <button
-        type="button"
-        onClick={save}
-        disabled={busy}
-        className="w-full rounded-sm bg-gold px-3 py-2 font-display text-sm text-night-950 hover:bg-gold/90 disabled:opacity-40"
-      >
-        Guardar sala
-      </button>
-
-      <p className={labelClass}>Propiedades esenciales</p>
       <div>
         <label className={labelClass} htmlFor="room-name">Nombre</label>
-        <input id="room-name" className={inputClass} {...field('name')} />
+        <input id="room-name" maxLength={80} className={inputClass} value={draft.name} onChange={(e) => change({ name: e.target.value })} />
+        <div className="mt-1"><SaveStatus status={status} /></div>
       </div>
 
       <div className="grid grid-cols-2 gap-2">
-        <div>
-          <label className={labelClass} htmlFor="room-w">Ancho (casillas)</label>
-          <input id="room-w" type="number" min={1} max={100} className={inputClass} {...field('width', toInt)} />
-        </div>
-        <div>
-          <label className={labelClass} htmlFor="room-h">Alto (casillas)</label>
-          <input id="room-h" type="number" min={1} max={100} className={inputClass} {...field('height', toInt)} />
-        </div>
-        <div>
-          <label className={labelClass} htmlFor="room-x">Posición X</label>
-          <input id="room-x" type="number" className={inputClass} {...field('x', toInt)} />
-        </div>
-        <div>
-          <label className={labelClass} htmlFor="room-y">Posición Y</label>
-          <input id="room-y" type="number" className={inputClass} {...field('y', toInt)} />
-        </div>
+        {measure('width', 'Ancho (casillas)', { min: 1, max: 100 })}
+        {measure('height', 'Alto (casillas)', { min: 1, max: 100 })}
       </div>
 
       <div>
         <label className={labelClass} htmlFor="room-notes">Notas del DM (los jugadores no las ven)</label>
-        <textarea id="room-notes" rows={3} className={inputClass} {...field('notes')} />
+        <textarea id="room-notes" rows={3} className={inputClass} value={draft.notes} onChange={(e) => change({ notes: e.target.value })} />
       </div>
 
       <div className="border-t border-gold/15 pt-3">
@@ -199,6 +178,14 @@ export default function RoomPanel({
         </form>
       </div>
 
+      <details className="border-t border-gold/15 pt-3">
+        <summary className="cursor-pointer text-sm text-gold/80 hover:text-gold">Posición exacta</summary>
+        <div className="mt-2 grid grid-cols-2 gap-2">
+          {measure('x', 'Posición X')}
+          {measure('y', 'Posición Y')}
+        </div>
+      </details>
+
       <div className="space-y-2 border-t border-gold/15 pt-3">
         {onSaveTemplate && (
           <button
@@ -213,9 +200,7 @@ export default function RoomPanel({
         )}
         <button
           type="button"
-          onClick={() => {
-            if (window.confirm(`¿Borrar la sala "${room.name}" y sus puertas?`)) onDelete(room.id);
-          }}
+          onClick={() => onDelete(room.id)}
           disabled={busy}
           className="w-full rounded-sm border border-blood/40 px-3 py-1.5 font-display text-sm text-blood hover:bg-blood/10 disabled:opacity-40"
         >

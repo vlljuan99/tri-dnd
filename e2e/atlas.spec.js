@@ -47,8 +47,8 @@ test('el DM crea una región con su tablero, lo dibuja y vuelve al mismo lugar',
   // Entrar al editor justo después de escribir no pierde el texto
   await tree.getByRole('button', { name: /Cripta Anegada/ }).click();
   await page.getByRole('link', { name: /Dibujar el tablero/ }).click();
-  await expect(page.getByText('Editor de mapas')).toBeVisible();
-  await expect(page.getByPlaceholder('Nuevo mapa…')).toHaveValue('');
+  await expect(page.getByRole('heading', { name: 'Cripta Anegada' })).toBeVisible();
+  await expect(page.getByRole('toolbar', { name: 'Herramientas' })).toBeVisible();
   await page.getByRole('link', { name: '← Atlas' }).click();
   await expect(page.getByLabel('Nombre', { exact: true })).toHaveValue('Cripta Anegada');
   await expect(page.getByRole('heading', { name: 'Costa de Salmuera' })).toBeVisible();
