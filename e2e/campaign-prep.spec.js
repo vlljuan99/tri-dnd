@@ -51,9 +51,19 @@ test('el Archivo guarda solo al cambiar de paso, de entrada y al volver atrás',
   await expect(page).toHaveURL(/identidad/);
   await expect.poll(async () => JSON.stringify(await (await context.request.get(archive)).json())).toContain('dos luces');
 
-  // Sin título no se puede guardar: no deja salir y dice por qué
+  // Recargar: con algo pendiente el navegador avisa; lo guardado sigue ahí
   await page.goForward();
   await open('Puerto');
+  await summary.fill('Barcas vacías y tres luces');
+  const [warning] = await Promise.all([page.waitForEvent('dialog'), page.close({ runBeforeUnload: true })]);
+  expect(warning.type()).toBe('beforeunload');
+  await warning.dismiss();
+  await expect.poll(async () => JSON.stringify(await (await context.request.get(archive)).json())).toContain('tres luces');
+  await page.reload();
+  await open('Puerto');
+  await expect(summary).toHaveValue('Barcas vacías y tres luces');
+
+  // Sin título no se puede guardar: no deja salir y dice por qué
   await page.getByLabel('Título', { exact: true }).fill('');
   await page.getByRole('link', { name: /Identidad/ }).first().click();
   await expect(page.getByText(/la entrada necesita un título/)).toBeVisible();
