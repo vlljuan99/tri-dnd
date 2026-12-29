@@ -24,7 +24,7 @@ export function serializeEvent(row) {
   };
 }
 
-function cleanFields(body) {
+export function cleanEventFields(body) {
   const name = typeof body?.name === 'string' ? body.name.trim().slice(0, 80) : '';
   if (!name) return { error: 'El evento necesita un nombre' };
   const description = typeof body?.description === 'string' ? body.description.slice(0, 2000) : '';
@@ -41,21 +41,24 @@ function cleanFields(body) {
   return { name, description, effect, triggerKind, triggerEvery, hidden };
 }
 
+export function insertEvent(userId, fields) {
+  const info = db
+    .prepare(
+      'INSERT INTO dm_events (user_id, name, description, effect, trigger_kind, trigger_every, hidden) VALUES (?, ?, ?, ?, ?, ?, ?)'
+    )
+    .run(userId, fields.name, fields.description, fields.effect, fields.triggerKind, fields.triggerEvery, fields.hidden);
+  return db.prepare('SELECT * FROM dm_events WHERE id = ?').get(info.lastInsertRowid);
+}
+
 eventsRouter.get('/', (req, res) => {
   const rows = db.prepare('SELECT * FROM dm_events WHERE user_id = ? ORDER BY name').all(req.user.id);
   res.json({ events: rows.map(serializeEvent) });
 });
 
 eventsRouter.post('/', (req, res) => {
-  const fields = cleanFields(req.body);
+  const fields = cleanEventFields(req.body);
   if (fields.error) return res.status(400).json({ error: fields.error });
-  const info = db
-    .prepare(
-      'INSERT INTO dm_events (user_id, name, description, effect, trigger_kind, trigger_every, hidden) VALUES (?, ?, ?, ?, ?, ?, ?)'
-    )
-    .run(req.user.id, fields.name, fields.description, fields.effect, fields.triggerKind, fields.triggerEvery, fields.hidden);
-  const row = db.prepare('SELECT * FROM dm_events WHERE id = ?').get(info.lastInsertRowid);
-  res.status(201).json({ event: serializeEvent(row) });
+  res.status(201).json({ event: serializeEvent(insertEvent(req.user.id, fields)) });
 });
 
 function getOwned(req, res) {
@@ -70,7 +73,7 @@ function getOwned(req, res) {
 eventsRouter.put('/:id', (req, res) => {
   const row = getOwned(req, res);
   if (!row) return;
-  const fields = cleanFields(req.body);
+  const fields = cleanEventFields(req.body);
   if (fields.error) return res.status(400).json({ error: fields.error });
   db.prepare(
     `UPDATE dm_events SET name = ?, description = ?, effect = ?, trigger_kind = ?, trigger_every = ?, hidden = ?,

@@ -1719,6 +1719,17 @@ export const migrations = [
     FROM campaign_bestiary b
     JOIN campaign_members cm ON cm.campaign_id = b.campaign_id;
   `,
+
+  // v95 — Criaturas del compendio en el elenco de la campaña (issue #194). Solo
+  // las que el DM apunta en Reparto: las colocadas salen de map_tokens.
+  `
+  CREATE TABLE campaign_creatures (
+    campaign_id INTEGER NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+    monster_index TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (campaign_id, monster_index)
+  );
+  `,
 ];
 
 export function runMigrations() {

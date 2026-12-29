@@ -103,3 +103,12 @@ test('la campaña junta mundo y tableros en el Atlas; la escaramuza conserva Map
   assert.deepEqual(ids('campana'), ['identidad', 'lore', 'reparto', 'atlas', 'eventos', 'jugadores']);
   assert.deepEqual(ids('escaramuza'), ['identidad', 'reparto', 'mapas', 'eventos', 'jugadores']);
 });
+
+test('Reparto está completo con una criatura elegida o ya colocada', () => {
+  const library = { objetos: [], hechizos: [] };
+  const status = (gestion) => computeStatuses(progressData({ gestion: { characters: [], creatures: [], library, ...gestion } })).reparto;
+  assert.equal(status({}), 'empty');
+  assert.equal(status({ characters: [{ name: 'Suelto', assigned: false, placed: 0 }] }), 'empty');
+  assert.equal(status({ creatures: [{ name: 'Esqueleto', assigned: false, placed: 1 }] }), 'done');
+  assert.equal(status({ characters: [{ name: 'Regente', assigned: false, placed: 1 }] }), 'done');
+});

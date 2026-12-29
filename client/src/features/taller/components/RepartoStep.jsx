@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../../../api.js';
+import BestiaryBrowser from '../../../components/BestiaryBrowser.jsx';
 import { buildTallerReturnSearch } from '../../../lib/characterReturn.js';
 import {
   REPARTO_CATEGORIES,
   filterRepartoCharacters,
   filterRepartoLibrary,
+  placementText,
+  repartoCast,
   repartoCategory,
   repartoCategoryCounts,
 } from '../lib/reparto.js';
@@ -18,6 +21,12 @@ const CATEGORY_STYLES = {
   enemigo: 'border-blood/45 bg-blood/10 text-blood',
   jefe: 'border-ochre/45 bg-ochre/10 text-ochre',
 };
+
+function statsOf(entry) {
+  if (entry.id) return `PG ${entry.hpMax} · CA ${entry.ac}`;
+  if (!entry.meta) return 'Sin ficha de combate';
+  return `Bestiario · PG ${entry.meta.hp ?? '—'} · CA ${entry.meta.ac ?? '—'}`;
+}
 
 function libraryMeta(tipo, entry) {
   if (tipo === 'hechizos') {
@@ -124,6 +133,7 @@ export default function RepartoStep({ progress }) {
   const navigate = useNavigate();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [bestiaryOpen, setBestiaryOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('todos');
   const [onlyCampaign, setOnlyCampaign] = useState(true);
@@ -135,13 +145,14 @@ export default function RepartoStep({ progress }) {
     setLimits({ characters: PAGE_SIZE, objetos: PAGE_SIZE, hechizos: PAGE_SIZE });
   }, [query, category, onlyCampaign]);
 
+  const cast = useMemo(() => repartoCast(data), [data]);
   const characters = useMemo(
-    () => filterRepartoCharacters(data?.characters, { query, category, onlyCampaign }),
-    [data?.characters, query, category, onlyCampaign]
+    () => filterRepartoCharacters(cast, { query, category, onlyCampaign }),
+    [cast, query, category, onlyCampaign]
   );
   const categoryCounts = useMemo(
-    () => repartoCategoryCounts(data?.characters, { query, onlyCampaign }),
-    [data?.characters, query, onlyCampaign]
+    () => repartoCategoryCounts(cast, { query, onlyCampaign }),
+    [cast, query, onlyCampaign]
   );
   const objects = useMemo(
     () => filterRepartoLibrary(data?.library?.objetos, { query, onlyCampaign }),
@@ -156,10 +167,14 @@ export default function RepartoStep({ progress }) {
     setBusy(true);
     setError('');
     try {
-      await api(`/characters/${character.id}`, {
-        method: 'PUT',
-        body: { campaign_id: character.assigned ? null : Number(id) },
-      });
+      if (character.index) {
+        await api(`/campaigns/${id}/criaturas/${character.index}`, { method: character.assigned ? 'DELETE' : 'PUT' });
+      } else {
+        await api(`/characters/${character.id}`, {
+          method: 'PUT',
+          body: { campaign_id: character.assigned ? null : Number(id) },
+        });
+      }
       await progress.refreshResource('gestion');
     } catch (e) {
       setError(e.message);
@@ -200,6 +215,9 @@ export default function RepartoStep({ progress }) {
     }
   }
 
+  const inCast = (pick) =>
+    cast.some((entry) => entry.assigned && (pick.type === 'boss' ? entry.id === pick.id : entry.index === pick.index));
+
   const visibleCharacters = characters.slice(0, limits.characters);
   const remainingCharacters = Math.max(0, characters.length - visibleCharacters.length);
   const totalResults = characters.length + objects.length + spells.length;
@@ -210,6 +228,17 @@ export default function RepartoStep({ progress }) {
       stepId="reparto"
       description="Encuentra, organiza y asigna el elenco de la campaña y los recursos de tu biblioteca. Después podrás colocarlos como marcadores en los mapas."
     >
+      {bestiaryOpen && (
+        <BestiaryBrowser
+          campaignId={id}
+          pickLabel="Añadir a la campaña"
+          pickedLabel="En la campaña ✓"
+          isPicked={inCast}
+          onBossesChanged={() => progress.refreshResource('gestion').catch(() => {})}
+          onPick={(pick) => toggleCharacter(pick.type === 'boss' ? { id: pick.id } : { index: pick.index })}
+          onClose={() => setBestiaryOpen(false)}
+        />
+      )}
       {error && <p className="mb-4 text-sm text-blood">{error}</p>}
       {!data ? (
         <p className="text-bone/50">Cargando…</p>
@@ -279,15 +308,22 @@ export default function RepartoStep({ progress }) {
               <div>
                 <h3 className="font-display text-lg tracking-wide text-gold">PNJ, enemigos y jefes</h3>
                 <p className="text-xs text-bone/45">
-                  {characters.length} ficha{characters.length === 1 ? '' : 's'} con los filtros actuales
+                  {characters.length} con los filtros actuales. Lo que colocas en un tablero aparece aquí solo.
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
+                  onClick={() => setBestiaryOpen(true)}
+                  className="rounded-sm bg-gold px-3 py-1.5 font-display text-sm tracking-wide text-night-950 hover:bg-gold/90"
+                >
+                  Buscar en el bestiario
+                </button>
+                <button
+                  type="button"
                   onClick={() => createDmCharacter('pnj')}
                   disabled={busy}
-                  className="rounded-sm bg-gold px-3 py-1.5 font-display text-sm tracking-wide text-night-950 hover:bg-gold/90 disabled:opacity-40"
+                  className="rounded-sm border border-sage/50 px-3 py-1.5 font-display text-sm tracking-wide text-sage hover:bg-sage/10 disabled:opacity-40"
                 >
                   + PNJ
                 </button>
@@ -331,10 +367,10 @@ export default function RepartoStep({ progress }) {
                   {visibleCharacters.map((character) => {
                     const characterCategory = repartoCategory(character);
                     return (
-                      <li key={character.id} className="flex min-w-0 flex-wrap items-center gap-3 rounded-md border border-gold/15 bg-night-900 p-3">
+                      <li key={character.id ?? character.index ?? character.name} className="flex min-w-0 flex-wrap items-center gap-3 rounded-md border border-gold/15 bg-night-900 p-3">
                         <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-gold/25 bg-night-950 font-display text-gold/60">
-                          {character.avatarUrl ? (
-                            <img src={character.avatarUrl} alt="" className="h-full w-full object-cover" />
+                          {character.avatarUrl ?? character.imageUrl ? (
+                            <img src={character.avatarUrl ?? character.imageUrl} alt="" className="h-full w-full object-cover" />
                           ) : (
                             character.name?.trim()?.[0]?.toUpperCase() ?? '?'
                           )}
@@ -346,30 +382,37 @@ export default function RepartoStep({ progress }) {
                               {CATEGORY_LABELS[characterCategory]}
                             </span>
                           </div>
-                          <p className="font-mono text-xs text-bone/45">PG {character.hpMax} · CA {character.ac}</p>
+                          <p className="font-mono text-xs text-bone/45">{statsOf(character)}</p>
+                          {character.placed > 0 && (
+                            <p className="text-[0.65rem] text-sage/80">{placementText(character)}</p>
+                          )}
                           {character.otherCampaign && !character.assigned && (
                             <p className="text-[0.65rem] text-ochre/75">Actualmente está en otra campaña</p>
                           )}
                         </div>
                         <div className="flex w-full items-center justify-end gap-2 sm:w-auto">
-                          <Link
-                            to={`/personajes/${character.id}${returnSearch}`}
-                            className="rounded-sm border border-gold/25 px-2 py-1 text-xs text-gold/80 hover:bg-gold/10"
-                          >
-                            Editar ficha
-                          </Link>
-                          <button
-                            type="button"
-                            onClick={() => toggleCharacter(character)}
-                            disabled={busy}
-                            className={`rounded-sm border px-2 py-1 text-xs disabled:opacity-40 ${
-                              character.assigned
-                                ? 'border-sage/60 text-sage hover:bg-sage/10'
-                                : 'border-bone/25 text-bone/70 hover:border-gold hover:text-gold'
-                            }`}
-                          >
-                            {character.assigned ? 'En campaña ✓' : 'Añadir'}
-                          </button>
+                          {character.id && (
+                            <Link
+                              to={`/personajes/${character.id}${returnSearch}`}
+                              className="rounded-sm border border-gold/25 px-2 py-1 text-xs text-gold/80 hover:bg-gold/10"
+                            >
+                              Editar ficha
+                            </Link>
+                          )}
+                          {(character.id || character.assigned) && (
+                            <button
+                              type="button"
+                              onClick={() => toggleCharacter(character)}
+                              disabled={busy}
+                              className={`rounded-sm border px-2 py-1 text-xs disabled:opacity-40 ${
+                                character.assigned
+                                  ? 'border-sage/60 text-sage hover:bg-sage/10'
+                                  : 'border-bone/25 text-bone/70 hover:border-gold hover:text-gold'
+                              }`}
+                            >
+                              {character.assigned ? 'En campaña ✓' : 'Añadir'}
+                            </button>
+                          )}
                         </div>
                       </li>
                     );

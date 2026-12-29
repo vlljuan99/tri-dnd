@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api.js';
 import { useDialog } from '../hooks/useDialog.jsx';
-import { targetTypesFor } from '../lib/eventTargets.js';
+import { resolveTarget, triggerSummary } from '../lib/eventTargets.js';
+import EventForm, { EventTargetFields, inputClass, labelClass } from './EventForm.jsx';
 
 // Eventos del DM (Fases 18/19) en la gestión de la campaña: biblioteca
 // reutilizable (crear/editar/borrar) y enlaces a esta campaña (toda la
@@ -10,94 +11,7 @@ import { targetTypesFor } from '../lib/eventTargets.js';
 // significa "al viajar") publican un mensaje de sistema en el chat al
 // cumplirse; los 'manual' son recordatorios a la vista del DM.
 
-const inputClass =
-  'w-full rounded-sm border border-gold/20 bg-night-950 px-2 py-1.5 text-sm text-bone focus:border-gold focus:outline-none';
-const labelClass = 'block text-[0.65rem] uppercase tracking-widest text-bone/50 mb-1';
-
-const TRIGGER_LABELS = {
-  manual: 'Manual (a la vista del DM)',
-  rondas: 'Cada N rondas',
-};
-
-const TARGET_LABELS = {
-  campana: 'Toda la campaña',
-  sala: 'Una sala',
-  marcador: 'Un marcador',
-  ubicacion: 'Una ubicación del mundo',
-  ruta: 'Una ruta del mundo',
-};
-
-const emptyForm = () => ({ name: '', effect: '', description: '', triggerKind: 'manual', triggerEvery: 3, hidden: false });
-
-function EventForm({ initial, busy, allowWorldLocations, onSave, onCancel }) {
-  const [form, setForm] = useState(() => (initial ? { ...initial } : emptyForm()));
-  const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
-
-  return (
-    <div className="space-y-2.5 rounded-sm border border-gold/25 bg-night-950/40 p-3">
-      <label className="block">
-        <span className={labelClass}>Nombre</span>
-        <input className={inputClass} value={form.name} onChange={(e) => set('name', e.target.value)} placeholder="Oscuridad total" />
-      </label>
-      <label className="block">
-        <span className={labelClass}>Efecto / consecuencia</span>
-        <input className={inputClass} value={form.effect} onChange={(e) => set('effect', e.target.value)} placeholder="-1 a percepción para todos" />
-      </label>
-      <label className="block">
-        <span className={labelClass}>Descripción (opcional)</span>
-        <textarea className={`${inputClass} resize-y`} rows={2} value={form.description} onChange={(e) => set('description', e.target.value)} placeholder="Notas largas para ti" />
-      </label>
-      <div className="flex flex-wrap items-end gap-3">
-        <label className="block">
-          <span className={labelClass}>Disparador</span>
-          <select className={inputClass} value={form.triggerKind} onChange={(e) => set('triggerKind', e.target.value)}>
-            {Object.entries({
-              ...TRIGGER_LABELS,
-              revelar: allowWorldLocations
-                ? 'Al revelarse una sala / llegar / recorrer una ruta'
-                : 'Al revelarse una sala',
-            }).map(([k, l]) => (
-              <option key={k} value={k}>{l}</option>
-            ))}
-          </select>
-        </label>
-        {form.triggerKind === 'rondas' && (
-          <label className="block">
-            <span className={labelClass}>Cada</span>
-            <span className="flex items-center gap-1 text-xs text-bone/60">
-              <input
-                type="number"
-                min={1}
-                max={100}
-                value={form.triggerEvery}
-                onChange={(e) => set('triggerEvery', Math.max(1, Math.min(100, Number(e.target.value) || 1)))}
-                className="w-16 rounded-sm border border-gold/20 bg-night-950 px-2 py-1.5 text-center font-mono text-sm text-bone"
-              />
-              rondas
-            </span>
-          </label>
-        )}
-        <label className="flex items-center gap-1.5 pb-2 text-xs text-bone/70">
-          <input type="checkbox" checked={form.hidden} onChange={(e) => set('hidden', e.target.checked)} />
-          Aviso oculto (solo lo ves tú)
-        </label>
-      </div>
-      <div className="flex gap-2">
-        <button
-          type="button"
-          disabled={busy || !form.name.trim()}
-          onClick={() => onSave(form)}
-          className="rounded-sm bg-gold px-4 py-1.5 font-display text-sm tracking-wide text-night-950 hover:bg-gold/90 disabled:opacity-40"
-        >
-          Guardar
-        </button>
-        <button type="button" onClick={onCancel} className="rounded-sm border border-bone/25 px-4 py-1.5 text-sm text-bone/70 hover:bg-bone/5">
-          Cancelar
-        </button>
-      </div>
-    </div>
-  );
-}
+const NO_TARGETS = { rooms: [], tokens: [], locations: [], routes: [] };
 
 export default function CampaignEventsPanel({
   campaignId,
@@ -108,21 +22,18 @@ export default function CampaignEventsPanel({
   const { ask, dialog } = useDialog();
   const [events, setEvents] = useState([]);
   const [links, setLinks] = useState(() => campaignData?.links ?? []);
-  const [targets, setTargets] = useState(
-    () => campaignData?.targets ?? { rooms: [], tokens: [], locations: [], routes: [] }
-  );
+  const [targets, setTargets] = useState(() => campaignData?.targets ?? NO_TARGETS);
   const [editing, setEditing] = useState(null); // null | 'new' | event
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   // Formulario de enlace: qué evento y dónde
   const [linkEventId, setLinkEventId] = useState('');
-  const [linkTargetType, setLinkTargetType] = useState('campana');
-  const [linkTargetId, setLinkTargetId] = useState('');
+  const [linkTarget, setLinkTarget] = useState({ type: 'campana', id: '' });
 
   function applyCampaignData(data) {
     if (!data) return;
     setLinks(data.links ?? []);
-    setTargets(data.targets ?? { rooms: [], tokens: [], locations: [], routes: [] });
+    setTargets(data.targets ?? NO_TARGETS);
   }
 
   async function reload() {
@@ -168,10 +79,10 @@ export default function CampaignEventsPanel({
     }
   }
 
-  const saveEvent = (form) =>
+  const saveEvent = (event, target) =>
     run(async () => {
-      if (editing === 'new') await api('/eventos', { method: 'POST', body: form });
-      else await api(`/eventos/${editing.id}`, { method: 'PUT', body: form });
+      if (editing === 'new') await api(`/campaigns/${campaignId}/eventos`, { method: 'POST', body: { event, ...target } });
+      else await api(`/eventos/${editing.id}`, { method: 'PUT', body: event });
       setEditing(null);
     });
 
@@ -185,43 +96,17 @@ export default function CampaignEventsPanel({
     run(() => api(`/eventos/${event.id}`, { method: 'DELETE' }));
   };
 
+  // Solo se ofrecen los sitios donde el evento elegido puede saltar
+  const linkTrigger = events.find((event) => event.id === Number(linkEventId))?.triggerKind;
+  const where = resolveTarget(linkTarget, linkTrigger, targets, { allowWorldLocations });
+
   const addLink = () =>
     run(() =>
       api(`/campaigns/${campaignId}/eventos`, {
         method: 'POST',
-        body: {
-          eventId: Number(linkEventId),
-          targetType: linkTargetType,
-          targetId: linkTargetType === 'campana' ? null : Number(linkTargetId),
-        },
+        body: { eventId: Number(linkEventId), targetType: where.type, targetId: where.id },
       })
     );
-
-  const triggerSummary = (event, targetType = null) =>
-    event.triggerKind === 'rondas'
-      ? `cada ${event.triggerEvery} ronda${event.triggerEvery === 1 ? '' : 's'}`
-      : event.triggerKind === 'revelar'
-        ? targetType === 'ruta'
-          ? 'al recorrer la ruta'
-          : targetType === 'ubicacion'
-            ? 'al llegar'
-            : targetType === 'sala'
-              ? 'al revelarse'
-              : 'al revelarse o viajar'
-        : 'manual';
-  // Solo se ofrecen los sitios donde el evento elegido puede saltar
-  const targetTypes = targetTypesFor(
-    events.find((event) => event.id === Number(linkEventId))?.triggerKind,
-    { allowWorldLocations }
-  );
-
-  // Cambiar de evento, o editar su disparador, puede dejar sin sentido el
-  // sitio que estaba elegido.
-  useEffect(() => {
-    if (targetTypes.includes(linkTargetType)) return;
-    setLinkTargetType(targetTypes[0]);
-    setLinkTargetId('');
-  }, [targetTypes, linkTargetType]);
 
   return (
     <section>
@@ -237,15 +122,17 @@ export default function CampaignEventsPanel({
       </div>
       <p className="mb-3 text-xs text-bone/50">
         {allowWorldLocations
-          ? 'Pasivas y consecuencias reutilizables (ej.: «oscuridad total: −1 a percepción»). Cuélgalos de la campaña, una sala, un enemigo, una ubicación o una ruta del mundo; los de rondas, revelado y viaje saltan solos como mensaje en el chat.'
-          : 'Pasivas y consecuencias reutilizables (ej.: «oscuridad total: −1 a percepción»). Cuélgalos de la escaramuza, una sala o un enemigo; los de rondas y revelado saltan solos como mensaje en el chat.'}
+          ? 'Pasivas y consecuencias reutilizables (ej.: «oscuridad total: −1 a percepción»). Al crearlos eliges cuándo y dónde, y quedan activos; los de rondas, revelado y viaje saltan solos como mensaje en el chat.'
+          : 'Pasivas y consecuencias reutilizables (ej.: «oscuridad total: −1 a percepción»). Al crearlos eliges cuándo y dónde, y quedan activos; los de rondas y revelado saltan solos como mensaje en el chat.'}
       </p>
 
       {error && <p className="mb-3 text-sm text-blood">{error}</p>}
       {editing && (
         <div className="mb-4">
           <EventForm
+            key={editing === 'new' ? 'new' : editing.id}
             initial={editing === 'new' ? null : editing}
+            targets={targets}
             busy={busy}
             allowWorldLocations={allowWorldLocations}
             onSave={saveEvent}
@@ -282,9 +169,10 @@ export default function CampaignEventsPanel({
         </ul>
       )}
 
-      {/* Colgar un evento en esta campaña */}
+      {/* Reutilizar un evento que ya existe */}
       {events.length > 0 && (
         <div className="mb-4 flex flex-wrap items-end gap-2 rounded-sm border border-gold/15 bg-night-950/40 p-3">
+          <p className="w-full text-xs text-bone/50">Reutiliza un evento que ya tienes en otro sitio:</p>
           <label className="block">
             <span className={labelClass}>Evento</span>
             <select className={inputClass} value={linkEventId} onChange={(e) => setLinkEventId(e.target.value)}>
@@ -294,50 +182,10 @@ export default function CampaignEventsPanel({
               ))}
             </select>
           </label>
-          <label className="block">
-            <span className={labelClass}>Dónde</span>
-            <select
-              className={inputClass}
-              value={linkTargetType}
-              onChange={(e) => {
-                setLinkTargetType(e.target.value);
-                setLinkTargetId('');
-              }}
-            >
-              {targetTypes.map((type) => (
-                <option key={type} value={type}>{TARGET_LABELS[type]}</option>
-              ))}
-            </select>
-          </label>
-          {linkTargetType !== 'campana' && (
-            <label className="block">
-              <span className={labelClass}>
-                {linkTargetType === 'sala'
-                  ? 'Sala'
-                  : linkTargetType === 'marcador'
-                    ? 'Marcador'
-                    : linkTargetType === 'ruta'
-                      ? 'Ruta'
-                      : 'Ubicación'}
-              </span>
-              <select className={inputClass} value={linkTargetId} onChange={(e) => setLinkTargetId(e.target.value)}>
-                <option value="">— elegir —</option>
-                {(linkTargetType === 'sala'
-                  ? targets.rooms
-                  : linkTargetType === 'marcador'
-                    ? targets.tokens
-                    : linkTargetType === 'ruta'
-                      ? targets.routes ?? []
-                      : targets.locations ?? []
-                ).map((t) => (
-                  <option key={t.id} value={t.id}>{t.label}</option>
-                ))}
-              </select>
-            </label>
-          )}
+          <EventTargetFields where={where} targets={targets} onChange={setLinkTarget} />
           <button
             onClick={addLink}
-            disabled={busy || !linkEventId || (linkTargetType !== 'campana' && !linkTargetId)}
+            disabled={busy || !linkEventId || !where.ready}
             className="rounded-sm border border-gold/30 px-3 py-1.5 text-sm text-gold hover:bg-gold/10 disabled:opacity-40"
           >
             Colgar en la campaña

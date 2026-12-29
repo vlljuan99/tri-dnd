@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../../api.js';
 import { useRoom } from '../../../store/socket.js';
+import { inCampaign, repartoCast } from '../lib/reparto.js';
 import { campaignTypeOf } from '../steps.js';
 
 const RESOURCE_KEYS = ['gestion', 'maps', 'eventos', 'world', 'archive'];
@@ -50,7 +51,7 @@ export function computeStatuses({ campaign, members, world, gestion, maps, archi
   const worldMaps = world?.maps ?? [];
   const hasWorldImage = worldMaps.some((map) => Boolean(map.imageUrl));
   const places = worldMaps.flatMap((map) => map.locations ?? []);
-  const casted = (gestion?.characters ?? []).some((character) => character.assigned);
+  const casted = repartoCast(gestion).some(inCampaign);
   const libraryAssigned = ['objetos', 'hechizos'].some((type) =>
     (gestion?.library?.[type] ?? []).some((entry) => entry.assigned)
   );

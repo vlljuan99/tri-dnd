@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   filterRepartoCharacters,
   filterRepartoLibrary,
+  placementText,
+  repartoCast,
   repartoCategoryCounts,
 } from '../lib/reparto.js';
 
@@ -44,4 +46,17 @@ test('objetos y hechizos respetan búsqueda y alcance de campaña', () => {
     filterRepartoLibrary(entries, { query: 'baculo', onlyCampaign: false }).map((item) => item.name),
     ['Báculo de hielo']
   );
+});
+
+test('las criaturas del bestiario y las colocadas cuentan como elenco', () => {
+  const gestion = {
+    characters: [...characters, { id: 4, name: 'Capitán', dmCategory: 'jefe', assigned: false, placed: 1, maps: ['Cripta'] }],
+    creatures: [{ index: 'ghoul', name: 'Necrófago', dmCategory: 'enemigo', assigned: false, placed: 2, maps: ['Cripta', 'Nave'] }],
+  };
+  const cast = repartoCast(gestion);
+  assert.deepEqual(cast.map((entry) => entry.name), ['Áurea', 'Capitán', 'Dragón rojo', 'Necrófago', 'El Regente']);
+  assert.deepEqual(repartoCategoryCounts(cast), { todos: 4, pnj: 1, enemigo: 2, jefe: 1 });
+  assert.equal(placementText(gestion.creatures[0]), '2 en los tableros «Cripta», «Nave»');
+  assert.equal(placementText(characters[0]), '');
+  assert.deepEqual(repartoCast(null), []);
 });
