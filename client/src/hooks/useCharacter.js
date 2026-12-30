@@ -22,11 +22,15 @@ export function useCharacter(id) {
   const pendingRef = useRef({});
   const timerRef = useRef(null);
   const savingRef = useRef(Promise.resolve());
+  const loadRef = useRef(0);
 
   const reload = useCallback(
-    () =>
-      api(`/characters/${id}`)
+    () => {
+      // Con dos lecturas a la vez manda la última: la anterior puede traer algo ya revocado.
+      const turn = ++loadRef.current;
+      return api(`/characters/${id}`)
         .then(({ character, editable, canAdjustSlots: adjust, leveling, rest: restState }) => {
+          if (turn !== loadRef.current) return character;
           setChar(character);
           setEditable(editable);
           setCanAdjustSlots(Boolean(adjust));
@@ -34,13 +38,23 @@ export function useCharacter(id) {
           setRest(restState ?? null);
           return character;
         })
-        .catch((e) => setError(e.message)),
+        .catch((e) => setError(e.message));
+    },
     [id]
   );
 
   useEffect(() => {
     reload();
   }, [reload]);
+
+  // La ficha de un compañero solo trae lo que comparte: si cambia de idea, sale
+  // de la campaña o vuelve la conexión, se pide otra vez.
+  const membersVersion = useRoom((s) => s.membersVersion);
+  const removedCampaignId = useRoom((s) => s.removedCampaignId);
+  const readOnly = Boolean(char) && !editable;
+  useEffect(() => {
+    if (readOnly && (membersVersion || removedCampaignId)) reload();
+  }, [readOnly, membersVersion, removedCampaignId, reload]);
 
   // Un conjuro, un recurso, un descanso o el DM han cambiado lo gastado desde fuera. Se
   // toma solo ese dato para no pisar lo que se esté editando.

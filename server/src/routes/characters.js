@@ -32,6 +32,7 @@ import { rageActive, rageBonus } from '../services/rage.js';
 import { rollInspiration, useClassResource } from '../services/useClassResource.js';
 import { unarmedStrike, wearsArmor } from '../rules/classFeatures.js';
 import { restStateFor, spendHitDice } from '../services/rest.js';
+import { ownPresentation, presentationChanged, publicPresentation, redactSheet, savePresentation } from '../services/presentation.js';
 
 export const charactersRouter = Router();
 charactersRouter.use(requireAuth);
@@ -88,7 +89,7 @@ function serialize(row, viewerId) {
   c.raging = rageActive(row);
   c.rage_bonus = rageBonus(row);
   if (c.unarmed.flat != null) c.unarmed.flat += c.rage_bonus;
-  return c;
+  return viewerId === row.user_id ? c : redactSheet(c, row, viewerId);
 }
 
 function getOwned(req, res) {
@@ -188,6 +189,23 @@ charactersRouter.get('/:id', (req, res) => {
     // Estado de descanso (Fase F): dados de golpe disponibles y su dado.
     rest: own && row.kind === 'pj' ? restStateFor(row) : null,
   });
+});
+
+// Preguntas de interpretación y qué comparte el personaje (issues #61 y #82).
+// Solo para su dueño: los demás reciben lo elegido en la ficha y en la hoja de grupo.
+charactersRouter.get('/:id/presentacion', (req, res) => {
+  const row = ownedPj(req, res);
+  if (row) res.json(ownPresentation(row));
+});
+
+charactersRouter.put('/:id/presentacion', (req, res) => {
+  const row = ownedPj(req, res);
+  if (!row) return;
+  const before = publicPresentation(row);
+  const { error } = savePresentation(row, req.body);
+  if (error) return res.status(400).json({ error });
+  if (row.campaign_id && presentationChanged(before, publicPresentation(row))) notifyCampaignMembers(row.campaign_id);
+  res.json(ownPresentation(row));
 });
 
 // Gastar dados de golpe para curarse (Fase F). Es la mitad del descanso corto
@@ -691,6 +709,7 @@ charactersRouter.put('/:id', (req, res) => {
     values.push(computedAc);
   }
 
+  const shownBefore = publicPresentation(row);
   // En el Salón se confirman juntos el aspecto y los conjuntos de esta edición.
   db.transaction(() => {
     if (favorites !== undefined) {
@@ -703,9 +722,12 @@ charactersRouter.put('/:id', (req, res) => {
   const updated = db.prepare('SELECT * FROM characters WHERE id = ?').get(row.id);
 
   // La mesa y el Taller ven llegar al personaje sin recargar
-  if (updated.campaign_id && (updated.campaign_id !== row.campaign_id || updated.status !== row.status)) {
+  if (updated.campaign_id && (updated.campaign_id !== row.campaign_id || updated.status !== row.status
+    || presentationChanged(shownBefore, publicPresentation(updated)))) {
     notifyCampaignMembers(updated.campaign_id);
   }
+  // Y lo ven irse: lo que compartía desaparece de la hoja de grupo.
+  if (row.campaign_id && updated.campaign_id !== row.campaign_id) notifyCampaignMembers(row.campaign_id);
 
   if ('hp_current' in plainUpdates && updated.campaign_id) {
     const combatant = db
@@ -745,6 +767,7 @@ charactersRouter.delete('/:id', (req, res) => {
   const row = getOwned(req, res);
   if (!row) return;
   db.prepare('DELETE FROM characters WHERE id = ?').run(row.id);
+  if (row.campaign_id) notifyCampaignMembers(row.campaign_id);
   res.json({ ok: true });
 });
 
