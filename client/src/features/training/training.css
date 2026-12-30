@@ -1,0 +1,97 @@
+body:has(.training[open]) { overflow: hidden; }
+.training {
+  position: fixed; inset: 0; width: 100%; height: 100dvh; max-width: none; max-height: none;
+  margin: 0; padding: 0 clamp(.75rem, 3vw, 3rem); border: 0; overflow: hidden;
+  color: #f5e6ca; color-scheme: dark; background: linear-gradient(#0c1a26, #070e15 60%);
+}
+.training[open] { display: flex; flex-direction: column; }
+.training::backdrop { background: #070e15; }
+.training :is(h2, h3) { font-family: var(--font-display); color: var(--bright); }
+.training h2 { font-size: clamp(1.1rem, 2vw, 1.6rem); font-weight: 700; }
+.training h2:focus, .training-result:focus { outline: none; }
+.training-top { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; padding: .75rem 0; border-bottom: 1px solid var(--etched); }
+.training-top > div { flex: 1 1 18rem; }
+.training-top p { color: var(--dim); }
+.training-body { flex: 1; min-height: 0; display: grid; grid-template-columns: auto minmax(20rem, 34rem); justify-content: center; gap: clamp(1rem, 3vw, 3rem); padding-block: 1rem; }
+
+/* El puente */
+.training-board {
+  --cell: min(calc((100dvh - 8.5rem) / var(--rows)), calc((100vw - 28rem) / var(--cols)), 4.5rem);
+  display: grid; align-self: start; grid-template-columns: repeat(var(--cols), var(--cell)); grid-auto-rows: var(--cell);
+  border: 1px solid #bf975f; box-shadow: 0 8px 30px #0009; background: #1b2a1c;
+}
+.training-board > [role=row] { display: contents; }
+.training-board button { position: relative; padding: 0; border: 0; box-shadow: inset 0 0 0 .5px #0006; background-size: calc(var(--cell) * 4); }
+.training-board [data-ground=orilla] { background-image: linear-gradient(#0a140a66, #0a140a66), url(/texturas/hierba-color.webp); }
+.training-board [data-ground=roca] { background-image: linear-gradient(#0003, #0003), url(/texturas/roca-color.webp); border-radius: 30%; }
+.training-board [data-ground=puente] { background-image: url(/texturas/madera-color.webp); }
+.training-board [data-ground=rota] { background-image: repeating-linear-gradient(98deg, transparent 0 16%, #0b2233 17% 27%), url(/texturas/madera-color.webp); background-size: 100% 100%, calc(var(--cell) * 4); }
+.training-board [data-ground=agua] { background: repeating-linear-gradient(172deg, #ffffff12 0 2px, transparent 2px 13px), #1d4e6b; }
+.training-board button:focus-visible { outline: 3px solid #fff; outline-offset: -3px; z-index: 3; }
+.training-board button::before, .training-board button::after { content: ''; position: absolute; pointer-events: none; }
+.training-board [data-reach]::after { inset: 40%; border-radius: 50%; background: #ffe2a0; box-shadow: 0 0 0 2px #0009; }
+.training-board [data-path]::after { inset: 30%; border-radius: 50%; background: #ffe2a0; box-shadow: 0 0 0 2px #000b; }
+.training-board [data-reach]:has([data-kind=enemigo])::after { inset: 3px; border-radius: 0; background: none; border: 2px dashed #ffd27a; box-shadow: none; }
+.training-board [data-zone]::before { inset: 0; background: repeating-linear-gradient(0deg, #cfc4ff55 0 3px, #8d7bd833 3px 9px); }
+.training-board [data-area]::before { inset: 0; background: repeating-linear-gradient(45deg, #ff9a4bb0 0 3px, #ff7a2e40 3px 9px); box-shadow: inset 0 0 0 1px #ffb877; }
+.training-board [aria-selected=true] { box-shadow: inset 0 0 0 3px #ffe9b8; z-index: 1; }
+
+.training-token {
+  position: absolute; inset: 9%; z-index: 1; display: grid; place-items: center; border-radius: 50%;
+  border: 2px solid; background: #14212c; box-shadow: 0 3px 6px #000a;
+}
+.training-token img { width: 100%; height: 100%; object-fit: cover; object-position: center 12%; border-radius: 50%; }
+.training-token svg { width: 62%; height: 62%; }
+.training-token[data-kind=pj] { border-color: #ffd893; }
+.training-token[data-kind=aliado] { border-color: #8fd0ff; color: #bfe4ff; background: #12324a; }
+.training-token[data-kind=enemigo] { border-color: #ff9c8a; color: #ffd0c6; background: #5b1a14; border-radius: 22%; }
+.training-token[data-down] { opacity: .55; filter: grayscale(1); }
+.training-life { position: absolute; inset: auto 4% -5%; height: 5px; background: #000; border: 1px solid #000; }
+.training-life b { display: block; height: 100%; background: #9fd17a; }
+.training-token[data-kind=enemigo] .training-life b { background: #ff8b76; }
+.training-token em { position: absolute; top: -12%; right: -12%; width: 1.2rem; height: 1.2rem; display: grid; place-items: center; border-radius: 50%; background: #ffb35c; color: #1c0d02; font: 700 .85rem/1 var(--font-display); }
+
+/* Panel */
+.training-panel { min-width: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: .75rem; padding: 0 .5rem 1rem 0; scrollbar-width: thin; }
+.training-panel > * { flex: none; }
+.training-panel .wizard-action { font-size: .88rem; }
+.training-stats { display: flex; flex-wrap: wrap; border-block: 1px solid var(--etched); padding-block: .4rem; gap: .3rem 1.1rem; }
+.training-stats span { display: block; font-size: .8rem; color: var(--dim); }
+.training-stats [data-spent] b { color: var(--dim); text-decoration: line-through; }
+.training-focus, .training-result, .training-aim { padding: .75rem; background: var(--plate); border: 1px solid var(--etched); }
+.training-focus { border-color: #b9a8ff88; display: flex; flex-wrap: wrap; gap: .5rem; }
+.training-focus p { flex: 1 1 100%; }
+.training-result { border-left: 4px solid #9fb8c8; }
+.training-result[data-tone=hit] { border-left-color: #ffd27a; }
+.training-result[data-tone=miss] { border-left-color: #ff9c8a; }
+.training-result[data-tone=heal] { border-left-color: #9fd17a; }
+.training-result h3 { font-size: 1.2rem; font-weight: 700; }
+.training-result dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .2rem .75rem; margin-top: .25rem; }
+.training-result dt { color: var(--color-gold); font-weight: 600; }
+.training-result .wizard-action { margin-top: .6rem; width: 100%; }
+.training-aim label { display: flex; align-items: center; gap: .5rem; margin-top: .5rem; }
+.training-aim select { min-height: 44px; padding: 0 .5rem; background: #060e15; border: 1px solid #c99d5c80; color: #fff1d9; }
+.training-stop { color: #ffbd9e; }
+.training-confirm { display: grid; grid-template-columns: 1fr auto; gap: .5rem; margin-top: .6rem; }
+.training-confirm > :only-child { grid-column: 1 / -1; }
+.training-actions { display: flex; flex-wrap: wrap; gap: .45rem; }
+.training-actions :is(h3, p) { flex: 1 1 100%; }
+.training-actions p { font-size: .92rem; color: var(--dim); }
+.training-actions button { min-height: 44px; padding: .3rem .8rem; border: 1px solid #c99d5c80; background: #0b1721; text-align: left; }
+.training-actions button[aria-pressed=true] { background: #5a2015; border-color: var(--bright); box-shadow: inset 0 0 0 1px var(--bright); }
+.training-actions small { display: block; font-size: .8rem; color: var(--dim); }
+
+@media (width < 52rem) {
+  .training { padding-inline: .75rem; }
+  .training-top { gap: .35rem; padding-block: .5rem; }
+  .training-top > div { flex-basis: 100%; }
+  .training-top p { font-size: .88rem; line-height: 1.25; }
+  .training-top .wizard-action { flex: 1; min-height: 40px; padding-block: .3rem; }
+  .training-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: .6rem; padding-block: .6rem 0; }
+  .training-board { --cell: min(calc(46dvh / var(--rows)), calc((100vw - 1.7rem) / var(--cols))); justify-self: center; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .training-token, .training-result { animation: training-in .22s ease-out; }
+  .training-life b { transition: width .3s; }
+}
+@keyframes training-in { from { opacity: 0; transform: translateY(4px); } }
