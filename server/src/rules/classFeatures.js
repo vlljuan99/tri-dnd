@@ -2,11 +2,7 @@
 // Los demás rasgos siguen siendo texto libre que narra la mesa.
 import { abilityModifier } from './abilities.js';
 
-/** Ataques que da una acción de Atacar (Ataque adicional). */
-export function attacksPerAction(classIndex, level) {
-  if (classIndex === 'fighter') return level >= 20 ? 4 : level >= 11 ? 3 : level >= 5 ? 2 : 1;
-  return ['barbarian', 'monk', 'paladin', 'ranger'].includes(classIndex) && level >= 5 ? 2 : 1;
-}
+export { attacksPerAction, unarmedStrike, wearsArmor } from '../../../shared/turnRules.mjs';
 
 // Rasgos que la ficha o la mesa aplican solas. Los demás los lleva la mesa a mano.
 const AUTOMATIC = [
@@ -157,17 +153,3 @@ export function resourcesAfterRest(classIndex, spent, rest, level = 1) {
     return definition && restOf(definition, level) === 'largo';
   }));
 }
-
-/**
- * Golpe desarmado. Con Artes marciales, un monje sin armadura ni escudo usa
- * Destreza si le conviene y un dado que crece con el nivel.
- */
-export function unarmedStrike({ classIndex, level, abilities = {}, armored = false }) {
-  const strength = abilityModifier(abilities.str ?? 10);
-  if (classIndex !== 'monk' || armored) return { modifier: strength, die: null, flat: Math.max(1, 1 + strength) };
-  const die = level >= 17 ? 10 : level >= 11 ? 8 : level >= 5 ? 6 : 4;
-  return { modifier: Math.max(strength, abilityModifier(abilities.dex ?? 10)), die: `1d${die}`, flat: null };
-}
-
-/** ¿Lleva armadura o escudo? */
-export const wearsArmor = (inventory) => (inventory ?? []).some((item) => item.armor && ['armadura', 'escudo'].includes(item.slot));

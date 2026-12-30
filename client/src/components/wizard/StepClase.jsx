@@ -3,9 +3,10 @@ import { parseProficiencyChoices, classAutoProficiencies } from '../../lib/wizar
 import StatTooltip from '../StatTooltip.jsx';
 import { CreatorCard, CreatorDetail, CreatorFeatures, CompendiumNames, useCompendiumNames } from './CreatorSelection.jsx';
 import HelpBlock from './HelpBlock.jsx';
-import { composeOrigins } from '../../lib/origins.js';
 import { FightingStyleOptions } from '../FightingStyle.jsx';
 import { fightingStyleSlots, withStyle } from '../../lib/fightingStyles.js';
+import PlayStyleGuide from './PlayStyleGuide.jsx';
+import { planIdentityChange } from '../../lib/wizardChanges.js';
 
 function primaryAbility(index, detail) {
   // Reutilizamos la orientación editorial compartida; la característica de
@@ -31,7 +32,7 @@ function classTags(index, detail) {
   return tags;
 }
 
-export default function StepClase({ char, patch, classes, classDetails, errors, onPreview }) {
+export default function StepClase({ char, classes, classDetails, raceDetails, errors, onPreview, onChange, onCompare }) {
   const detail = char.class_index ? classDetails[char.class_index] : null;
   const entry = classes.find((cls) => cls.index === char.class_index);
   const { skillChoice, otherChoices } = detail ? parseProficiencyChoices(detail) : {};
@@ -39,34 +40,25 @@ export default function StepClase({ char, patch, classes, classDetails, errors, 
   const primary = detail ? primaryAbility(char.class_index, detail) : null;
   const proficiencyNames = useCompendiumNames('proficiencies', char.campaign_id);
 
-  // Cambiar de clase vacía las elecciones que dependían de la anterior
-  // (habilidades, herramientas, equipo); las de especie y trasfondo se conservan.
-  function classFields(index) {
-    return {
-      class_index: index,
-      other_proficiencies: [],
-      inventory: [],
-      ...composeOrigins(char, { classSkills: [], wizard: { otherProficiencyChoices: {}, equipmentGroupChoice: {}, equipmentCategoryPicks: {}, appliedEquipmentSignature: null, fightingStyles: [] } }),
-    };
-  }
-
   const styleSlots = fightingStyleSlots(char, detail);
   const styleFields = (position, index) => ({ wizard_data: { ...char.wizard_data, fightingStyles: withStyle(styleSlots, position, index) } });
 
   function selectClass(index) {
     onPreview?.(null);
     if (index === char.class_index) return;
-    patch(classFields(index));
+    onChange({ change: { class_index: index } });
   }
 
   function previewClass(index) {
     if (!index || index === char.class_index) return onPreview?.(null);
-    onPreview?.({ label: classes.find((cls) => cls.index === index)?.name ?? index, fields: classFields(index) });
+    onPreview?.({ label: classes.find((cls) => cls.index === index)?.name ?? index, fields: planIdentityChange({ char, change: { class_index: index }, classDetails, raceDetails }).fields });
   }
 
   return (
     <div className="space-y-5">
       <p className="text-sm leading-relaxed text-bone/70">Tu clase determina tus puntos de golpe, salvaciones, habilidades y magia. Las de dificultad baja son las más sencillas para empezar.</p>
+
+      <PlayStyleGuide classes={classes} selected={char.class_index} onChoose={selectClass} onCompare={onCompare} />
 
       {classes.length === 0 ? (
         <p className="text-sm text-bone/50">Cargando clases del compendio…</p>

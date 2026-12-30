@@ -11,6 +11,7 @@ import HelpBlock from './HelpBlock.jsx';
 import OriginBreakdown from '../OriginBreakdown.jsx';
 import { defenseStyleBonus, fightingStyleSlots } from '../../lib/fightingStyles.js';
 import StatTooltip from '../StatTooltip.jsx';
+import TrainingEntry from '../../features/training/TrainingEntry.jsx';
 
 export function collectWarnings(char, classDetail, raceDetail = null, spellLimits = null) {
   const warnings = [];
@@ -37,7 +38,7 @@ export function collectWarnings(char, classDetail, raceDetail = null, spellLimit
   return warnings;
 }
 
-export default function StepResumen({ char, classDetail, raceDetail, classDisplayName, raceName, campaigns, onFinish, finishing, finishError, spellLimits }) {
+export default function StepResumen({ char, classDetail, raceDetail, classDisplayName, raceName, campaigns, onFinish, finishing, finishError, spellLimits, spellLevelRow, spellEntries, spellsLoading, choicesLoading }) {
   const warnings = collectWarnings(char, classDetail, raceDetail, spellLimits);
   // Solo bloquean el paso final las advertencias que vienen de datos
   // obligatorios incompletos (identidad, clase, raza, características,
@@ -146,6 +147,9 @@ export default function StepResumen({ char, classDetail, raceDetail, classDispla
           </ul>
         </div>
       )}
+
+      <TrainingEntry char={char} classDetail={classDetail} levelRow={spellLevelRow} spellEntries={spellEntries} spellLimits={spellLimits}
+        loading={choicesLoading || spellsLoading} />
 
       {finishError && <p className="text-sm text-blood">{finishError}</p>}
 

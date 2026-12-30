@@ -4,6 +4,7 @@
 // conjuros (las personalizadas) lanzan sin límite.
 import { db } from '../db.js';
 import { classLevel } from './classProgression.js';
+import { slotsFor } from '../../../shared/turnRules.mjs';
 
 const spellsOf = (character) => JSON.parse(character.spells || '{}');
 
@@ -17,26 +18,7 @@ export function slotState(character) {
   if (character.kind === 'boss') return null;
   const progression = classLevel(character.class_index, character.level);
   if (!progression?.spellSlots.length) return null;
-  const { slotsUsed: spent = {}, slotsExtra: extra = {} } = spellsOf(character);
-  const usedAt = (level) => Math.max(0, Math.trunc(Number(spent[level])) || 0);
-  const warlock = character.class_index === 'warlock';
-  const slots = [];
-  progression.spellSlots.forEach((own, index) => {
-    const level = index + 1;
-    // Los que un hechicero crea con sus puntos duran hasta el descanso largo.
-    const total = own + (Number(extra[level]) || 0);
-    if (!(total > 0)) return;
-    // Al subir de nivel el pacto cambia de espacio, pero no se rellena.
-    const used = warlock ? [1, 2, 3, 4, 5].reduce((sum, each) => sum + usedAt(each), 0) : usedAt(level);
-    slots.push({ level, total, used: Math.min(total, used), ...(warlock && { kind: 'pacto' }) });
-  });
-  if (warlock) {
-    for (const level of [6, 7, 8, 9]) {
-      const total = Number(progression.classSpecific?.[`mystic_arcanum_level_${level}`]) || 0;
-      if (total) slots.push({ level, total, used: Math.min(total, usedAt(level)), kind: 'arcano' });
-    }
-  }
-  return slots;
+  return slotsFor(character.class_index, progression, spellsOf(character));
 }
 
 /** Espacio con el que se lanza: el pedido o, sin pedir ninguno, el más bajo libre. */

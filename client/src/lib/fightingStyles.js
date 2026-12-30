@@ -33,3 +33,24 @@ export function fightingStyleSlots(character, classDetail) {
 export function withStyle(slots, position, index) {
   return slots.map((slot, i) => (i === position ? index : slot.chosen?.index)).filter(Boolean);
 }
+
+// «paladin… fighting-style-defense» y «fighter-fighting-style-defense» son el mismo estilo.
+const kind = (index) => index.slice(index.indexOf('fighting-style-') + 'fighting-style-'.length);
+
+/** Estilos al cambiar de clase: el mismo estilo se conserva si la nueva también lo tiene. */
+export function carryFightingStyles(character, classDetail, nextCharacter, nextDetail) {
+  const old = fightingStyleSlots(character, classDetail).map((slot) => slot.chosen).filter(Boolean);
+  const slots = fightingStyleSlots({ ...nextCharacter, wizard_data: {} }, nextDetail);
+  const picks = [];
+  for (const slot of slots) {
+    const match = slot.options.find((option) => !picks.includes(option) && old.some(({ index }) => kind(index) === kind(option.index)));
+    if (match) picks.push(match);
+  }
+  const has = (option) => picks.some(({ index }) => kind(index) === kind(option.index));
+  return {
+    next: picks.map(({ index }) => index),
+    kept: old.filter(has).map(({ name }) => name),
+    lost: old.filter((option) => !has(option)).map(({ name }) => name),
+    missing: slots.length - picks.length,
+  };
+}

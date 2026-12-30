@@ -31,8 +31,12 @@ async function freePort() {
   return port;
 }
 
+// Con toda la batería en paralelo, arrancar puede tardar más de diez segundos.
+const START_TIMEOUT_MS = 30_000;
+
 async function waitForHealth(baseUrl, child, logs) {
-  for (let attempt = 0; attempt < 80; attempt += 1) {
+  const deadline = Date.now() + START_TIMEOUT_MS;
+  while (Date.now() < deadline) {
     if (child.exitCode != null) throw new Error(`El servidor terminó antes de arrancar:\n${logs.join('')}`);
     try {
       const response = await fetch(`${baseUrl}/api/health`);
@@ -72,7 +76,14 @@ export async function startTestServer({ azar = null, dataDir: existing = null } 
   child.stdout.on('data', (chunk) => logs.push(chunk.toString()));
   child.stderr.on('data', (chunk) => logs.push(chunk.toString()));
 
-  const health = await waitForHealth(baseUrl, child, logs);
+  let health;
+  try {
+    health = await waitForHealth(baseUrl, child, logs);
+  } catch (error) {
+    // Un servidor huérfano mantiene abierta la prueba para siempre.
+    child.kill();
+    throw error;
+  }
   const sockets = new Set();
 
   // `keepData` deja la carpeta para arrancar otra vez sobre ella: un reinicio.
