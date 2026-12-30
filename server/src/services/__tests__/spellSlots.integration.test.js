@@ -184,14 +184,11 @@ test('fallar, abarcar a varios o lanzar dos veces a la vez gasta lo justo', { ti
   const board = (spellIndex, extra) => emitAck(socket, 'combate:lanzar-conjuro', { campaignId, characterId: mage, spellIndex, slotLevel: 1, ...extra });
   const target = { kind: 'marcador', id: dragon.map_token_id };
 
-  // Contra CA 99 solo acierta un 20 natural: se repite hasta ver un fallo. En el
-  // Primordial cuenta la CA de cada zona, no la del combatiente.
-  const { primordial_parts: raw } = db.prepare('SELECT primordial_parts FROM combatants WHERE id=?').get(dragon.id);
-  const body = JSON.parse(raw);
-  for (const part of body.parts ?? body) part.ac = 99;
-  db.prepare('UPDATE combatants SET primordial_parts=?, hp_current=900, hp_max=900 WHERE id=?').run(JSON.stringify(body), dragon.id);
+  // En el Primordial cuenta la CA de la zona, que calcula el servidor: se repite
+  // hasta ver un fallo, con intentos de sobra para que no dependa del azar.
+  db.prepare('UPDATE combatants SET hp_current=900, hp_max=900 WHERE id=?').run(dragon.id);
   let outcome;
-  for (let i = 0; i < 6 && outcome?.hit !== false; i++) {
+  for (let i = 0; i < 40 && outcome?.hit !== false; i++) {
     db.prepare("UPDATE characters SET spells=json_remove(spells,'$.slotsUsed') WHERE id=?").run(mage);
     db.prepare('UPDATE combatants SET hp_current=900 WHERE id=?').run(dragon.id);
     [outcome] = (await board('chromatic-orb', { target })).outcomes;
