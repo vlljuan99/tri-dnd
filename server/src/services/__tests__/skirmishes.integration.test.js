@@ -72,8 +72,8 @@ test('crear un escenario sin DM asigna el PJ y arranca la iniciativa', { timeout
     assert.equal(health.commit, 'sha-prueba');
     assert.equal(health.version, 'prueba');
     assert.equal(health.database.ok, true);
-    // Sube con cada migración nueva (la v79 guarda la figura de cada marcador).
-    assert.equal(health.database.migration, 96);
+    // Al menos la de favoritos de la ficha; las posteriores suben el número.
+    assert.ok(health.database.migration >= 97);
 
     const register = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',

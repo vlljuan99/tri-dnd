@@ -44,7 +44,7 @@ import {
   raceAutomaticSkills,
   racialAbilityBonuses,
 } from '../lib/wizard.js';
-import { computeArmorClass, equipItem, inventoryItemFromEntry } from '../lib/equipment.js';
+import { computeArmorClass, inventoryItemFromEntry } from '../lib/equipment.js';
 import { itemFinish, itemIcon, resolveSheetTab } from '../lib/sheetView.js';
 import HeroPanel from '../components/sheet/HeroPanel.jsx';
 import AbilityRow from '../components/sheet/AbilityRow.jsx';
@@ -134,7 +134,7 @@ function NumberField({ label, value, onChange, min = 0, max = 999, disabled, mon
 
 export default function CharacterSheetPage() {
   const { id } = useParams();
-  const { char, editable, saveState, error, patch, leveling, rest, reload, flush, canAdjustSlots, setResources } = useCharacter(id);
+  const { char, editable, saveState, error, patch, leveling, rest, reload, flush, canAdjustSlots, setResources, applyEquipment } = useCharacter(id);
   const [slotReason, setSlotReason] = useState('');
   const [slotNotice, setSlotNotice] = useState('');
   const [classes, setClasses] = useState([]);
@@ -468,10 +468,6 @@ export default function CharacterSheetPage() {
 
   function updateItem(itemId, fields) {
     patch({ inventory: char.inventory.map((i) => (i.id === itemId ? { ...i, ...fields } : i)) });
-  }
-
-  function setItemSlot(itemId, slot) {
-    patch({ inventory: equipItem(char.inventory, itemId, slot) });
   }
 
   function addCustomProficiency() {
@@ -823,9 +819,10 @@ export default function CharacterSheetPage() {
               }
             >
               <EquipmentPanel
-                inventory={char.inventory}
+                char={char}
                 readOnly={ro}
-                onEquip={setItemSlot}
+                beforeEquip={flush}
+                onEquipped={applyEquipment}
                 onUpdate={updateItem}
                 onRemove={(itemId) => patch({ inventory: char.inventory.filter((item) => item.id !== itemId) })}
               />

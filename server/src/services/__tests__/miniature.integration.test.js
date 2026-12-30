@@ -104,6 +104,8 @@ test('la pintura se guarda solo por el dueño y la mesa recibe formas sin invent
       {id:'hoja',name:'Hoja secreta',slot:'mano-principal',qty:1,srdIndex:'rapier',weapon:{damageDice:'1d8',properties:[]}},
       {id:'libro',name:'Notas privadas',slot:null,qty:1,srdIndex:'spellbook'},
     ];
+    // Vestirse en pleno turno tiene su coste (ver characterFavorites): aquí se mira la figura.
+    db.prepare('UPDATE game_tables SET combat_active=0 WHERE campaign_id=?').run(created.body.campaign.id);
     const equip = items => apiFetch(server.baseUrl,owner,'PUT',url,{inventory:items});
     assert.equal((await equip(inventory)).status,200);
     const equipped = (await readToken()).miniature;
@@ -114,6 +116,7 @@ test('la pintura se guarda solo por el dueño y la mesa recibe formas sin invent
     const custom=[{...inventory[1],srdIndex:'arma-local',name:'Hoja sin modelo'}];
     assert.equal((await equip(custom)).status,200);
     assert.equal((await readToken()).miniature.primary,'sword');
+    db.prepare('UPDATE game_tables SET combat_active=1 WHERE campaign_id=?').run(created.body.campaign.id);
     const actions=()=>db.prepare('SELECT action_used,bonus_used,attacks_left FROM combatants WHERE character_id=?').get(id);
     const equippedAc=(await apiFetch(server.baseUrl,owner,'GET',url)).body.character.ac;
     const previous=actions();

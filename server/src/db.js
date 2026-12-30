@@ -1738,6 +1738,17 @@ export const migrations = [
   ALTER TABLE characters ADD COLUMN rehearsal INTEGER NOT NULL DEFAULT 0;
   CREATE UNIQUE INDEX idx_campaigns_rehearsal ON campaigns(rehearsal_of) WHERE rehearsal_of IS NOT NULL;
   `,
+  // Favoritos de la ficha (issues #78 y #80): referencias a objetos, conjuros y
+  // habilidades, nunca copias. object_used es la interacción gratuita con un
+  // objeto de cada turno, la que se gasta al desenvainar o guardar un arma.
+  `
+  CREATE TABLE character_favorites (
+    character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+    equipment TEXT NOT NULL DEFAULT '[]',
+    actions TEXT NOT NULL DEFAULT '[]'
+  );
+  ALTER TABLE combatants ADD COLUMN object_used INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
 export function runMigrations() {
