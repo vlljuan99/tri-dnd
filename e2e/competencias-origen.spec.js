@@ -80,6 +80,13 @@ test('cambiar de especie retira solo lo suyo', async ({ page, context }) => {
   });
   await page.goto(draft.page);
   await page.getByRole('radio', { name: /^Elfo/ }).or(page.getByRole('button', { name: /^Elfo/ })).first().click();
+  const review = page.getByRole('dialog', { name: /¿Cambiar a Elfo/ });
+  await expect(review).toContainText('Competencias de tu especie');
+  await expect(review).toContainText('Sigilo · Arcanos');
+  await review.getByRole('button', { name: 'Aplicar cambio' }).click();
   await expect.poll(async () => (await draft.read()).skill_proficiencies.toSorted()).toEqual(['history', 'insight', 'medicine', 'perception', 'religion']);
   expect((await draft.read()).wizard_data.raceProficiencyChoice).toEqual({});
+  await page.getByRole('button', { name: 'Deshacer' }).click();
+  await expect.poll(async () => (await draft.read()).wizard_data.raceProficiencyChoice).toEqual({ 'skill-versatility': ['skill-stealth', 'skill-arcana'] });
+  expect((await draft.read()).skill_proficiencies.toSorted()).toEqual(['arcana', 'history', 'insight', 'medicine', 'religion', 'stealth']);
 });

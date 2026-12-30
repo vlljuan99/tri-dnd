@@ -26,7 +26,7 @@ async function setup(run) {
     const saved = await as.duena('PUT', `/characters/${character.id}`, {
       class_index: 'rogue', race_index: 'elf', skill_proficiencies: ['stealth', 'perception'],
       other_proficiencies: ['Herramientas de ladrón', 'Dracónico'],
-      wizard_data: { baseAbilities: { str: 10 }, otherProficiencyChoices: { 0: ['thieves-tools', 'Dracónico'] }, fightingStyles: ['fighting-style-defense'] },
+      wizard_data: { baseAbilities: { str: 10 }, otherProficiencyChoices: { 0: ['thieves-tools', 'Dracónico'] } },
     });
     assert.equal(saved.status, 200, JSON.stringify(saved.body));
     await run({ server, db, cookies, as, campaignId: campaign.id, id: character.id });
@@ -40,8 +40,9 @@ const url = (id) => `/characters/${id}/presentacion`;
 const answers = { deudas: 'SECRETO-DEUDA', motivacion: 'SECRETO-MOTIVO', temores: 'SECRETO-TEMOR' };
 const without = (value, words) => { const text = JSON.stringify(value); for (const word of words) assert.ok(!text.includes(word), `se ha filtrado ${word}`); };
 
-test('omitir todas las preguntas deja terminar el personaje y no comparte nada', () => setup(async ({ as, id, campaignId }) => {
+test('omitir todas las preguntas deja terminar el personaje y no comparte nada', () => setup(async ({ db, as, id, campaignId }) => {
   assert.equal((await as.duena('PUT', `/characters/${id}`, { status: 'complete' })).status, 200);
+  db.prepare("UPDATE characters SET wizard_data = json_set(wizard_data, '$.fightingStyles', json(?)) WHERE id = ?").run('["fighting-style-defense"]', id);
   const own = (await as.duena('GET', url(id))).body;
   assert.deepEqual(own.answers, {});
   assert.deepEqual(own.shared, { answers: [], languages: [], tools: [], strengths: [] });
