@@ -34,6 +34,8 @@ import SheetTutorial from '../components/SheetTutorial.jsx';
 import { canStartSheetTutorial, TUTORIAL_SEEN_KEY } from '../lib/sheetTutorial.js';
 import CharacterAvatarPanel from '../components/CharacterAvatarPanel.jsx';
 import CustomSections from '../components/CustomSections.jsx';
+import GroupSheet from '../components/sharing/GroupSheet.jsx';
+import GroupSheetSettings from '../components/sharing/GroupSheetSettings.jsx';
 import InterpretationQuestions from '../components/sharing/InterpretationQuestions.jsx';
 import SharedPresentation from '../components/sharing/SharedPresentation.jsx';
 import LevelUpDialog from '../components/LevelUpDialog.jsx';
@@ -806,6 +808,13 @@ export default function CharacterSheetPage() {
                 <p className="mt-2 text-xs text-bone/45">
                   Estos efectos proceden de la raza seleccionada; las resistencias también se aplican al resolver daño en la mesa.
                 </p>
+              </Card>
+            )}
+            {editable && char.kind === 'pj' && (
+              <Card title="Hoja de grupo">
+                <GroupSheetSettings characterId={id} flush={flush}
+                  version={JSON.stringify([char.campaign_id, char.race_index, char.skill_proficiencies, char.other_proficiencies])} />
+                {char.campaign_id && <><h3 className="sheet-subtitle">Tus compañeros</h3><GroupSheet campaignId={char.campaign_id} exceptId={id} /></>}
               </Card>
             )}
           </SheetPanel>
