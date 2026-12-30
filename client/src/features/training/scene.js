@@ -40,11 +40,18 @@ export const CREATURES = Object.freeze([
 /** Flecha del trasgo arquero, para ensayar la concentración. */
 export const ARROW = Object.freeze({ dice: '1d6', modifier: 2 });
 
+/** Piedra con una inscripción junto a la salida: se investiga desde una casilla contigua. */
+export const INSCRIPTION = Object.freeze({
+  col: 6, row: 8, dc: 12,
+  text: '«Quien cruce, pise a la izquierda.» Ya sabes por qué: las tablas rotas de la derecha cuestan el doble.',
+});
+
 const at = (cells, col, row) => (cells ?? []).some(([c, r]) => c === col && r === row);
 
-/** Qué hay en el suelo: 'roca', 'agua', 'rota', 'puente' u 'orilla'. */
+/** Qué hay en el suelo: 'inscripcion', 'roca', 'agua', 'rota', 'puente' u 'orilla'. */
 export function groundAt(col, row) {
   const [room] = BRIDGE.rooms;
+  if (col === INSCRIPTION.col && row === INSCRIPTION.row) return 'inscripcion';
   if (at(room.obstacleCells, col, row)) return 'roca';
   if (at(room.fluidCells, col, row)) return 'agua';
   if (at(room.terrainCells, col, row)) return 'rota';
@@ -52,5 +59,5 @@ export function groundAt(col, row) {
 }
 
 export const GROUND_LABEL = {
-  roca: 'roca, no se puede pasar', agua: 'agua, coste doble', rota: 'tablas rotas, coste doble', puente: 'puente', orilla: 'orilla',
+  inscripcion: 'piedra con una inscripción, no se puede pasar', roca: 'roca, no se puede pasar', agua: 'agua, coste doble', rota: 'tablas rotas, coste doble', puente: 'puente', orilla: 'orilla',
 };

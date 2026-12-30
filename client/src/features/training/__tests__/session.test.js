@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   HERO_ID, aimSpell, attack, attackBlock, attackOptions, cast, createSession, damage, move, nextTurn, previewAttack, previewCast,
-  previewMove, reachableCells, spareWeapons, takeHit, tokenOf, trainingHero, trainingSpells,
+  previewInvestigation, investigate, previewMove, reachableCells, spareWeapons, takeHit, tokenOf, trainingHero, trainingSpells,
 } from '../session.js';
 
 const weapon = (id, fields) => ({
@@ -245,4 +245,25 @@ test('a quien le falta área o concentración se le presta un conjuro de su clas
   const hero = trainingHero({ ...mage, spells: { known: [SPELLS.rayo.spell], prepared: [] } }, { levelRow });
   assert.deepEqual(trainingSpells(hero, entries, 1).map(({ index, practice }) => [index, Boolean(practice)]), [['rayo', false], ['nube', true]]);
   assert.deepEqual(trainingSpells(trainingHero(base), entries, 0), []);
+});
+
+test('investigar la inscripción usa las competencias de la copia, gasta la acción y explica el resultado', () => {
+  const start = session();
+  assert.match(previewInvestigation(start).error, /junto a la piedra/);
+  assert.equal(investigate(start, rigged([20])), start);
+  const near = move(start, { col: 5, row: 8 });
+  assert.deepEqual([previewInvestigation(near).ok, previewInvestigation(near).bonus], [true, 0]);
+  const failed = investigate(near, rigged([11]));
+  assert.deepEqual([failed.actionUsed, failed.inscriptionRead, failed.result.tone], [true, false, 'miss']);
+  assert.match(failed.result.cause, /11 en el d20 \+0 = 11, no llega a la CD 12.*sin competencia/);
+  assert.match(failed.result.cost, /Tu acción/);
+  assert.match(previewInvestigation(failed).error, /acción/);
+  assert.equal(attackBlock(failed, option(failed, 'espada')), 'Ya has usado tu acción.');
+
+  const sage = move(session({ ...base, abilities: { ...base.abilities, int: 14 }, skill_proficiencies: ['investigation'] }), { col: 5, row: 8 });
+  const read = investigate(sage, rigged([8]));
+  assert.equal(read.inscriptionRead, true);
+  assert.match(read.result.cause, /8 en el d20 \+4 = 12, alcanza la CD 12\. Inteligencia \+2, competencia \+2/);
+  assert.match(previewInvestigation(nextTurn(read)).error, /Ya has leído/);
+  assert.equal(previewInvestigation(nextTurn(failed)).ok, true);
 });

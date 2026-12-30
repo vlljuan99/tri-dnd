@@ -8,7 +8,7 @@ import {
 } from '../../../../shared/turnRules.mjs';
 import {
   DAMAGE_TYPE_NAMES, abilityModifier, estimateHitPoints, formatModifier, saveBonus, spellAttackBonus, spellSaveDC, spellcastingAbility,
-  weaponDamageModifier, ABILITIES,
+  proficiencyBonus, skillBonus, weaponDamageModifier, ABILITIES, SKILLS,
 } from '../../lib/dnd.js';
 import { rollAttack, rollDamage } from '../../lib/dice.js';
 import { computeArmorClass, equipItem } from '../../lib/equipment.js';
@@ -26,7 +26,7 @@ import { buildBoardWalkable, findBoardPath, reachableWithin } from '../tactical-
 import { spellArea } from '../tactical-map/domain/spellAreas.js';
 import { hasBoardLineOfSight } from '../tactical-map/domain/vision.js';
 import { targetRangeState, weaponSlots } from '../tactical-map/domain/weaponSlots.js';
-import { ARROW, BRIDGE, CREATURES, START } from './scene.js';
+import { ARROW, BRIDGE, CREATURES, INSCRIPTION, START } from './scene.js';
 
 export const HERO_ID = 'heroe';
 export const defaultDice = { d20: rollAttack, damage: rollDamage };
@@ -75,6 +75,7 @@ export function createSession(hero) {
     attacksLeft: 0,
     loadingFired: false,
     concentration: null,
+    inscriptionRead: false,
     pending: null, // impacto a la espera de su daño
     result: null, // { tone, title, cause, cost, effect }
   };
@@ -279,7 +280,7 @@ export function damage(state, dice = defaultDice) {
 
 // --- Conjuros ---------------------------------------------------------------
 
-const castableNow = (spell) => !spell.castingTime || (/action/i.test(spell.castingTime) && !/reaction/i.test(spell.castingTime));
+export const castableNow = (spell) => !spell.castingTime || (/action/i.test(spell.castingTime) && !/reaction/i.test(spell.castingTime));
 
 /**
  * Conjuros que se pueden ensayar. Si a quien lanza le falta uno de área o uno
@@ -446,6 +447,46 @@ export function cast(state, selection, dice = defaultDice) {
   return {
     ...next,
     result: { tone, title: spell.name, cause: causes.join(' '), cost, effect: effects.join(' ') },
+  };
+}
+
+// --- Exploración --------------------------------------------------------------
+
+const INVESTIGATION = SKILLS.find(({ index }) => index === 'investigation');
+
+/** La prueba de Inteligencia (Investigación) antes de tirarla: bono, de dónde sale y qué la impide. */
+export function previewInvestigation(state) {
+  const { hero } = state;
+  const { col, row } = heroOf(state);
+  const ability = abilityModifier(hero.abilities.int);
+  const proficient = hero.skill_proficiencies.includes('investigation');
+  const error = downed(state)
+    ?? (state.inscriptionRead ? 'Ya has leído la inscripción.' : null)
+    ?? (state.pending ? 'Tira antes el daño del último impacto.' : null)
+    ?? (gridDistance({ x: col, y: row }, { x: INSCRIPTION.col, y: INSCRIPTION.row }) > 1 ? 'Ponte junto a la piedra para leerla.' : null)
+    ?? (state.actionUsed ? 'Ya has usado tu acción.' : null);
+  return {
+    ok: !error, error, bonus: skillBonus(hero, INVESTIGATION),
+    breakdown: `Inteligencia ${formatModifier(ability)}${proficient ? `, competencia ${formatModifier(proficiencyBonus(hero.level))}` : ', sin competencia'}`,
+  };
+}
+
+export function investigate(state, dice = defaultDice) {
+  const { ok, bonus, breakdown } = previewInvestigation(state);
+  if (!ok) return state;
+  const roll = dice.d20(bonus, { label: 'Investigación' });
+  const found = roll.total >= INSCRIPTION.dc;
+  return {
+    ...state,
+    actionUsed: true,
+    inscriptionRead: found,
+    result: {
+      tone: found ? 'heal' : 'miss',
+      title: found ? 'Descifras la inscripción' : 'No la descifras',
+      cause: `${natural(roll)} en el d20 ${formatModifier(bonus)} = ${roll.total}, ${found ? 'alcanza' : 'no llega a'} la CD ${INSCRIPTION.dc}. ${breakdown}.`,
+      cost: 'Tu acción. Fuera de combate solo te costaría tiempo.',
+      effect: found ? INSCRIPTION.text : 'Las letras están gastadas. Puedes intentarlo otra vez en tu próximo turno.',
+    },
   };
 }
 

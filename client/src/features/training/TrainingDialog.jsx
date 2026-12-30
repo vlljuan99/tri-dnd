@@ -1,14 +1,16 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import SpellSlots from '../../components/SpellSlots.jsx';
+import { formatModifier } from '../../lib/dnd.js';
 import { slotLevels } from '../../lib/spellSlots.js';
 import { Sigil } from '../main-menu/GameArt.jsx';
 import { cellKey } from '../tactical-map/domain/cells.js';
 import { rangeLabel } from '../tactical-map/domain/weaponSlots.js';
 import { useBoardSpell } from '../tactical-map/hooks/useBoardSpell.js';
 import TrainingBoard from './TrainingBoard.jsx';
+import { INSCRIPTION } from './scene.js';
 import {
-  HERO_ID, aimSpell, attack, attackOptions, cast, createSession, damage, dropConcentration, move, nextTurn, previewAttack,
-  previewCast, previewMove, reachableCells, spareWeapons, takeHit, tokenAt, tokenOf, trainingHero, trainingSpells,
+  HERO_ID, aimSpell, attack, attackOptions, cast, createSession, damage, dropConcentration, investigate, move, nextTurn, previewAttack,
+  previewCast, previewInvestigation, previewMove, reachableCells, spareWeapons, takeHit, tokenAt, tokenOf, trainingHero, trainingSpells,
 } from './session.js';
 import './training.css';
 
@@ -19,7 +21,7 @@ const MOVE = { type: 'move', cell: null };
  * Turno de entrenamiento a pantalla completa. Vive solo en memoria: no llama a
  * ninguna ruta de escritura y se descarta al cerrar.
  */
-export default function TrainingDialog({ char, classDetail, levelRow, spellEntries, maxSpellLevel, onClose }) {
+export default function TrainingDialog({ char, classDetail, levelRow, spellEntries, maxSpellLevel, onClose, onPresent }) {
   const dialog = useRef(null);
   const title = useRef(null);
   const resultRef = useRef(null);
@@ -69,8 +71,12 @@ export default function TrainingDialog({ char, classDetail, levelRow, spellEntri
     requestAnimationFrame(() => aimRef.current?.scrollIntoView({ block: 'nearest' }));
   }
 
+  const onInscription = (cell) => cell.col === INSCRIPTION.col && cell.row === INSCRIPTION.row;
+
   function pick(cell) {
-    if (mode.type === 'spell') {
+    if (mode.type !== 'spell' && onInscription(cell)) {
+      plan({ type: 'search' });
+    } else if (mode.type === 'spell') {
       plan({ ...mode, selection: { ...mode.selection, aim: { x: cell.col, y: cell.row } } });
     } else if (mode.type === 'attack') {
       const token = tokenAt(session, cell);
@@ -83,10 +89,11 @@ export default function TrainingDialog({ char, classDetail, levelRow, spellEntri
   const route = mode.type === 'move' && mode.cell ? previewMove(session, mode.cell) : null;
   const strike = mode.type === 'attack' && mode.targetId ? previewAttack(session, mode.option, mode.targetId) : null;
   const spell = mode.type === 'spell' ? previewCast(session, mode.selection) : null;
+  const search = mode.type === 'search' ? previewInvestigation(session) : null;
   const target = strike?.target;
   const aim = mode.selection?.aim;
-  const chosen = mode.type === 'move' ? mode.cell : mode.type === 'attack' ? target : aim && { col: aim.x, row: aim.y };
-  const reach = mode.type === 'move'
+  const chosen = search ? INSCRIPTION : mode.type === 'move' ? mode.cell : mode.type === 'attack' ? target : aim && { col: aim.x, row: aim.y };
+  const reach = mode.type === 'move' || search
     ? reachableCells(session)
     : mode.type === 'attack' ? session.tokens.filter((token) => previewAttack(session, mode.option, token.id).range?.canAttack) : [];
   const levels = mode.type === 'spell' ? slotLevels(session.slots, mode.selection.spell.level) : [];
@@ -148,6 +155,11 @@ export default function TrainingDialog({ char, classDetail, levelRow, spellEntri
               {mode.type === 'move' && (route
                 ? <p>{route.ok ? `Mover hasta ahí cuesta ${route.cost * 5} pies de ${session.movement * 5}.` : route.error}</p>
                 : <p>{result ? 'Elige otra casilla o una acción.' : 'Elige una casilla con punto para moverte, o una acción.'}</p>)}
+              {search && <>
+                <h3>Investigar la inscripción</h3>
+                <p>Prueba de Inteligencia (Investigación): 1d20 {formatModifier(search.bonus)} contra CD {INSCRIPTION.dc} ({search.breakdown}). Gasta tu acción.</p>
+                {search.error && <p className="training-stop">{search.error}</p>}
+              </>}
               {mode.type === 'attack' && <>
                 <h3>{mode.option.name}</h3>
                 {!strike && <p>{rangeLabel(mode.option.geometry)}. Elige a un enemigo en el puente.</p>}
@@ -182,6 +194,7 @@ export default function TrainingDialog({ char, classDetail, levelRow, spellEntri
             {(placed || mode.type !== 'move') && (
               <div className="training-confirm">
                 {route && <button type="button" className="wizard-action is-primary" disabled={!route.ok} onClick={() => resolve(move(session, mode.cell))}>Mover aquí</button>}
+                {search && <button type="button" className="wizard-action is-primary" disabled={!search.ok} onClick={() => resolve(investigate(session))}>Investigar</button>}
                 {strike && <button type="button" className="wizard-action is-primary" disabled={!strike.ok} onClick={() => resolve(attack(session, mode.option, mode.targetId))}>Atacar</button>}
                 {aim && <button type="button" className="wizard-action is-primary" disabled={!spell.ok} onClick={() => resolve(cast(session, mode.selection))}>Lanzar</button>}
                 <button type="button" className="wizard-action" onClick={cancel}>Cancelar</button>
@@ -192,6 +205,7 @@ export default function TrainingDialog({ char, classDetail, levelRow, spellEntri
           <section className="training-actions" aria-label="Acciones">
             <h3>Tus acciones</h3>
             <button type="button" aria-pressed={mode.type === 'move'} onClick={cancel}>Moverte</button>
+            <button type="button" aria-pressed={mode.type === 'search'} onClick={() => plan({ type: 'search' })}>Investigar la inscripción</button>
             {options.map((option) => (
               <button key={option.id} type="button" aria-pressed={mode.option?.id === option.id}
                 onClick={() => plan({ type: 'attack', option, targetId: null })}>{option.name}</button>
@@ -215,6 +229,7 @@ export default function TrainingDialog({ char, classDetail, levelRow, spellEntri
           )}
 
           <button type="button" className="wizard-action" disabled={me.hp <= 0} onClick={() => { setSession(nextTurn(session)); setMode(MOVE); }}>Empezar otro turno</button>
+          <button type="button" className="wizard-action" onClick={onPresent}>Terminar y conocer a tu héroe</button>
         </div>
       </div>
     </dialog>

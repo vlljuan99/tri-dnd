@@ -41,6 +41,7 @@ import SharedPresentation from '../components/sharing/SharedPresentation.jsx';
 import LevelUpDialog from '../components/LevelUpDialog.jsx';
 import LevelJourney from '../components/level-up/LevelJourney.jsx';
 import { resolveCharacterReturn } from '../lib/characterReturn.js';
+import HeroIntroEntry, { JustFinishedIntro } from '../features/training/HeroIntroEntry.jsx';
 import { srdCampaignPath } from '../lib/srdCampaign.js';
 import {
   applyRacialBonuses,
@@ -581,6 +582,8 @@ export default function CharacterSheetPage() {
         </div>
       )}
 
+      <JustFinishedIntro char={char} editable={editable} classDetail={classDetail} loading={!compendiumSettled} flush={flush} />
+
       {pocket && (
         <PocketSheet
           char={char} rulesChar={rulesChar} armorClass={derivedAc} editable={editable} armorPenalty={armorPenalty}
@@ -1008,6 +1011,7 @@ export default function CharacterSheetPage() {
               <Card title="Interpretación">
                 {ro ? <SharedPresentation presentation={char.presentation} only="answers" />
                   : <InterpretationQuestions characterId={id} version={char.campaign_id} flush={flush} />}
+                {editable && char.status === 'complete' && <HeroIntroEntry char={char} classDetail={classDetail} loading={!compendiumSettled} flush={flush} />}
               </Card>
             )}
 
