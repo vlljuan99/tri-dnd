@@ -57,4 +57,4 @@ Evidencias locales en `artifacts/phase5b-*` (carpeta ignorada por Git): capturas
 
 Multiclase, dotes, trasfondos mecánicos, nuevas subrazas/subclases, miniatura 3D y paso Apariencia. Tampoco se modifican las reglas de PG, CA, competencias o equipamiento, ni se implementa otra fase del programa. La deuda detectada sobre habilidades opcionales de especie, variantes narrativas y autoridad de PG queda en `docs/ARQUITECTURA.md` §4.16.
 
-**Pendiente de aceptación humana:** la prueba de cinco minutos con una persona principiante corresponde a Juan y su grupo, tal como exige el documento de la fase. Los recorridos automatizados no acreditan ese criterio.
+**Pendiente de aceptación humana** ([guion y hoja de registro](PRUEBA-PRINCIPIANTE.md)): la prueba de cinco minutos con una persona principiante corresponde a Juan y su grupo, tal como exige el documento de la fase. Los recorridos automatizados no acreditan ese criterio.

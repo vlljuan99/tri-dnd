@@ -41,10 +41,18 @@ function raceLanguages(raceIndex) {
   return (parse(row?.data, {}).languages ?? []).filter((language) => language?.index);
 }
 
+/** Idiomas elegidos en el creador por especie o trasfondo (#59). Las herramientas ya van en `other_proficiencies`. */
+function chosenLanguages(character) {
+  const { raceLanguageChoice, background } = parse(character.wizard_data, {});
+  const extras = Array.isArray(background?.extras) ? background.extras : [];
+  return [raceLanguageChoice, ...extras].filter((index) => Object.hasOwn(LANGUAGES, index ?? ''));
+}
+
 /** Lo que la ficha podría enseñar ahora mismo: { languages, tools, strengths } de { id, name }. */
 export function shareableTraits(character) {
   const languages = new Map(raceLanguages(character.race_index)
     .map(({ index, name }) => [index, LANGUAGES[index] ?? name ?? index]));
+  for (const index of chosenLanguages(character)) languages.set(index, LANGUAGES[index]);
   const tools = new Map();
   for (const text of parse(character.other_proficiencies, [])) {
     const name = String(text).trim();

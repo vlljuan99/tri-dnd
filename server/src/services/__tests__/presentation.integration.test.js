@@ -239,3 +239,19 @@ test('rechaza lo que no vale y no comparte borradores ni copias de ensayo', () =
   await as.duena('DELETE', `/characters/${id}`);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM character_presentations').get().n, 0);
 }));
+
+test('los idiomas elegidos por especie y trasfondo también se pueden compartir', () => setup(async ({ as, id, campaignId }) => {
+  await as.duena('PUT', `/characters/${id}`, { status: 'complete' });
+  const { character } = (await as.duena('GET', `/characters/${id}`)).body;
+  await as.duena('PUT', `/characters/${id}`, { wizard_data: {
+    ...character.wizard_data, raceLanguageChoice: 'dwarvish', background: { index: 'propio', extras: ['giant', 'thieves-tools', null] },
+  } });
+  const { options } = (await as.duena('GET', url(id))).body;
+  assert.deepEqual(options.languages.map(({ name }) => name), ['Común', 'Élfico', 'Enano', 'Gigante', 'Dracónico']);
+  assert.deepEqual(options.tools.map(({ name }) => name), ['Herramientas de ladrón'], 'una herramienta no pasa por idioma');
+
+  const shown = async () => (await as.companera('GET', `/campaigns/${campaignId}/hoja-de-grupo`)).body.characters[0].languages;
+  assert.deepEqual(await shown(), [], 'siguen naciendo privados');
+  await as.duena('PUT', url(id), { shared: { languages: ['giant'] } });
+  assert.deepEqual(await shown(), ['Gigante']);
+}));
