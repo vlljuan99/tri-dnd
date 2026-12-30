@@ -73,6 +73,15 @@ test('el lado del borrador usa lo ya elegido y dice qué es de ejemplo', async (
   assert.equal(wizard.stats.abilities.int, 16);
 });
 
+test('el lado del borrador cuenta el estilo Defensa y no arrastra lo de otra especie', async () => {
+  const mail = { id: 'malla', name: 'Cota de malla', qty: 1, slot: 'armadura', weapon: null, armor: { category: 'Heavy', base: 16, dexBonus: false } };
+  const mine = { ...char, race_index: 'half-elf', inventory: [mail], skill_proficiencies: ['history', 'stealth'],
+    wizard_data: { ...char.wizard_data, equipmentGroupChoice: { x: 'y' }, fightingStyles: ['fighter-fighting-style-defense'], raceProficiencyChoice: { 'skill-versatility': ['skill-stealth'] } } };
+  const fighter = await side('fighter', 'human', mine);
+  assert.equal(fighter.stats.ac, 17);
+  assert.deepEqual(fighter.character.skill_proficiencies, ['history']);
+});
+
 test('lo inicial y lo futuro van separados', async () => {
   const { data } = await side('wizard');
   const { now, later } = comparisonProgress({ levels: data.levels, level: 1 });

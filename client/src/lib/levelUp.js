@@ -10,12 +10,13 @@ export function levelSteps({ options, choices }) {
     { id: 'pg', label: 'Puntos de golpe' },
     options.abilityPoints > 0 && { id: 'caracteristicas', label: 'Características' },
     (options.subclasses.length > 0 || choices.subclass) && { id: 'subclase', label: 'Subclase' },
+    options.fightingStyles?.length > 0 && { id: 'estilo', label: 'Estilo' },
     spells && (spells.cantrips > 0 || spells.spells > 0 || spells.canForget) && { id: 'conjuros', label: 'Conjuros' },
     { id: 'resumen', label: 'Resumen' },
   ].filter(Boolean);
 }
 
-const FIELD_STEP = { hpMethod: 'pg', abilityIncreases: 'caracteristicas', subclass: 'subclase', spells: 'conjuros', forget: 'conjuros' };
+const FIELD_STEP = { hpMethod: 'pg', abilityIncreases: 'caracteristicas', subclass: 'subclase', fightingStyle: 'estilo', spells: 'conjuros', forget: 'conjuros' };
 export const missingIn = (state, step) => state.missing.filter(({ field }) => FIELD_STEP[field] === step);
 
 const PRIMARY = {
@@ -47,6 +48,11 @@ export function recommendedChoices(state, character) {
     patch.abilityIncreases = recommendedIncreases({ classIndex: character.class_index, abilities: character.abilities, points: options.abilityPoints });
   }
   if (options.subclasses.length) patch.subclass = choices.subclass ?? { index: options.subclasses[0].index };
+  if (options.fightingStyles?.length) {
+    // Defensa vale para cualquier equipo con armadura y la app la suma sola.
+    patch.fightingStyle = choices.fightingStyle
+      ?? (options.fightingStyles.find(({ automatic }) => automatic) ?? options.fightingStyles[0]).index;
+  }
   if (options.spells) {
     const ranked = rankSpells(character.class_index, options.spells.entries);
     const take = (cantrip, count) => ranked.filter(({ meta }) => !meta.level === cantrip).slice(0, count).map(({ index }) => index);

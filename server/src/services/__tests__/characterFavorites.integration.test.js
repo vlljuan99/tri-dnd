@@ -56,6 +56,14 @@ const save = async (call, name) => {
   return response.body.favorites.equipment.find((entry) => entry.name === name);
 };
 
+test('equipar cuenta el estilo Defensa en la CA', { timeout: 40000 }, async () => {
+  await withHero(async ({ db, hero, call }) => {
+    db.prepare("UPDATE characters SET wizard_data='{\"fightingStyles\":[\"fighter-fighting-style-defense\"]}' WHERE id=?").run(hero);
+    const response = await call('POST', '/equipo', { itemId: 'malla', slot: 'armadura' });
+    assert.equal(response.body.character.ac, 19, 'malla 16, escudo 2 y Defensa 1');
+  });
+});
+
 test('una combinación guarda referencias, libera las manos y no duplica lo perdido', { timeout: 40000 }, async () => {
   await withHero(async ({ db, dm, hero, call, inventory, slots, wear }) => {
     const guard = await save(call, 'Guardia');

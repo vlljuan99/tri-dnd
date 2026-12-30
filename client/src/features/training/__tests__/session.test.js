@@ -37,6 +37,15 @@ function rigged(d20s, hurt = 3) {
   };
 }
 const session = (char = base, context = { classDetail: fighterDetail }) => createSession(trainingHero(char, context));
+
+test('el estilo Defensa también cuenta en el turno, y solo con armadura (#63)', () => {
+  const styled = { ...base, wizard_data: { fightingStyles: ['fighter-fighting-style-defense'] } };
+  const mail = { id: 'malla', name: 'Cota de malla', qty: 1, slot: 'armadura', weapon: null, armor: { category: 'Heavy', base: 16, dexBonus: false } };
+  const ac = (char) => tokenOf(session(char), HERO_ID).ac;
+  assert.equal(ac({ ...base, inventory: [...base.inventory, mail] }), 18);
+  assert.equal(ac({ ...styled, inventory: [...base.inventory, mail] }), 19);
+  assert.equal(ac(styled), ac(base));
+});
 const option = (state, id) => attackOptions(state.hero).find((entry) => entry.id === id);
 const beside = { col: 3, row: 4 };
 

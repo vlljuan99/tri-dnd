@@ -141,7 +141,7 @@ export function CreatorFeatures({ category, index, detail, campaignId }) {
       <summary className="cursor-pointer text-sm text-bone/85 marker:text-gold"><span className="ml-1 mr-2">{entry.name}</span><EntryBadges entry={entry} /></summary>
       <div className="mt-2 space-y-2 text-sm leading-relaxed text-bone/65">{entry.paragraphs.map((text, i) => <p key={i}>{text}</p>)}</div>
       {entry.options?.length > 0 && <div className="mt-2 space-y-1.5 border-l border-gold/20 pl-3">
-        <p className="text-[10px] uppercase tracking-[0.15em] text-bone/45">Opciones ({entry.options.length}) · se elige en la ficha</p>
+        <p className="text-[10px] uppercase tracking-[0.15em] text-bone/45">Opciones ({entry.options.length}) · {entry.index.endsWith('fighting-style') ? 'se elige arriba' : 'se elige en la ficha'}</p>
         {entry.options.map((option) => <details key={option.index} className="text-sm">
           <summary className="cursor-pointer text-bone/75 marker:text-gold/60"><span className="ml-1 mr-2">{option.name.replace(/^.*?:\s*/, '')}</span><EntryBadges entry={option} /></summary>
           <div className="mt-1 space-y-1 text-xs leading-relaxed text-bone/60">{option.paragraphs.map((text, i) => <p key={i}>{text}</p>)}</div>

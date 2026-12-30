@@ -85,7 +85,7 @@ export const changeEquipment = db.transaction((characterId, request) => {
   if (!spent.ok) return { error: spent.error, equipped, stowed };
   if (!preview && (equipped.length || stowed.length)) {
     const ac = row.kind === 'boss' ? row.ac : computeArmorClass({
-      abilities: JSON.parse(row.abilities), inventory: target.next, ac_override: row.ac_override,
+      ...row, abilities: JSON.parse(row.abilities), inventory: target.next,
     });
     db.prepare("UPDATE characters SET inventory = ?, ac = ?, updated_at = datetime('now') WHERE id = ?")
       .run(JSON.stringify(target.next), ac, row.id);

@@ -40,8 +40,9 @@ const url = (id) => `/characters/${id}/presentacion`;
 const answers = { deudas: 'SECRETO-DEUDA', motivacion: 'SECRETO-MOTIVO', temores: 'SECRETO-TEMOR' };
 const without = (value, words) => { const text = JSON.stringify(value); for (const word of words) assert.ok(!text.includes(word), `se ha filtrado ${word}`); };
 
-test('omitir todas las preguntas deja terminar el personaje y no comparte nada', () => setup(async ({ as, id, campaignId }) => {
+test('omitir todas las preguntas deja terminar el personaje y no comparte nada', () => setup(async ({ db, as, id, campaignId }) => {
   assert.equal((await as.duena('PUT', `/characters/${id}`, { status: 'complete' })).status, 200);
+  db.prepare("UPDATE characters SET wizard_data = json_set(wizard_data, '$.fightingStyles', json(?)) WHERE id = ?").run('["fighting-style-defense"]', id);
   const own = (await as.duena('GET', url(id))).body;
   assert.deepEqual(own.answers, {});
   assert.deepEqual(own.shared, { answers: [], languages: [], tools: [], strengths: [] });
@@ -54,7 +55,7 @@ test('omitir todas las preguntas deja terminar el personaje y no comparte nada',
     without(character, PRIVATE);
     assert.deepEqual(character.skill_proficiencies, []);
     assert.deepEqual(character.other_proficiencies, []);
-    assert.deepEqual(character.wizard_data, { baseAbilities: { str: 10 } }, 'el desglose de características sigue llegando');
+    assert.deepEqual(character.wizard_data, { baseAbilities: { str: 10 }, fightingStyles: ['fighting-style-defense'] }, 'el desglose y el estilo, que cuenta en la CA, siguen llegando');
   }
   const [shown] = (await as.companera('GET', `/campaigns/${campaignId}/hoja-de-grupo`)).body.characters;
   assert.deepEqual([shown.answers, shown.languages, shown.tools, shown.strengths], [[], [], [], []]);

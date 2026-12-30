@@ -24,6 +24,8 @@ import SpellBookFilters from '../components/SpellBookFilters.jsx';
 import SpellCast from '../components/SpellCast.jsx';
 import ClassResources from '../components/ClassResources.jsx';
 import SpellSlots from '../components/SpellSlots.jsx';
+import FightingStylePanel from '../components/FightingStyle.jsx';
+import { defenseStyleBonus, fightingStyleSlots } from '../lib/fightingStyles.js';
 import SrdPicker from '../components/SrdPicker.jsx';
 import { knownSpell } from '../lib/spellChoices.js';
 import RollCard from '../components/RollCard.jsx';
@@ -49,6 +51,8 @@ import {
   raceAutomaticSkills,
   racialAbilityBonuses,
 } from '../lib/wizard.js';
+import OriginBreakdown from '../components/OriginBreakdown.jsx';
+import { origins, raceGroups } from '../lib/origins.js';
 import { computeArmorClass, inventoryItemFromEntry } from '../lib/equipment.js';
 import { itemFinish, itemIcon, resolveSheetTab } from '../lib/sheetView.js';
 import HeroPanel from '../components/sheet/HeroPanel.jsx';
@@ -408,6 +412,9 @@ export default function CharacterSheetPage() {
     const detail = raceIndex ? raceDetails[raceIndex] : null;
     const previousAutomatic = char.wizard_data.appliedRaceSkillProficiencies ?? [];
     const nextAutomatic = raceAutomaticSkills(detail);
+    // Lo elegido por la especie anterior se va con ella.
+    const { raceSkills } = origins(char);
+    const oldTools = raceGroups(raceDetail).flatMap(({ options }) => options.filter(({ skill }) => !skill).map(({ name }) => name));
     const raceAbilityChoice = raceIndex === char.race_index
       ? char.wizard_data.raceAbilityChoice ?? []
       : [];
@@ -415,16 +422,19 @@ export default function CharacterSheetPage() {
       race_index: raceIndex,
       speed: detail?.speed ?? 30,
       skill_proficiencies: mergeAutomaticSkills(
-        char.skill_proficiencies,
+        char.skill_proficiencies.filter((key) => !raceSkills.includes(key)),
         previousAutomatic,
         nextAutomatic
       ),
+      other_proficiencies: char.other_proficiencies.filter((name) => !oldTools.includes(name)),
       ...(baseAbilities
         ? { abilities: applyRacialBonuses(baseAbilities, detail, raceAbilityChoice) }
         : {}),
       wizard_data: {
         ...char.wizard_data,
         raceAbilityChoice,
+        raceLanguageChoice: null,
+        raceProficiencyChoice: {},
         appliedRaceSkillProficiencies: nextAutomatic,
       },
     });
@@ -768,7 +778,7 @@ export default function CharacterSheetPage() {
             {seesProficiencies && (char.other_proficiencies.length > 0 || !ro) && (
               <Card title="Otras competencias">
                 {char.other_proficiencies.length === 0 && (
-                  <p className="text-sm text-bone/50">Sin herramientas, idiomas u otras competencias registradas.</p>
+                  <p className="text-sm text-bone/50">Aquí van las herramientas elegidas y lo que añadas a mano.</p>
                 )}
                 <div className="flex flex-wrap gap-1.5">
                   {char.other_proficiencies.map((p) => (
@@ -796,6 +806,12 @@ export default function CharacterSheetPage() {
                     </button>
                   </div>
                 )}
+              </Card>
+            )}
+
+            {editable && char.kind !== 'boss' && (
+              <Card title="De dónde salen">
+                <OriginBreakdown char={char} raceDetail={raceDetail} classDetail={classDetail} />
               </Card>
             )}
 
@@ -971,6 +987,11 @@ export default function CharacterSheetPage() {
           </SheetPanel>
 
           <SheetPanel id="historia" active={tab}>
+            {char.kind !== 'boss' && fightingStyleSlots(char, classDetail).length > 0 && (
+              <Card title="Estilo de combate">
+                <FightingStylePanel char={char} classDetail={classDetail} readOnly={ro} patch={patch} />
+              </Card>
+            )}
             <div className="grid gap-4 sm:grid-cols-2">
               <Card title="Rasgos y aptitudes">
                 {customFeatures.length > 0 && (
@@ -991,7 +1012,7 @@ export default function CharacterSheetPage() {
                   disabled={ro}
                   onChange={(e) => patch({ features: e.target.value })}
                   rows={6}
-                  placeholder="Furia, Estilo de combate, Don de la suerte…"
+                  placeholder="Furia, Don de la suerte…"
                   className={`${inputClass} w-full text-sm`}
                 />
               </Card>
@@ -1106,6 +1127,7 @@ export default function CharacterSheetPage() {
                     <span className="rounded-sm border border-bone/10 bg-night-950 px-2 py-1.5 text-center font-mono text-bone">
                       {derivedAc}
                     </span>
+                    {char.ac_override == null && defenseStyleBonus(char) > 0 && <span className="text-[0.65rem] text-bone/60">Incluye +1 de Defensa.</span>}
                     {!ro && (
                       <label className="flex items-center gap-1 text-[0.65rem] text-bone/50">
                         <input

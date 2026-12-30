@@ -7,12 +7,13 @@ import { decisionsOf, levelupDecisions, writeLevelled } from './leveling.js';
 import { planLevel } from './levelPlan.js';
 
 const read = (id) => db.prepare('SELECT * FROM characters WHERE id = ?').get(id);
-const FIELDS = ['hpMethod', 'abilityIncreases', 'subclass', 'spells', 'forget'];
+const FIELDS = ['hpMethod', 'abilityIncreases', 'subclass', 'fightingStyle', 'spells', 'forget'];
 
 const asChoices = (current) => ({
   hpMethod: current.hpMethod,
   abilityIncreases: current.abilityIncreases,
   subclass: current.subclass,
+  fightingStyle: current.fightingStyle?.index ?? null,
   spells: current.spells.map(({ index }) => index),
   forget: current.forgotten?.index ?? null,
 });
@@ -27,6 +28,7 @@ function rewind(character, steps) {
   let known = [...(spells.known ?? [])];
   let hpMax = character.hp_max;
   let subclass = character.subclass;
+  let styles = wizardData.fightingStyles;
   for (const { current } of [...steps].reverse()) {
     hpMax -= current.hpGained;
     for (const [key, value] of Object.entries(current.abilityIncreases)) {
@@ -35,6 +37,7 @@ function rewind(character, steps) {
       if (improvements[key] <= 0) delete improvements[key];
     }
     if (current.subclass) subclass = null;
+    if (current.fightingStyle) styles = styles?.filter((index) => index !== current.fightingStyle.index);
     const learned = new Set(current.spells.map(({ index }) => index));
     known = known.filter(({ index }) => !learned.has(index));
     if (current.forgotten && !known.some(({ index }) => index === current.forgotten.index)) known.push(current.forgotten);
@@ -51,7 +54,7 @@ function rewind(character, steps) {
     abilities: JSON.stringify(abilities),
     subclass,
     spells: JSON.stringify({ ...spells, known, prepared }),
-    wizard_data: JSON.stringify({ ...wizardData, abilityImprovements: improvements }),
+    wizard_data: JSON.stringify({ ...wizardData, abilityImprovements: improvements, ...(styles && { fightingStyles: styles }) }),
   };
 }
 
@@ -72,7 +75,8 @@ function rebuild(character, levelupId, choices) {
     const wanted = position === 0 ? { ...own, ...choices } : own;
     if (position === 0 && wanted.hpMethod === 'tirada' && current.hpRoll == null) return { error: 'Ese nivel se subió con el valor fijo: ya no se puede tirar' };
     const plan = planLevel(sheet, wanted, { roll: wanted.hpMethod === 'tirada' ? current.hpRoll : null, keepSpells: current.spells.length });
-    const wrong = plan.invalid[0] ?? plan.missing[0];
+    // Una subida anterior a los estilos de combate no lo tiene: se elige en la ficha.
+    const wrong = plan.invalid[0] ?? plan.missing.find(({ field }) => field !== 'fightingStyle' || current.fightingStyle);
     if (wrong) return { error: position === 0 ? `${wrong.text}.` : `El nivel ${row.to_level} dejaría de ser válido: ${wrong.text.toLowerCase()}.` };
     plans.push({ id: row.id, effective: { ...decisionsOf(plan), hpGained: plan.hp.gain } });
     sheet = plan.next;

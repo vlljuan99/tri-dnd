@@ -1,12 +1,13 @@
 // Cambios de especie, clase o equipo sobre un borrador ya avanzado: qué se
 // conserva, qué se pierde y qué habrá que volver a elegir. Aquí no se guarda
 // nada: el plan solo llega al autoguardado cuando el jugador lo aplica.
-import { ABILITIES, SKILLS } from './dnd.js';
-import { applyRacialBonuses, hasChosenName, parseProficiencyChoices, parseStartingEquipment, raceAutomaticSkills } from './wizard.js';
+import { ABILITIES } from './dnd.js';
+import { applyRacialBonuses, hasChosenName, parseProficiencyChoices, parseStartingEquipment } from './wizard.js';
+import { origins, raceGroups, reconcileOrigins, skillName } from './origins.js';
+import { carryFightingStyles } from './fightingStyles.js';
 import { splitSpells, spellChoiceLimits, toggleSpell } from './spellChoices.js';
 
 const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
-const skillName = (key) => SKILLS.find((skill) => skill.index === key)?.name ?? key;
 const abilityName = (key) => ABILITIES.find((ability) => ability.key === key)?.name ?? key;
 const quantity = (item) => (item.qty > 1 ? `${item.name} ×${item.qty}` : item.name);
 
@@ -26,6 +27,52 @@ function chosenTools(char, classDetail) {
   const keys = otherChoices.length ? otherChoices.flatMap((group) => choices[group.groupKey] ?? []) : Object.values(choices).flat();
   const original = new Map(otherChoices.flatMap((group) => group.options.map((option) => [option.key, option.name])));
   return keys.map((key, i) => ({ key, name: char.other_proficiencies?.[i] ?? original.get(key) ?? key }));
+}
+
+/** Habilidades, idiomas y herramientas tras el cambio, según de dónde sale cada una. */
+function planProficiencies({ char, data, classDetails, raceDetails, classDetail, raceDetail, newClass, lost, redo, kept }) {
+  const before = origins(char);
+  // Aún con lo automático de la especie anterior, para no confundirlo con lo elegido en la clase.
+  const draft = { ...char, wizard_data: { ...data, appliedRaceSkillProficiencies: before.raceFixed } };
+  const fields = { skill_proficiencies: char.skill_proficiencies ?? [], wizard_data: data, ...reconcileOrigins(draft, { raceDetail, classDetail }) };
+  const after = origins({ ...char, ...fields });
+  const now = new Set(fields.skill_proficiencies);
+  const report = (label, items) => { if (items.length) lost.push({ label, items }); };
+  const { skillChoice, otherChoices } = classDetail ? parseProficiencyChoices(classDetail) : { skillChoice: null, otherChoices: [] };
+
+  // Lo que la especie nueva ya da no se pierde, pero deja un hueco que elegir.
+  const chosen = [...before.classSkills, ...before.raceSkills];
+  const repeated = chosen.filter((key) => after.raceFixed.includes(key));
+  report('Habilidades', before.classSkills.filter((key) => !now.has(key)).map(skillName));
+  report('Habilidades que ya te da la especie', repeated.map(skillName));
+
+  // Los nombres visibles van en el orden de la ficha: clase, especie y trasfondo.
+  const names = char.other_proficiencies ?? [];
+  const classTools = chosenTools(char, classDetails[char.class_index]);
+  const lostTools = classTools.filter(({ key }) => !after.classTools.includes(key));
+  const raceOptions = raceGroups(raceDetails[char.race_index]).flatMap(({ options }) => options);
+  const lostRaceTools = before.raceTools.filter((index) => !after.raceTools.includes(index))
+    .map((index) => names[before.classTools.length + before.raceTools.indexOf(index)] ?? raceOptions.find((option) => option.index === index)?.name ?? index);
+  report('Herramientas e instrumentos', lostTools.map(({ name }) => name));
+  report('Competencias de tu especie', [...before.raceSkills.filter((key) => !now.has(key)).map(skillName), ...lostRaceTools]);
+
+  const languages = new Map([...(raceDetail?.languages ?? []), ...(raceDetails[char.race_index]?.languages ?? [])].map(({ index, name }) => [index, name]));
+  const lostExtras = before.extras.filter((index) => !after.extras.includes(index));
+  report('Trasfondo', [...before.backgroundSkills.filter((key) => !now.has(key)).map(skillName), ...lostExtras.map((index) => languages.get(index) ?? index)]);
+
+  const gone = new Set([...lostTools.map(({ name }) => name), ...lostRaceTools]);
+  fields.other_proficiencies = names.filter((name) => !gone.has(name));
+  kept.push(...after.classSkills.map(skillName), ...after.raceSkills.map(skillName), ...(after.background ? ['Trasfondo'] : []));
+  if (newClass) kept.push(...fields.other_proficiencies);
+
+  const missingSkills = (skillChoice?.choose ?? 0) - after.classSkills.length;
+  if (missingSkills > 0 && (newClass || after.classSkills.length < before.classSkills.length)) redo.push(plural(missingSkills, 'habilidad', 'habilidades'));
+  const missingRace = raceGroups(raceDetail).reduce((total, { choose }) => total + choose, 0) - after.raceSkills.length - after.raceTools.length;
+  if (missingRace > 0 && (raceDetail !== raceDetails[char.race_index] || after.raceSkills.length < before.raceSkills.length)) redo.push(plural(missingRace, 'competencia de tu especie', 'competencias de tu especie'));
+  const missingTools = otherChoices.reduce((total, group) => total + group.choose, 0) - after.classTools.length;
+  if (missingTools > 0 && newClass) redo.push(plural(missingTools, 'herramienta o instrumento', 'herramientas o instrumentos'));
+  if (after.backgroundSkills.length < before.backgroundSkills.length || lostExtras.length) redo.push('lo que falta del trasfondo');
+  return fields;
 }
 
 /**
@@ -52,14 +99,9 @@ export function planIdentityChange({ char, change, classDetails = {}, raceDetail
   ].filter(Boolean);
   if (!newClass && !newRace) return { fields, lost, redo, kept };
 
-  const previousRaceSkills = data.appliedRaceSkillProficiencies ?? [];
-  let raceSkills = previousRaceSkills;
   if (newRace) {
     fields.race_index = raceIndex;
     fields.speed = raceDetail?.speed ?? 30;
-    raceSkills = raceAutomaticSkills(raceDetail);
-    data.appliedRaceSkillProficiencies = raceSkills;
-
     const bonus = raceDetail?.ability_bonus_options;
     const bonusKeys = (bonus?.from?.options ?? []).map((option) => option.ability_score?.index);
     const chosenBonus = data.raceAbilityChoice ?? [];
@@ -80,41 +122,29 @@ export function planIdentityChange({ char, change, classDetails = {}, raceDetail
     if (languages.length && !data.raceLanguageChoice) redo.push('un idioma');
   }
 
-  // Habilidades: se quedan las que la clase resultante también permite.
-  const chosenSkills = (char.skill_proficiencies ?? []).filter((key) => !previousRaceSkills.includes(key));
-  const { skillChoice, otherChoices } = classDetail ? parseProficiencyChoices(classDetail) : { skillChoice: null, otherChoices: [] };
-  const repeated = chosenSkills.filter((key) => raceSkills.includes(key));
-  let keptSkills = chosenSkills.filter((key) => !raceSkills.includes(key));
-  if (newClass) {
-    const allowed = (skillChoice?.options ?? []).map((option) => option.key);
-    keptSkills = keptSkills.filter((key) => allowed.includes(key)).slice(0, skillChoice?.choose ?? 0);
-  }
-  fields.skill_proficiencies = [...new Set([...keptSkills, ...raceSkills])];
-  const lostSkills = chosenSkills.filter((key) => !keptSkills.includes(key) && !repeated.includes(key));
-  if (lostSkills.length) lost.push({ label: 'Habilidades', items: lostSkills.map(skillName) });
-  if (repeated.length) lost.push({ label: 'Habilidades que ya te da la especie', items: repeated.map(skillName) });
-  kept.push(...keptSkills.map(skillName));
-  const missingSkills = (skillChoice?.choose ?? 0) - keptSkills.length;
-  if (missingSkills > 0 && (newClass || repeated.length)) redo.push(plural(missingSkills, 'habilidad', 'habilidades'));
-
   if (newClass) {
     fields.class_index = classIndex;
 
     const tools = chosenTools(char, classDetails[char.class_index]);
     const keptTools = [];
     data.otherProficiencyChoices = {};
-    for (const group of otherChoices) {
+    for (const group of classDetail ? parseProficiencyChoices(classDetail).otherChoices : []) {
       const options = group.options.map((option) => option.key);
       const picks = tools.filter((tool) => options.includes(tool.key) && !keptTools.includes(tool)).slice(0, group.choose);
       keptTools.push(...picks);
       if (picks.length) data.otherProficiencyChoices[group.groupKey] = picks.map((tool) => tool.key);
     }
-    fields.other_proficiencies = keptTools.map((tool) => tool.name);
-    kept.push(...fields.other_proficiencies);
-    const lostTools = tools.filter((tool) => !keptTools.includes(tool));
-    if (lostTools.length) lost.push({ label: 'Herramientas e instrumentos', items: lostTools.map((tool) => tool.name) });
-    const missingTools = otherChoices.reduce((total, group) => total + group.choose, 0) - keptTools.length;
-    if (missingTools > 0) redo.push(plural(missingTools, 'herramienta o instrumento', 'herramientas o instrumentos'));
+  }
+
+  Object.assign(fields, planProficiencies({ char, data, classDetails, raceDetails, classDetail, raceDetail, newClass, lost, redo, kept }));
+  Object.assign(data, fields.wizard_data);
+
+  if (newClass) {
+    const styles = carryFightingStyles(char, classDetails[char.class_index], { ...char, class_index: classIndex }, classDetail);
+    data.fightingStyles = styles.next;
+    kept.push(...styles.kept);
+    if (styles.lost.length) lost.push({ label: 'Estilo de combate', items: styles.lost });
+    if (styles.missing) redo.push('el estilo de combate');
 
     // Cada clase concede sus propios conjuntos: ninguno sirve para otra.
     if (Object.keys(data.equipmentGroupChoice ?? {}).length) {

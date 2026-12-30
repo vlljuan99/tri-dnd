@@ -4,6 +4,7 @@ import { ABILITIES, SKILLS, SPELLCASTING_ABILITY, abilityModifier, formatModifie
 import { parseStartingEquipment, recommendedBuild, validateAbilityAssignment } from './wizard.js';
 import { buildWizardEquipment, deriveWizardPreview } from './wizardPreview.js';
 import { recommendedSpells, spellChoiceLimits } from './spellChoices.js';
+import { origins, reconcileOrigins } from './origins.js';
 import { srdCampaignPath } from './srdCampaign.js';
 
 /** Cuántos niveles por delante se enseñan en «Más adelante». */
@@ -70,21 +71,23 @@ export function comparisonCharacter({ char, classIndex, raceIndex, classDetails,
   };
 
   const ownAbilities = own(Object.keys(validateAbilityAssignment(wizard)).length === 0, 'características');
-  const raceSkills = wizard.appliedRaceSkillProficiencies ?? [];
-  const ownSkills = own((char.skill_proficiencies ?? []).some((key) => !raceSkills.includes(key)), 'habilidades');
+  const ownSkills = own(origins(char).classSkills.length > 0, 'habilidades');
+  // Con otra especie no se arrastra lo que concedía la suya.
+  const skills = { ...char, ...(ownSkills && reconcileOrigins(char, { raceDetail, classDetail })) };
   const ownItems = own(Object.keys(wizard.equipmentGroupChoice ?? {}).length > 0 && char.inventory?.length > 0, 'equipo');
   const base = {
     ...structuredClone(char),
     class_index: classIndex,
     race_index: raceIndex || null,
     level: char.level ?? 1,
-    skill_proficiencies: ownSkills ? char.skill_proficiencies : example.skill_proficiencies,
+    skill_proficiencies: ownSkills ? skills.skill_proficiencies : example.skill_proficiencies,
     other_proficiencies: sameClass && char.other_proficiencies?.length ? char.other_proficiencies : example.other_proficiencies,
     inventory: ownItems ? char.inventory : data.inventory,
     wizard_data: {
       baseAbilities: ownAbilities ? wizard.baseAbilities : example.wizard_data.baseAbilities,
       raceAbilityChoice: sameRace && wizard.raceAbilityChoice?.length ? wizard.raceAbilityChoice : example.wizard_data.raceAbilityChoice,
-      appliedRaceSkillProficiencies: ownSkills ? raceSkills : example.wizard_data.appliedRaceSkillProficiencies,
+      fightingStyles: sameClass ? wizard.fightingStyles ?? [] : [],
+      appliedRaceSkillProficiencies: ownSkills ? skills.wizard_data.appliedRaceSkillProficiencies ?? [] : example.wizard_data.appliedRaceSkillProficiencies,
     },
   };
   const { abilities } = deriveWizardPreview(base, { classDetails, raceDetails });

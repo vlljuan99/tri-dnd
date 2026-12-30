@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../../api.js';
 import { ABILITIES } from '../../lib/dnd.js';
 import LevelChanges from './LevelChanges.jsx';
-import { AbilityChoice, HitPointChoice, SpellChoice, SubclassChoice } from './LevelChoices.jsx';
+import { AbilityChoice, HitPointChoice, SpellChoice, StyleChoice, SubclassChoice } from './LevelChoices.jsx';
 import Modal from './Modal.jsx';
 import './level-up.css';
 
@@ -13,11 +13,12 @@ const abilityName = (key) => ABILITIES.find((entry) => entry.key === key)?.name 
 const bringIntoView = (element) => element?.scrollIntoView({ block: 'center' });
 
 /** En una frase, lo que se decidió en una subida. */
-export function decisionText({ hpGained, hpMethod, hpRoll, abilityIncreases = {}, subclass, spells = [], forgotten }) {
+export function decisionText({ hpGained, hpMethod, hpRoll, abilityIncreases = {}, subclass, fightingStyle, spells = [], forgotten }) {
   return [
     `${hpGained} PG (${hpMethod === 'tirada' ? `tirada: ${hpRoll}` : 'valor fijo'})`,
     ...Object.entries(abilityIncreases).map(([key, value]) => `${abilityName(key)} +${value}`),
     subclass?.name,
+    fightingStyle && `estilo ${fightingStyle.name}`,
     spells.length ? `aprende ${spells.map(({ name }) => name).join(', ')}` : null,
     forgotten ? `olvida ${forgotten.name}` : null,
   ].filter(Boolean).join(' · ');
@@ -72,6 +73,7 @@ function Correction({ characterId, character, entry, onDone, onCancel }) {
       <HitPointChoice state={state} onChange={change} locked />
       {options.abilityPoints > 0 && <AbilityChoice state={state} abilities={base.abilities} onChange={change} />}
       {options.subclasses.length > 0 && <SubclassChoice state={state} onChange={change} />}
+      {options.fightingStyles.length > 0 && <StyleChoice state={state} onChange={change} />}
       {options.spells && (options.spells.cantrips > 0 || options.spells.spells > 0) && <SpellChoice state={state} onChange={change} />}
       {impact && <><h4>Cómo quedaría hoy tu ficha</h4><LevelChanges changes={impact} /></>}
       <label className="level-field">Motivo para tu DM

@@ -27,6 +27,9 @@ import { progressionFor, saveProgressionPlan } from '../services/levelPlans.js';
 import { constitutionModifier, startingHitPoints } from '../rules/leveling.js';
 import { classLevel } from '../services/classProgression.js';
 import { spellChoiceLimits } from '../rules/spellChoices.js';
+import { chosenStyles } from '../rules/fightingStyles.js';
+import { fightingStyleError } from '../services/fightingStyles.js';
+import { originProficiencyError } from '../services/originProficiencies.js';
 import { healingSpellIndexes } from '../services/healing.js';
 import { resourcesFor } from '../services/classResources.js';
 import { rageActive, rageBonus } from '../services/rage.js';
@@ -568,17 +571,24 @@ function startingSpellsError(character) {
   if (!limits) return 'Tu clase no lanza conjuros a este nivel';
   const definition = db.prepare("SELECT name_es, name_en, data FROM srd_entries WHERE category = 'spells' AND idx = ?");
   const counts = { trucos: 0, conjuros: 0 };
+  const chosen = new Map();
   for (const { index } of known) {
     const entry = definition.get(index);
     if (!entry) return 'Hay un conjuro que no está en el compendio';
     const { level, classes } = JSON.parse(entry.data);
     const name = entry.name_es || entry.name_en;
     if (!classes?.some((option) => option.index === character.class_index)) return `${name} no está en la lista de tu clase`;
+    if (chosen.has(index)) return `${name} está elegido dos veces`;
+    chosen.set(index, level);
     if (level > limits.maxLevel) return `${name} es de un nivel que todavía no alcanzas`;
     counts[level ? 'conjuros' : 'trucos'] += 1;
   }
   if (counts.trucos > limits.cantrips) return `Tu clase elige ${limits.cantrips} trucos a este nivel`;
   if (counts.conjuros > limits.spells) return `Tu clase elige ${limits.spells} conjuros a este nivel`;
+  if (limits.mode === 'libro') {
+    const prepared = new Set((parse(character.spells).prepared ?? []).filter((index) => chosen.get(index) > 0));
+    if (prepared.size > limits.prepared) return `Puedes preparar ${limits.prepared} conjuros a este nivel`;
+  }
   return null;
 }
 
@@ -651,6 +661,18 @@ charactersRouter.put('/:id', (req, res) => {
   if (plainUpdates.status === 'complete' && row.status !== 'complete' && row.kind !== 'boss') {
     const spellError = startingSpellsError({ ...row, ...plainUpdates });
     if (spellError) return res.status(400).json({ error: spellError });
+    const originError = originProficiencyError({ ...row, ...plainUpdates });
+    if (originError) return res.status(400).json({ error: originError });
+  }
+
+  // Estilo de combate: se valida al terminar la ficha y, ya terminada, cuando
+  // cambia. Uno antiguo que dejó de valer no impide guardar lo demás.
+  if (row.kind !== 'boss') {
+    const next = { ...row, ...plainUpdates };
+    const finishing = next.status === 'complete' && row.status !== 'complete';
+    const changed = String(chosenStyles(next)) !== String(chosenStyles(row));
+    const styleError = finishing || (changed && next.status === 'complete') ? fightingStyleError(next) : null;
+    if (styleError) return res.status(400).json({ error: styleError });
   }
 
   // Competencia de armas/armaduras derivada (Fase B): la concede la clase, no
@@ -715,8 +737,10 @@ charactersRouter.put('/:id', (req, res) => {
 
   // CA derivada (Fase A): cualquier cambio que pueda afectarla se recalcula
   // en el servidor, nunca se confía en lo que mande el cliente.
-  if (row.kind !== 'boss' && ['inventory', 'abilities', 'ac_override'].some((k) => k in plainUpdates)) {
+  if (row.kind !== 'boss' && ['inventory', 'abilities', 'ac_override', 'class_index', 'wizard_data'].some((k) => k in plainUpdates)) {
     const computedAc = computeArmorClass({
+      ...row,
+      ...plainUpdates,
       abilities: plainUpdates.abilities ?? JSON.parse(row.abilities),
       inventory: plainUpdates.inventory ?? JSON.parse(row.inventory),
       ac_override: 'ac_override' in plainUpdates ? plainUpdates.ac_override : row.ac_override,

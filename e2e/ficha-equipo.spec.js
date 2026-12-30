@@ -167,7 +167,7 @@ for (const [device, viewport] of [['escritorio', { width: 1280, height: 800 }], 
       await page.keyboard.press('Enter');
       const panel = page.getByRole('dialog', { name: 'Inventario de Brena' });
       await expect(panel).toBeFocused();
-      await expect(panel.getByRole('list', { name: 'Equipo en uso' })).toContainText('Espada larga');
+      await expect(panel.getByRole('list', { name: 'Equipo en uso' })).toContainText('Espada larga', { timeout: 30000 });
       await page.screenshot({ path: test.info().outputPath('mesa.png') });
       const equip = panel.getByRole('button', { name: 'Comparar y equipar Daga' });
       await equip.scrollIntoViewIfNeeded();

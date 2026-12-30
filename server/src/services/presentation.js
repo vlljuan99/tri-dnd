@@ -138,8 +138,9 @@ export function savePresentation(character, { answers = {}, shared = {} } = {}) 
 }
 
 // Datos numéricos del asistente que la ficha de un compañero necesita para el
-// desglose de características. El resto de `wizard_data` son elecciones privadas.
-const PUBLIC_WIZARD_DATA = ['baseAbilities', 'raceAbilityChoice', 'abilityImprovements'];
+// desglose de características y para la CA, que la ficha recalcula con el estilo
+// de combate (#63). El resto de `wizard_data` son elecciones privadas.
+const PUBLIC_WIZARD_DATA = ['baseAbilities', 'raceAbilityChoice', 'abilityImprovements', 'fightingStyles'];
 
 /** Quien dirige ahora la campaña del personaje; no vale haberla dirigido antes. */
 function isCurrentDm(character, userId) {

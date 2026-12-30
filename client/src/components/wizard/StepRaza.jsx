@@ -2,6 +2,7 @@ import { ABILITIES, DAMAGE_TYPE_NAMES, SKILLS } from '../../lib/dnd.js';
 import StatTooltip from '../StatTooltip.jsx';
 import { CreatorCard, CreatorDetail, CreatorFeatures, CompendiumNames, useCompendiumNames } from './CreatorSelection.jsx';
 import HelpBlock from './HelpBlock.jsx';
+import { raceGroups } from '../../lib/origins.js';
 import { planIdentityChange } from '../../lib/wizardChanges.js';
 
 const SIZE_NAMES = { Tiny: 'Diminuto', Small: 'Pequeño', Medium: 'Mediano', Large: 'Grande', Huge: 'Enorme', Gargantuan: 'Gigantesco' };
@@ -150,6 +151,8 @@ export default function StepRaza({ char, patch, races, classDetails, raceDetails
               <span className={`text-xs ${languageError ? 'text-red-300' : 'text-bone/45'}`}>{languageError ?? 'Tu especie sabe un idioma más de tu elección.'}</span>
             </label>
           )}
+
+          {raceGroups(detail).length > 0 && <p className="text-sm text-bone/70">También te deja elegir {raceGroups(detail).map(({ choose, options }) => `${choose} ${options[0].skill ? (choose === 1 ? 'habilidad' : 'habilidades') : (choose === 1 ? 'herramienta' : 'herramientas')}`).join(' y ')}: lo harás en Competencias.</p>}
 
           <CreatorFeatures category="races" index={char.race_index} detail={detail} campaignId={char.campaign_id} />
         </CreatorDetail>

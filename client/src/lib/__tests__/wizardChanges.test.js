@@ -101,3 +101,69 @@ test('deshacer repone todo lo que un cambio puede tocar', () => {
   const { fields } = planIdentityChange({ char, change: { class_index: 'wizard', race_index: 'elf' }, ...context });
   assert.deepEqual({ ...char, ...fields, ...changeSnapshot(char) }, char);
 });
+
+// Especie, clase, trasfondo y estilo (#59 y #63) dentro de un cambio.
+const skill = (key) => ({ index: `skill-${key}`, name: key, skill: key });
+const styled = (level, ...indexes) => [{ feature: 'estilo', level, subclass: null, options: indexes.map((index) => ({ index, name: index.split('-').at(-1) })) }];
+const rich = {
+  classDetails: {
+    ...classes,
+    fighter: { ...classes.fighter, fighting_styles_resolved: styled(1, 'fighter-fighting-style-archery', 'fighter-fighting-style-defense') },
+    ranger: { ...classes.ranger, fighting_styles_resolved: styled(1, 'ranger-fighting-style-archery') },
+  },
+  raceDetails: {
+    ...races,
+    'half-elf': { ...races['half-elf'], proficiency_choices_resolved: [{ trait: { index: 'skill-versatility' }, choose: 2, options: ['stealth', 'perception', 'arcana'].map(skill) }] },
+    elf: { ...races.elf, languages: [{ index: 'elvish', name: 'Élfico' }], fixed_proficiencies_resolved: [skill('perception')] },
+  },
+};
+const mixed = () => draft({
+  race_index: 'half-elf', skill_proficiencies: ['athletics', 'insight', 'stealth', 'arcana', 'history', 'religion'],
+  wizard_data: {
+    fightingStyles: ['fighter-fighting-style-archery'], raceAbilityChoice: ['str', 'con'],
+    raceProficiencyChoice: { 'skill-versatility': ['skill-stealth', 'skill-arcana'] },
+    background: { index: 'acolyte', fixed: ['insight', 'religion'], skills: ['history', 'religion'], extras: ['elvish', 'giant'] },
+  },
+});
+
+test('cambiar de especie enumera sus competencias y conserva clase, trasfondo y estilo', () => {
+  const char = mixed();
+  const { fields, ...plan } = planIdentityChange({ char, change: { race_index: 'elf' }, ...rich });
+  assert.deepEqual(lost(plan, 'Competencias de tu especie'), ['Sigilo', 'Arcanos']);
+  assert.deepEqual(lost(plan, 'Trasfondo'), ['Élfico'], 'el elfo ya habla élfico');
+  assert.deepEqual([...fields.skill_proficiencies].sort(), ['athletics', 'history', 'insight', 'perception', 'religion']);
+  assert.deepEqual(fields.wizard_data.background.extras, [null, 'giant']);
+  assert.deepEqual(fields.wizard_data.fightingStyles, ['fighter-fighting-style-archery']);
+  assert.ok(plan.redo.includes('lo que falta del trasfondo'));
+  assert.deepEqual({ ...char, ...fields, ...changeSnapshot(char) }, char, 'deshacer es exacto');
+  const back = planIdentityChange({ char: { ...char, ...fields }, change: { race_index: 'half-elf' }, ...rich });
+  assert.ok(back.redo.includes('2 competencias de tu especie'));
+});
+
+test('cambiar de clase conserva especie y estilo compartido, y deshace la sustitución que sobra', () => {
+  const char = mixed();
+  const { fields, ...plan } = planIdentityChange({ char, change: { class_index: 'ranger' }, ...rich });
+  assert.deepEqual(fields.wizard_data.fightingStyles, ['ranger-fighting-style-archery'], 'el mismo estilo en la clase nueva');
+  assert.equal(lost(plan, 'Estilo de combate'), undefined);
+  assert.deepEqual(fields.wizard_data.raceProficiencyChoice, char.wizard_data.raceProficiencyChoice);
+  assert.ok(plan.kept.includes('Sigilo') && plan.kept.includes('Trasfondo'));
+
+  const wizard = planIdentityChange({ char: { ...char, skill_proficiencies: ['athletics', 'perception', 'stealth', 'arcana', 'history', 'religion'] }, change: { class_index: 'wizard' }, ...rich });
+  assert.deepEqual(lost(wizard, 'Estilo de combate'), ['archery']);
+  assert.deepEqual(lost(wizard, 'Habilidades'), ['Atletismo', 'Percepción']);
+  assert.deepEqual(lost(wizard, 'Trasfondo'), ['Historia']);
+  assert.deepEqual(wizard.fields.wizard_data.background.skills, ['insight', 'religion'], 'vuelve la suya');
+  assert.deepEqual(wizard.fields.wizard_data.fightingStyles, []);
+
+  const fighter = planIdentityChange({ char: draft({ class_index: 'wizard', skill_proficiencies: [] }), change: { class_index: 'fighter' }, ...rich });
+  assert.ok(fighter.redo.includes('el estilo de combate'));
+});
+
+test('la herramienta de la especie se pierde con su nombre y la de la clase se queda', () => {
+  const dwarf = { ...races.dwarf, proficiency_choices_resolved: [{ trait: { index: 'tool-proficiency' }, choose: 1, options: [{ index: 'smiths-tools', name: 'Smith', skill: null }] }] };
+  const char = draft({ race_index: 'dwarf', class_index: 'bard', skill_proficiencies: [], other_proficiencies: ['Laúd', 'Herramientas de herrero'],
+    wizard_data: { otherProficiencyChoices: { 'bard-1': ['lute'] }, raceProficiencyChoice: { 'tool-proficiency': ['smiths-tools'] } } });
+  const plan = planIdentityChange({ char, change: { race_index: 'human' }, ...rich, raceDetails: { ...rich.raceDetails, dwarf } });
+  assert.deepEqual(lost(plan, 'Competencias de tu especie'), ['Herramientas de herrero']);
+  assert.deepEqual(plan.fields.other_proficiencies, ['Laúd']);
+});

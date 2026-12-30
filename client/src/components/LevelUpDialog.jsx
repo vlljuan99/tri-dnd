@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { levelSteps, missingIn, recommendedChoices } from '../lib/levelUp.js';
 import LevelChanges from './level-up/LevelChanges.jsx';
-import { AbilityChoice, HitPointChoice, SpellChoice, SubclassChoice } from './level-up/LevelChoices.jsx';
+import { AbilityChoice, HitPointChoice, SpellChoice, StyleChoice, SubclassChoice } from './level-up/LevelChoices.jsx';
 import Modal from './level-up/Modal.jsx';
 import './level-up/level-up.css';
 
@@ -138,6 +138,7 @@ export default function LevelUpDialog({ characterId, character: initial, onDone,
     pg: <HitPointChoice state={state} onChange={change} onRoll={roll} />,
     caracteristicas: <AbilityChoice state={state} abilities={character.abilities} onChange={change} />,
     subclase: <SubclassChoice state={state} onChange={change} />,
+    estilo: <StyleChoice state={state} onChange={change} />,
     conjuros: state.options.spells && <SpellChoice state={state} onChange={change} />,
     resumen: (
       <section className="level-choice">
