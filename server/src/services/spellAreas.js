@@ -87,39 +87,5 @@ export function spellAimValidation(data, origin, aim, hasSight = true) {
   return { ok: true, area, range };
 }
 
-/** Rayos que dispara un conjuro de ataque, todos contra el mismo objetivo. */
-export function spellRays(data, characterLevel, slotLevel) {
-  if (data?.index === 'scorching-ray') return 3 + Math.max(0, (Number(slotLevel) || 2) - 2);
-  if (data?.index === 'eldritch-blast') return 1 + [5, 11, 17].filter((level) => characterLevel >= level).length;
-  return 1;
-}
-
-// La API del SRD solo guarda el primer tipo cuando un conjuro hace dos.
-const secondDamageType = { 'ice-storm': 'cold', 'flame-strike': 'radiant', 'meteor-swarm': 'bludgeoning' };
-
-/** Dados y tipo de cada parte del daño: «2d8 + 4d6» son dos. */
-export function spellDamageParts(data, characterLevel, slotLevel = null) {
-  const notation = spellDamageNotation(data, characterLevel, slotLevel);
-  const type = data?.damage?.damage_type?.index ?? null;
-  return String(notation ?? '').split(/\s*\+\s*(?=\d+d\d)/i).filter(Boolean)
-    .map((dice, index) => ({ dice, type: index ? secondDamageType[data.index] ?? type : type }));
-}
-
-export function spellDamageNotation(data, characterLevel, slotLevel = null) {
-  const damage = data?.damage;
-  // Los 5d8 de Dormir son los PG que alcanza a dormir, no daño.
-  if (!damage || data.index === 'sleep') return null;
-  const byCharacter = damage.damage_at_character_level;
-  if (byCharacter && typeof byCharacter === 'object') {
-    const levels = Object.keys(byCharacter).map(Number).filter(Number.isFinite).sort((a, b) => a - b);
-    let notation = null;
-    for (const level of levels) if (characterLevel >= level) notation = byCharacter[level];
-    return notation;
-  }
-  const bySlot = damage.damage_at_slot_level;
-  if (bySlot && typeof bySlot === 'object') {
-    const requested = Math.max(Number(data.level) || 0, Number(slotLevel) || Number(data.level) || 0);
-    return bySlot[requested] ?? bySlot[String(requested)] ?? bySlot[data.level] ?? Object.values(bySlot)[0] ?? null;
-  }
-  return null;
-}
+// Las comparte con el turno de entrenamiento del creador.
+export { spellRays, spellDamageParts, spellDamageNotation } from '../../../shared/turnRules.mjs';

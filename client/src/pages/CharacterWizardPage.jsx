@@ -571,7 +571,7 @@ export default function CharacterWizardPage() {
                 <Component char={char} patch={patch} errors={stepErrors} classes={classes} classDetails={classDetails}
                   classDetail={classDetail} classDisplayName={classDisplayName} races={races} raceDetails={raceDetails}
                   raceDetail={raceDetail} raceName={raceName} campaigns={campaigns} onFinish={finish}
-                  spellLimits={spellLimits} spellEntries={spellChoices.entries} spellsLoading={spellsLoading}
+                  spellLimits={spellLimits} spellLevelRow={spellLimits ? spellChoices.levelRow : null} spellEntries={spellChoices.entries} spellsLoading={spellsLoading} choicesLoading={choicesLoading}
                   finishing={finishing} finishError={finishError} onPreview={setPreview} />
               </fieldset>
             </motion.div>
