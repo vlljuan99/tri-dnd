@@ -536,17 +536,24 @@ function startingSpellsError(character) {
   if (!limits) return 'Tu clase no lanza conjuros a este nivel';
   const definition = db.prepare("SELECT name_es, name_en, data FROM srd_entries WHERE category = 'spells' AND idx = ?");
   const counts = { trucos: 0, conjuros: 0 };
+  const chosen = new Map();
   for (const { index } of known) {
     const entry = definition.get(index);
     if (!entry) return 'Hay un conjuro que no está en el compendio';
     const { level, classes } = JSON.parse(entry.data);
     const name = entry.name_es || entry.name_en;
     if (!classes?.some((option) => option.index === character.class_index)) return `${name} no está en la lista de tu clase`;
+    if (chosen.has(index)) return `${name} está elegido dos veces`;
+    chosen.set(index, level);
     if (level > limits.maxLevel) return `${name} es de un nivel que todavía no alcanzas`;
     counts[level ? 'conjuros' : 'trucos'] += 1;
   }
   if (counts.trucos > limits.cantrips) return `Tu clase elige ${limits.cantrips} trucos a este nivel`;
   if (counts.conjuros > limits.spells) return `Tu clase elige ${limits.spells} conjuros a este nivel`;
+  if (limits.mode === 'libro') {
+    const prepared = new Set((parse(character.spells).prepared ?? []).filter((index) => chosen.get(index) > 0));
+    if (prepared.size > limits.prepared) return `Puedes preparar ${limits.prepared} conjuros a este nivel`;
+  }
   return null;
 }
 
