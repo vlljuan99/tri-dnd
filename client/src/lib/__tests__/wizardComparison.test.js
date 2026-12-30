@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { comparisonAreas, comparisonCharacter, comparisonProgress, loadComparisonClass } from '../wizardComparison.js';
+import { PLAY_STYLES, playStyleOptions } from '../playStyles.js';
 import { emptyWizardData } from '../wizard.js';
 
 const { classes, races, categoryMembers } = JSON.parse(readFileSync(new URL('./fixtures/wizard-srd-2014.json', import.meta.url), 'utf8'));
@@ -81,4 +82,16 @@ test('lo inicial y lo futuro van separados', async () => {
   assert.equal(later[1].items[0].name, 'Conjuros de nivel 2');
   assert.equal(later[2].items[0].name, 'Mejora de característica');
   assert.deepEqual(comparisonProgress({ levels: [], classDetail: { custom_features: [{ name: 'Don' }] } }).now.map((entry) => entry.name), ['Don']);
+});
+
+test('cada intención propone dos o tres clases del asistente, con motivo y turno típico', () => {
+  const entries = Object.keys(classes).map((index) => ({ index, name: index }));
+  assert.equal(PLAY_STYLES.length, 4);
+  for (const { id } of PLAY_STYLES) {
+    const options = playStyleOptions(id, entries);
+    assert.ok(options.length >= 2 && options.length <= 3, id);
+    assert.equal(new Set(options.map((option) => option.index)).size, options.length);
+    for (const option of options) assert.ok(option.reason && option.turn && option.manage && option.entry, `${id}: ${option.index}`);
+  }
+  assert.deepEqual(playStyleOptions('proteger', [{ index: 'custom:1' }]), []);
 });

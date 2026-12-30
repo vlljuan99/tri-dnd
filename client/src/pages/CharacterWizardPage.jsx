@@ -584,7 +584,7 @@ export default function CharacterWizardPage() {
                   raceDetail={raceDetail} raceName={raceName} campaigns={campaigns} onFinish={finish}
                   spellLimits={spellLimits} spellEntries={spellChoices.entries} spellsLoading={spellsLoading}
                   finishing={finishing} finishError={finishError} onPreview={setPreview}
-                  onChange={draftChange.request} />
+                  onChange={draftChange.request} onCompare={(sides) => setComparison({ open: true, sides })} />
               </fieldset>
             </motion.div>
             <div className="wizard-actions">

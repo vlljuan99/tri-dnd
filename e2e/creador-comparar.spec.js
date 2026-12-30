@@ -224,3 +224,42 @@ test('cambiar de equipo conserva el arma compatible y enumera la que sobra', asy
   await expect(option).toBeChecked();
   await expect(page.getByRole('button', { name: /✓ Espada larga/ })).toBeVisible();
 });
+
+test('la ayuda por escena propone clases y saltarla no cambia nada', async ({ context, page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { read, puts } = await openDraft(context, page, 2, { race_index: 'human' });
+  const before = await read();
+  const guide = page.getByRole('region', { name: 'Ayuda por estilo de juego' });
+  const toggle = guide.getByRole('button').first();
+  // Acceso directo: la galería está disponible sin abrir la ayuda
+  await expect(page.getByRole('group', { name: 'Clases disponibles' }).getByRole('button')).toHaveCount(12);
+  await toggle.press('Enter');
+  for (const name of ['Proteger a alguien', 'Colarte sin que te vean', 'Resolver un misterio', 'Controlar a varios enemigos']) {
+    await guide.getByRole('button', { name }).press('Enter');
+    const proposals = guide.getByRole('listitem');
+    await expect(proposals).toHaveCount(3);
+    await expect(proposals.filter({ hasText: 'Turno típico.' })).toHaveCount(3);
+  }
+  expect(await noOverflow(page)).toBe(true);
+  await guide.getByRole('button', { name: 'Proteger a alguien' }).click();
+  await guide.screenshot({ path: test.info().outputPath('ayuda-390.png') });
+  await toggle.press('Enter');
+  await expect(guide.getByRole('listitem')).toHaveCount(0);
+  await expect(toggle).toBeFocused();
+  await page.waitForTimeout(1000);
+  expect(puts).toEqual([]);
+  expect(await read()).toEqual(before);
+
+  await page.setViewportSize({ width: 1280, height: 850 });
+  await toggle.click();
+  await guide.getByRole('button', { name: 'Proteger a alguien' }).click();
+  await page.screenshot({ path: test.info().outputPath('ayuda.png') });
+  await guide.getByRole('button', { name: 'Comparar Guerrero y Paladín' }).click();
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Llevar Paladín a mi borrador' })).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await guide.getByRole('button', { name: 'Elegir Paladín' }).click();
+  await expect(guide.getByText('✓ Es tu clase')).toBeVisible();
+  await expect.poll(async () => (await read()).class_index).toBe('paladin');
+  await page.getByRole('main').getByRole('button', { name: 'Continuar' }).click();
+  await expect(page.getByRole('heading', { name: 'Características', level: 2 })).toBeVisible();
+});

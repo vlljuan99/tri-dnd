@@ -3,6 +3,7 @@ import { parseProficiencyChoices, classAutoProficiencies } from '../../lib/wizar
 import StatTooltip from '../StatTooltip.jsx';
 import { CreatorCard, CreatorDetail, CreatorFeatures, CompendiumNames, useCompendiumNames } from './CreatorSelection.jsx';
 import HelpBlock from './HelpBlock.jsx';
+import PlayStyleGuide from './PlayStyleGuide.jsx';
 import { planIdentityChange } from '../../lib/wizardChanges.js';
 
 function primaryAbility(index, detail) {
@@ -29,7 +30,7 @@ function classTags(index, detail) {
   return tags;
 }
 
-export default function StepClase({ char, classes, classDetails, raceDetails, errors, onPreview, onChange }) {
+export default function StepClase({ char, classes, classDetails, raceDetails, errors, onPreview, onChange, onCompare }) {
   const detail = char.class_index ? classDetails[char.class_index] : null;
   const entry = classes.find((cls) => cls.index === char.class_index);
   const { skillChoice, otherChoices } = detail ? parseProficiencyChoices(detail) : {};
@@ -51,6 +52,8 @@ export default function StepClase({ char, classes, classDetails, raceDetails, er
   return (
     <div className="space-y-5">
       <p className="text-sm leading-relaxed text-bone/70">Tu clase determina tus puntos de golpe, salvaciones, habilidades y magia. Las de dificultad baja son las más sencillas para empezar.</p>
+
+      <PlayStyleGuide classes={classes} selected={char.class_index} onChoose={selectClass} onCompare={onCompare} />
 
       {classes.length === 0 ? (
         <p className="text-sm text-bone/50">Cargando clases del compendio…</p>
