@@ -7,6 +7,9 @@ import { registerInContext, uniqueUser } from './helpers.js';
 import { CLASS_NAMES } from '../client/src/lib/dnd.js';
 import { WIZARD_FLOW_VERSION, emptyWizardData } from '../client/src/lib/wizard.js';
 
+// Con la máquina cargada, el primer arranque de Vite se come medio minuto
+test.describe.configure({ timeout: 60_000 });
+
 const SRD = JSON.parse(readFileSync('client/src/lib/__tests__/fixtures/wizard-srd-2014.json', 'utf8'));
 const RACE_NAMES = { human: 'Humano', elf: 'Elfo', 'half-elf': 'Semielfo' };
 const ITEMS = {
@@ -75,6 +78,7 @@ async function openDraft(context, page, step, fields = {}) {
   await expect(page.getByRole('button', { name: 'Comparar dos personajes' }).or(page.getByText('Elección 1'))).toBeEnabled();
   // Lo que la propia carga normaliza (competencias, clase de los conjuros) se guarda antes de medir.
   await page.waitForTimeout(1200);
+  await expect(page.locator('.wizard-save')).toHaveAttribute('data-state', 'saved');
   const puts = [];
   page.on('request', (request) => { if (request.method() === 'PUT') puts.push(request.postDataJSON()); });
   return { read, puts };
@@ -142,7 +146,7 @@ test('cancelar un cambio de clase deja el borrador exacto y aplicarlo sobrevive 
   const card = page.getByRole('button', { name: /^Explorador/ });
   await card.press('Enter');
   await expect(dialog).toContainText('Cota de malla');
-  await expect(dialog).toContainText('Nombre · Historia y notas · Reparto de características · Atletismo · Percepción');
+  await expect(dialog).toContainText('Nombre · Retrato · Historia y notas · Reparto de características · Atletismo · Percepción');
   await expect(dialog).toContainText('1 habilidad');
   await page.screenshot({ path: test.info().outputPath('cambio.png') });
   await page.waitForTimeout(1000);
