@@ -7,13 +7,14 @@ import { compareLoadouts, describeLoadout, equipmentTraits, itemQuantity } from 
 import StatTooltip from '../StatTooltip.jsx';
 import HelpBlock from './HelpBlock.jsx';
 import EquipmentLoadout, { LoadoutChanges } from './EquipmentLoadout.jsx';
+import { carryCategoryPicks } from '../../lib/wizardChanges.js';
 
 // Paso «Equipo» (Fase A de la rebanada vertical): construye el inventario a
 // partir de `starting_equipment`/`starting_equipment_options` de la clase.
 // Es el único camino de equipo inicial — nada de oro ni compra libre todavía
 // (ver docs/VERTICAL-SLICE.md, Fase A).
 
-export default function StepEquipo({ char, patch, classDetail, raceDetail, errors, onPreview }) {
+export default function StepEquipo({ char, patch, classDetail, raceDetail, errors, onPreview, onChange }) {
   const { fixed, groups } = useMemo(() => parseStartingEquipment(classDetail), [classDetail]);
   const [itemsByIndex, setItemsByIndex] = useState({});
   const [categoryMembers, setCategoryMembers] = useState({});
@@ -111,9 +112,19 @@ export default function StepEquipo({ char, patch, classDetail, raceDetail, error
     };
   }
 
+  function optionChange(group, optionKey) {
+    const { picks, dropped } = carryCategoryPicks(group, groupChoice[group.key], optionKey, categoryPicks);
+    return { fields: equipmentPatch({ ...groupChoice, [group.key]: optionKey }, picks), dropped };
+  }
+
   function chooseOption(group, optionKey) {
     onPreview?.(null);
-    patch(equipmentPatch({ ...groupChoice, [group.key]: optionKey }, categoryPicks));
+    const { fields, dropped } = optionChange(group, optionKey);
+    onChange({
+      fields,
+      label: partLabel(group.options.find((option) => option.key === optionKey).part, translate),
+      lost: dropped.length ? [{ label: 'Equipo elegido', items: dropped.map((index) => translate(index, index)) }] : [],
+    });
   }
 
   function picksWith(pathKey, i, index) {
@@ -129,7 +140,7 @@ export default function StepEquipo({ char, patch, classDetail, raceDetail, error
   }
 
   function previewOption(group, option) {
-    onPreview?.({ label: partLabel(option.part, translate), fields: equipmentPatch({ ...groupChoice, [group.key]: option.key }, categoryPicks) });
+    onPreview?.({ label: partLabel(option.part, translate), fields: optionChange(group, option.key).fields });
   }
 
   function previewItem(slot, i, entry) {
@@ -142,8 +153,9 @@ export default function StepEquipo({ char, patch, classDetail, raceDetail, error
 
   /** Qué cambia con esta opción; si aún falta elegir un objeto, solo lo que ya se sabe. */
   function optionChanges(group, option) {
-    const missing = option.categorySlots.filter((slot) => (categoryPicks[slot.pathKey] ?? []).filter(Boolean).length < slot.choose);
-    if (!missing.length) return compareLoadouts(loadout, loadoutFor({ ...groupChoice, [group.key]: option.key }, categoryPicks));
+    const { picks } = carryCategoryPicks(group, groupChoice[group.key], option.key, categoryPicks);
+    const missing = option.categorySlots.filter((slot) => (picks[slot.pathKey] ?? []).filter(Boolean).length < slot.choose);
+    if (!missing.length) return compareLoadouts(loadout, loadoutFor({ ...groupChoice, [group.key]: option.key }, picks));
     const known = option.fixedGrants.filter(({ index }) => equipmentTraits(itemsByIndex[index]))
       .map(({ index, name }) => ({ id: index, label: translate(index, name), text: equipmentTraits(itemsByIndex[index]) }));
     return [...known, ...missing.map((slot) => ({
