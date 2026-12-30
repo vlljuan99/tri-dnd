@@ -5,13 +5,14 @@ import { parseStartingEquipment, partLabel } from '../../lib/wizard.js';
 import { buildWizardEquipment } from '../../lib/wizardPreview.js';
 import StatTooltip from '../StatTooltip.jsx';
 import HelpBlock from './HelpBlock.jsx';
+import { carryCategoryPicks } from '../../lib/wizardChanges.js';
 
 // Paso «Equipo» (Fase A de la rebanada vertical): construye el inventario a
 // partir de `starting_equipment`/`starting_equipment_options` de la clase.
 // Es el único camino de equipo inicial — nada de oro ni compra libre todavía
 // (ver docs/VERTICAL-SLICE.md, Fase A).
 
-export default function StepEquipo({ char, patch, classDetail, errors, onPreview }) {
+export default function StepEquipo({ char, patch, classDetail, errors, onPreview, onChange }) {
   const { fixed, groups } = useMemo(() => parseStartingEquipment(classDetail), [classDetail]);
   const [itemsByIndex, setItemsByIndex] = useState({});
   const [categoryMembers, setCategoryMembers] = useState({});
@@ -109,9 +110,19 @@ export default function StepEquipo({ char, patch, classDetail, errors, onPreview
     };
   }
 
+  function optionChange(group, optionKey) {
+    const { picks, dropped } = carryCategoryPicks(group, groupChoice[group.key], optionKey, categoryPicks);
+    return { fields: equipmentPatch({ ...groupChoice, [group.key]: optionKey }, picks), dropped };
+  }
+
   function chooseOption(group, optionKey) {
     onPreview?.(null);
-    patch(equipmentPatch({ ...groupChoice, [group.key]: optionKey }, categoryPicks));
+    const { fields, dropped } = optionChange(group, optionKey);
+    onChange({
+      fields,
+      label: partLabel(group.options.find((option) => option.key === optionKey).part, translate),
+      lost: dropped.length ? [{ label: 'Equipo elegido', items: dropped.map((index) => translate(index, index)) }] : [],
+    });
   }
 
   function picksWith(pathKey, i, index) {
@@ -127,7 +138,7 @@ export default function StepEquipo({ char, patch, classDetail, errors, onPreview
   }
 
   function previewOption(group, option) {
-    onPreview?.({ label: partLabel(option.part, translate), fields: equipmentPatch({ ...groupChoice, [group.key]: option.key }, categoryPicks) });
+    onPreview?.({ label: partLabel(option.part, translate), fields: optionChange(group, option.key).fields });
   }
 
   function previewItem(slot, i, entry) {

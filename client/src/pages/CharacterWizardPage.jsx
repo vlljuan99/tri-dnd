@@ -22,6 +22,8 @@ import StepConjuros, { validateConjuros } from '../components/wizard/StepConjuro
 import { recommendedSpells, spellChoiceLimits } from '../lib/spellChoices.js';
 import StepResumen from '../components/wizard/StepResumen.jsx';
 import StepCampana from '../components/wizard/StepCampana.jsx';
+import ChangePreview from '../components/wizard/ChangePreview.jsx';
+import { useDraftChange } from '../components/wizard/useDraftChange.js';
 import { Crest, NightScene, Sigil } from '../features/main-menu/GameArt.jsx';
 import '../components/sheet/sheet.css';
 import '../components/wizard/wizard.css';
@@ -217,6 +219,8 @@ export default function CharacterWizardPage() {
     clearTimeout(timerRef.current);
     return flush();
   }
+
+  const draftChange = useDraftChange({ char, patch, save: flushNow, classes, races, classDetails, raceDetails, step, loadMagic: loadSpellChoices });
 
   // Guarda cualquier cambio pendiente si el usuario cierra o abandona la pestaña
   useEffect(() => {
@@ -500,6 +504,7 @@ export default function CharacterWizardPage() {
         if (limits) Object.assign(fields.spells, recommendedSpells({ classIndex: fields.class_index, entries: spellEntries, limits }));
       }
       patch(fields);
+      draftChange.forgetUndo();
       setPreview(null);
       setMaxStepReached((value) => Math.max(value, STEPS.length - 2));
       setRandomNotice('Personaje generado. Revisa tus elecciones y completa su identidad.');
@@ -565,6 +570,8 @@ export default function CharacterWizardPage() {
             </div>
             {randomError && <p role="alert" className="mb-4 text-sm text-red-300">{randomError}</p>}
             {randomNotice && <p role="status" className="mb-4 text-base text-gold">{randomNotice}</p>}
+            {draftChange.undo && <p role="status" className="wizard-undo">Has cambiado a {draftChange.undo.label}.
+              <button type="button" onClick={draftChange.undoLast} className="wizard-action">Deshacer</button></p>}
             <motion.div key={STEPS[step].id} initial={reducedMotion ? false : { opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}
               transition={{ duration: reducedMotion ? 0 : 0.22 }} ref={stepRef} className="wizard-step" data-step={STEPS[step].id}>
               <fieldset disabled={randomBusy || finishing} className="min-w-0 border-0 p-0">
@@ -572,7 +579,8 @@ export default function CharacterWizardPage() {
                   classDetail={classDetail} classDisplayName={classDisplayName} races={races} raceDetails={raceDetails}
                   raceDetail={raceDetail} raceName={raceName} campaigns={campaigns} onFinish={finish}
                   spellLimits={spellLimits} spellEntries={spellChoices.entries} spellsLoading={spellsLoading}
-                  finishing={finishing} finishError={finishError} onPreview={setPreview} />
+                  finishing={finishing} finishError={finishError} onPreview={setPreview}
+                  onChange={draftChange.request} />
               </fieldset>
             </motion.div>
             <div className="wizard-actions">
@@ -597,6 +605,8 @@ export default function CharacterWizardPage() {
             : <button onClick={finish} disabled={finishing || randomBusy} className="wizard-action is-primary">{finishing ? 'Finalizando…' : 'Finalizar personaje'}</button>}
         </div>
       </div>
+      {draftChange.candidate && <ChangePreview char={char} candidate={draftChange.candidate} context={{ classDetails, raceDetails }}
+        onApply={draftChange.apply} onCancel={draftChange.cancel} />}
       {previewOpen && <div className="fixed inset-0 z-40 flex items-end bg-black/70 lg:hidden" onClick={() => { setPreviewOpen(false); previewButtonRef.current?.focus(); }}>
         <section ref={previewDrawerRef} id="wizard-preview-drawer" role="dialog" aria-modal="true" aria-label="Vista previa del personaje" onClick={(e) => e.stopPropagation()}
           className="max-h-[85dvh] w-full overflow-y-auto overscroll-contain border-t border-gold/60 bg-night-900 p-4">
