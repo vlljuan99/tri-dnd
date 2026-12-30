@@ -1,5 +1,8 @@
+import { useEffect } from 'react';
 import { Navigate, useOutletContext, useParams } from 'react-router-dom';
+import { useAuth } from '../../../store/auth.js';
 import { stepsForCampaign } from '../steps.js';
+import { lastStep, rememberStep, stepToResume } from '../lib/lastStep.js';
 import IdentidadStep from '../components/IdentidadStep.jsx';
 import LoreStep from '../components/LoreStep.jsx';
 import AtlasStep from '../../atlas/components/AtlasStep.jsx';
@@ -25,6 +28,13 @@ export default function TallerStepPage() {
   const progress = useOutletContext();
   const steps = stepsForCampaign(progress.campaign);
   const step = steps.find((candidate) => candidate.id === seccion);
+  const userId = useAuth((state) => state.user?.id);
+  useEffect(() => {
+    if (!step) return;
+    rememberStep(userId, id, step.id);
+    // «Siguiente» desaparece con su paso: el foco pasa al nuevo, no se pierde
+    if (document.activeElement === document.body) document.getElementById('taller-paso')?.focus({ preventScroll: true });
+  }, [userId, id, step?.id]);
   // Mundo y Mapas eran dos pasos antes del Atlas: sus enlaces siguen valiendo
   if (!step && ['mundo', 'mapas'].includes(seccion) && steps.some((candidate) => candidate.id === 'atlas')) {
     return <Navigate to={`/campanas/${id}/taller/atlas`} replace />;
@@ -34,14 +44,12 @@ export default function TallerStepPage() {
   return <Panel progress={progress} />;
 }
 
-/** Índice del taller: prioriza un paso vacío; si ya se empezaron todos,
- *  retoma el primero que aún está en marcha. */
+/** Índice del taller: retoma el último paso abierto o el primero por hacer. */
 export function TallerIndexRedirect() {
   const { id } = useParams();
   const progress = useOutletContext();
   const steps = stepsForCampaign(progress.campaign);
-  const firstEmpty = steps.find((step) => progress.statuses[step.id] === 'empty');
-  const firstStarted = steps.find((step) => progress.statuses[step.id] === 'started');
-  const target = firstEmpty ?? firstStarted ?? steps[0];
+  const userId = useAuth((state) => state.user?.id);
+  const target = stepToResume(steps, progress.statuses, lastStep(userId, id));
   return <Navigate to={`/campanas/${id}/taller/${target.id}`} replace />;
 }
