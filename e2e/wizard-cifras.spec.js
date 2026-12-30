@@ -185,3 +185,21 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
     expect(new Set(created.inventory.map(({ id }) => id)).size).toBe(expected.length);
   });
 }
+
+// Los ajustes automáticos del borrador podían deshacer una elección hecha nada
+// más cargar. Fallaba la mitad de las veces: por eso se repite con cuentas nuevas.
+test('subir una característica nada más abrir el asistente no se pierde', async ({ browser }) => {
+  test.setTimeout(60_000);
+  for (let round = 0; round < 8; round += 1) {
+    const context = await browser.newContext();
+    const hero = await draft(context, 3, { str: 12, dex: 12, con: 12, int: 8, wis: 8, cha: 8 });
+    const page = await context.newPage();
+    await page.goto(hero.page);
+    await page.getByRole('button', { name: 'Aumentar Fuerza' }).focus();
+    await expect(page.getByText(/Mod\. FUE sigue en \+1/).filter({ visible: true })).toBeVisible();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('[data-ability-change="str"]')).toContainText('12 → 13');
+    await expect.poll(async () => (await hero.read()).abilities.str).toBe(13);
+    await context.close();
+  }
+});

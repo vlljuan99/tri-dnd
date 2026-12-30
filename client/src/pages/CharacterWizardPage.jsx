@@ -102,6 +102,10 @@ export default function CharacterWizardPage() {
   const [comparison, setComparison] = useState({ open: false, sides: null });
 
   const pendingRef = useRef({});
+  // Lo último del borrador, aunque React aún no lo haya pintado. Los ajustes
+  // automáticos parten de aquí: con una copia vieja desharían el último clic.
+  const latestRef = useRef(null);
+  latestRef.current = char;
   const timerRef = useRef(null);
   const stepHeadingRef = useRef(null);
   const stepRef = useRef(null);
@@ -203,6 +207,7 @@ export default function CharacterWizardPage() {
 
   const patch = useCallback(
     (fields) => {
+      if (latestRef.current) latestRef.current = { ...latestRef.current, ...fields };
       setChar((c) => (c ? { ...c, ...fields } : c));
       setStepErrors({});
       if ('campaign_id' in fields) setChoicesLoading(true);
@@ -332,9 +337,10 @@ export default function CharacterWizardPage() {
   // Habilidades, idiomas y herramientas: lo automático de la especie y nada repetido
   const proficiencyNames = useCompendiumNames('proficiencies', char?.campaign_id);
   useEffect(() => {
-    if (!char) return;
-    const fields = reconcileOrigins(char, {
-      raceDetail: raceDetails[char.race_index], classDetail: classDetails[char.class_index], names: proficiencyNames,
+    const current = latestRef.current;
+    if (!current) return;
+    const fields = reconcileOrigins(current, {
+      raceDetail: raceDetails[current.race_index], classDetail: classDetails[current.class_index], names: proficiencyNames,
     });
     if (fields) patch(fields);
   }, [char, raceDetails, classDetails, proficiencyNames, patch]);
