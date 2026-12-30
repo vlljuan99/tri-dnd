@@ -1,9 +1,9 @@
-// Turno de entrenamiento del creador (ENS1, ENS2 y ENS3).
+// Turno de entrenamiento del creador (ENS1 a ENS4).
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import { WIZARD_FLOW_VERSION } from '../client/src/lib/wizard.js';
-import { E2E_DATA_DIR, joinCampaign, registerInContext, uniqueUser } from './helpers.js';
+import { E2E_DATA_DIR, createSkirmish, joinCampaign, registerInContext, uniqueUser, vigilarConexion } from './helpers.js';
 
 const Database = createRequire(path.resolve('server/package.json'))('better-sqlite3');
 const shot = (page, name) => process.env.TRAINING_SHOTS && page.screenshot({ path: `${process.env.TRAINING_SHOTS}/${name}.png` });
@@ -265,4 +265,130 @@ test('el mago recoloca el área, cancela sin gastar y practica la concentración
   await page.waitForTimeout(300);
   await shot(page, 'movil-mago');
   expect(await wideEnough(page)).toBe(true);
+});
+
+test('investiga la inscripción y sale a conocer a su héroe, con teclado a 390 px', async ({ context, page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await registerInContext(context, { username: uniqueUser('ensayo') });
+  const { url, entry, training } = await openSummary(context, page, { ...FIGHTER, skill_proficiencies: ['investigation', 'athletics'] });
+  await entry.scrollIntoViewIfNeeded();
+  await shot(page, 'movil-resumen');
+  await entry.press('Enter');
+  const aim = training.getByRole('region', { name: 'Lo que vas a hacer' });
+  const result = training.getByRole('region', { name: 'Resultado' });
+  await button(training, 'Investigar la inscripción').press('Enter');
+  await expect(aim).toContainText('1d20 +5 contra CD 12 (Inteligencia +3, competencia +2)');
+  await expect(aim).toContainText('Ponte junto a la piedra');
+  await expect(button(training, 'Investigar')).toBeDisabled();
+  await button(training, 'Moverte').press('Enter');
+  await cell(training, 5, 8).press('Enter');
+  await button(training, 'Mover aquí').press('Enter');
+  await cell(training, 6, 8).press('Enter');
+  await fixDice(page, 0.1);
+  await shot(page, 'movil-inscripcion');
+  await button(training, 'Investigar').press('Enter');
+  await expect(result).toContainText('3 en el d20 +5 = 8, no llega a la CD 12');
+  await expect(result).toContainText('Tu acción');
+  await button(training, 'Empezar otro turno').press('Enter');
+  await fixDice(page, 0.72);
+  await cell(training, 6, 8).press('Enter');
+  await button(training, 'Investigar').press('Enter');
+  await expect(result).toContainText('Descifras la inscripción');
+  await expect(result).toBeFocused();
+  await shot(page, 'movil-descifrada');
+  expect(await wideEnough(page)).toBe(true);
+
+  await button(training, 'Terminar y conocer a tu héroe').press('Enter');
+  const intro = page.getByRole('dialog', { name: 'Alda' });
+  await expect(training).toHaveCount(0);
+  await expect(intro.getByRole('listitem')).toHaveCount(3);
+  await expect(intro.getByRole('listitem').first()).toContainText('Espada larga');
+  await expect(intro).toContainText('Prueba de Atletismo');
+  // Un borrador no se puede compartir
+  await expect(intro).toContainText('Es un borrador: solo lo ves tú');
+  await expect(intro.getByRole('button', { name: 'Compartir en la mesa' })).toHaveCount(0);
+  expect((await context.request.post(`${url}/presentacion/mesa`)).status()).toBe(409);
+  await shot(page, 'movil-heroe-borrador');
+  await page.keyboard.press('Escape');
+  await expect(intro).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Tu aventura empieza aquí' })).toBeVisible();
+});
+
+test('finalizar sin ensayar funciona como siempre; compartir es aparte y no filtra lo privado', async ({ browser, context, page }) => {
+  test.setTimeout(90_000);
+  const dm = await browser.newContext();
+  const mate = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+  try {
+    const conexion = await vigilarConexion(mate);
+    const bodies = [];
+    mate.on('response', (response) => { if (new URL(response.url()).pathname.startsWith('/api/')) bodies.push(response.text().catch(() => '')); });
+    await registerInContext(dm, { username: uniqueUser('dm') });
+    await registerInContext(mate, { username: uniqueUser('bruno') });
+    await registerInContext(context, { username: uniqueUser('alda') });
+    const { id: campaignId, inviteCode } = await createSkirmish(dm);
+    await joinCampaign(context, inviteCode);
+    await joinCampaign(mate, inviteCode);
+    const theirs = await mate.newPage();
+    await theirs.goto(`/campanas/${campaignId}`);
+
+    const { id, url } = await openSummary(context, page, { ...FIGHTER, campaign_id: campaignId, skill_proficiencies: ['athletics', 'perception'],
+      wizard_data: { flowVersion: WIZARD_FLOW_VERSION, spellsFor: 'fighter', abilityMethod: 'manual', baseAbilities: { str: 16, dex: 14, con: 14, int: 16, wis: 10, cha: 10 } } });
+    await context.request.put(`${url}/presentacion`, { data: {
+      answers: { deudas: 'SECRETO: debo oro a Marsa', temores: 'El mar de noche' }, shared: { answers: ['temores'], strengths: ['perception'] },
+    } });
+    const shares = [];
+    page.on('request', (request) => { if (request.url().includes('/presentacion/mesa')) shares.push(request.method()); });
+    await page.getByRole('button', { name: 'Finalizar personaje' }).click();
+    await page.waitForURL(new RegExp(`/personajes/${id}(\\?|$)`), { timeout: 60_000 });
+    await page.keyboard.press('Escape'); // guía de la ficha
+    const offer = page.getByRole('region', { name: 'Personaje terminado' });
+    await expect(offer).toBeVisible();
+    await page.waitForTimeout(800);
+    expect(shares).toEqual([]);
+    expect(await conexion.trafico()).not.toContain('se presenta al grupo');
+    const skip = page.getByRole('dialog').getByRole('button', { name: /Saltar|Cerrar|Omitir/ });
+    if (await skip.count()) await skip.first().click();
+    await shot(page, 'ficha-oferta');
+
+    const open = offer.getByRole('button', { name: 'Presentar a tu héroe' });
+    await open.press('Enter');
+    const intro = page.getByRole('dialog', { name: 'Alda' });
+    const share = intro.getByRole('region', { name: 'Compartir con tu grupo' });
+    await expect(share).toContainText('El mar de noche');
+    await expect(share).toContainText('Percepción');
+    await expect(share).not.toContainText('SECRETO');
+    expect(shares).not.toContain('POST');
+    await shot(page, 'heroe-compartir');
+    await intro.getByRole('button', { name: 'Compartir en la mesa' }).dblclick();
+    await expect(share.getByRole('status')).toContainText('Ya está en el registro');
+    await expect(intro.getByRole('button', { name: 'Compartir en la mesa' })).toHaveCount(0);
+    expect(shares.filter((method) => method === 'POST')).toHaveLength(1);
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.querySelector('.hero-intro').scrollWidth <= innerWidth)).toBe(true);
+    await shot(page, 'movil-heroe-compartido');
+    await page.keyboard.press('Escape');
+    await expect(open).toBeFocused();
+
+    // El compañero lo lee en el registro: una vez y solo lo elegido.
+    await expect.poll(() => conexion.trafico()).toContain('se presenta al grupo');
+    await theirs.reload();
+    await theirs.getByRole('button', { name: /^Abrir mesa/ }).filter({ visible: true }).first().click({ timeout: 30_000 });
+    const card = theirs.getByRole('region', { name: 'Presentación de Alda' });
+    await expect(card).toHaveCount(1);
+    await expect(card).toContainText('El mar de noche');
+    await card.scrollIntoViewIfNeeded();
+    await shot(theirs, 'movil-registro');
+    const seen = await conexion.trafico() + (await Promise.all(bodies)).join('\n')
+      + await (await mate.request.get(url)).text() + await (await mate.request.get(`/api/campaigns/${campaignId}/hoja-de-grupo`)).text();
+    for (const hidden of ['SECRETO', 'Atletismo', 'athletics']) expect(seen).not.toContain(hidden);
+
+    // La oferta no vuelve; el botón sigue en Historia.
+    await page.goto(`/personajes/${id}?seccion=historia`);
+    await expect(page.getByRole('button', { name: 'Presentar a tu héroe' })).toHaveCount(1);
+    await expect(offer).toHaveCount(0);
+  } finally {
+    await dm.close();
+    await mate.close();
+  }
 });

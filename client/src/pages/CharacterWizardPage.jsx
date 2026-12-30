@@ -463,7 +463,7 @@ export default function CharacterWizardPage() {
         }
       }
       localStorage.removeItem('tridnd_sheet_tutorial_seen');
-      navigate(returnTarget?.to ?? `/personajes/${id}?tutorial=1`);
+      navigate(returnTarget?.to ?? `/personajes/${id}?tutorial=1`, { state: { justFinished: true } });
     } catch (e) {
       setFinishError(e.message);
     } finally {

@@ -154,6 +154,7 @@ import { recoverFluid, resolveFluidMovement, resolveFluidTurnEnd } from './servi
 import { recoverZone, resolveHazardMovement, resolveHazardTurnStart } from './services/hazardZones.js';
 import { bossActionsFor, syncBossResources, useBossAction } from './services/bossActions.js';
 import { discoverCreatures } from './services/bestiary.js';
+import { messageDetail } from './services/heroIntroduction.js';
 import {
   clearOpportunitiesForAttacker,
   dismissOpportunity,
@@ -249,7 +250,7 @@ function serializeMessage(row, reactions = null) {
     // hacerlo?»). Se pintan como subtítulo sobre el tablero.
     style: row.style ?? null,
     round: row.combat_round ?? null,
-    detail: row.detail ? JSON.parse(row.detail) : null,
+    detail: messageDetail(row),
     // Susurro (Fase 4, añadido): a quién va. Solo lo reciben autor, destinatario y DM.
     recipient: row.recipient_user_id ? { id: row.recipient_user_id, name: row.recipient_name ?? '—' } : null,
     reactions: reactions ?? {},

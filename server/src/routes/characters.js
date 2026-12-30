@@ -33,6 +33,7 @@ import { rollInspiration, useClassResource } from '../services/useClassResource.
 import { unarmedStrike, wearsArmor } from '../rules/classFeatures.js';
 import { restStateFor, spendHitDice } from '../services/rest.js';
 import { ownPresentation, presentationChanged, publicPresentation, redactSheet, savePresentation } from '../services/presentation.js';
+import { introductionState, shareIntroduction } from '../services/heroIntroduction.js';
 
 export const charactersRouter = Router();
 charactersRouter.use(requireAuth);
@@ -207,6 +208,21 @@ charactersRouter.put('/:id/presentacion', (req, res) => {
   if (error) return res.status(400).json({ error });
   if (row.campaign_id && presentationChanged(before, publicPresentation(row))) notifyCampaignMembers(row.campaign_id);
   res.json(ownPresentation(row));
+});
+
+// Presentar al héroe en el registro de su campaña (issue #67). El contenido lo
+// compone el servidor: lo que mande el cliente no se lee.
+charactersRouter.get('/:id/presentacion/mesa', (req, res) => {
+  const row = ownedPj(req, res);
+  if (row) res.json(introductionState(row));
+});
+
+charactersRouter.post('/:id/presentacion/mesa', (req, res) => {
+  const row = ownedPj(req, res);
+  if (!row) return;
+  const { error } = shareIntroduction(row);
+  if (error) return res.status(409).json({ error });
+  res.json(introductionState(row));
 });
 
 // Gastar dados de golpe para curarse (Fase F). Es la mitad del descanso corto

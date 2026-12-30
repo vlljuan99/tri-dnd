@@ -6,6 +6,8 @@ import CompendiumDetail, { COMPENDIUM_LABELS } from '../../../components/Compend
 import { useRoom } from '../../../store/socket.js';
 import { narrationCommand, rollChatCommand, whisperCommand } from '../../../lib/chatCommands.js';
 import { api } from '../../../api.js';
+import { creatorArt } from '../../../lib/creatorArt.js';
+import { CLASS_NAMES } from '../../../lib/dnd.js';
 import {
   findActiveMention,
   prepareChatMessage,
@@ -14,6 +16,7 @@ import {
   splitMessageReferences,
 } from '../../../lib/chatReferences.js';
 import { damageBreakdown, groupByRound } from '../domain/combatLog.js';
+import SharedPresentation from '../../../components/sharing/SharedPresentation.jsx';
 import GroupLevel from '../../../components/level-up/GroupLevel.jsx';
 import BestiaryJournalPanel from './BestiaryJournalPanel.jsx';
 import './tactical-hud.css';
@@ -61,6 +64,21 @@ function ReferencedText({ message, onOpenReference }) {
   });
 }
 
+/** Un jugador presenta a su héroe: solo llega lo que ha elegido compartir. */
+function IntroductionMessage({ message }) {
+  const { presentacion } = message.detail;
+  return (
+    <section className="tactical-journal-introduction" aria-label={`Presentación de ${presentacion.name}`}>
+      <img src={presentacion.avatarUrl || creatorArt('classes', presentacion.classIndex)} alt="" />
+      <div>
+        <h3>{presentacion.name}</h3>
+        <p>{[CLASS_NAMES[presentacion.classIndex], `nivel ${presentacion.level}`].filter(Boolean).join(' · ')}</p>
+      </div>
+      <SharedPresentation presentation={presentacion} />
+    </section>
+  );
+}
+
 function DamageBreakdown({ detail }) {
   const breakdown = damageBreakdown(detail);
   if (!breakdown) return null;
@@ -73,6 +91,7 @@ function DamageBreakdown({ detail }) {
 }
 
 function Message({ message, selfId, onOpenReference, onReact }) {
+  if (message.detail?.presentacion) return <IntroductionMessage message={message} />;
   if (message.type === 'system') {
     return (
       <div className="tactical-journal-event py-1 text-center font-display text-xs uppercase tracking-widest text-gold/60">
