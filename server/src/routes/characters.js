@@ -9,9 +9,10 @@ import { extensionForMimeType } from '../utils/uploads.js';
 import { generateAvatarImage } from '../services/avatarImageGeneration.js';
 import { notifyCampaignLevel, notifyCampaignMap, notifyCampaignMembers, notifyCharacter, notifyCombat, notifyCombatVisual, postSystemMessage } from '../services/liveMap.js';
 import { concentrationConflict } from '../services/concentration.js';
-import { replaceConcentration, resetDeathSaves, startDeathSaves } from '../services/turnEconomy.js';
+import { replaceConcentration, resetDeathSaves, startDeathSaves, trySpendEquip } from '../services/turnEconomy.js';
 import { DEATH_STATES } from '../services/combatLifecycle.js';
-import { computeArmorClass, validateInventory } from '../rules/equipment.js';
+import { computeArmorClass, equipmentChange, validateInventory } from '../rules/equipment.js';
+import { registerFavoriteRoutes } from './characterFavorites.js';
 import { wearingUnproficientArmor } from '../rules/proficiency.js';
 import { lastCast, spellDataForCharacter, spellFacts, spellRoll } from '../services/characterSpells.js';
 import { adjustSlots, castNarration, chooseSlot, rememberCast, slotState, spendSlot } from '../services/spellSlots.js';
@@ -709,6 +710,12 @@ charactersRouter.put('/:id', (req, res) => {
     values.push(computedAc);
   }
 
+  // Equipar en pleno combate cuesta lo mismo por aquí que por /equipo.
+  if (row.kind === 'pj' && plainUpdates.inventory) {
+    const spent = trySpendEquip(row.campaign_id, row.id, equipmentChange(JSON.parse(row.inventory), plainUpdates.inventory));
+    if (!spent.ok) return res.status(409).json({ error: spent.error });
+  }
+
   const shownBefore = publicPresentation(row);
   // En el Salón se confirman juntos el aspecto y los conjuntos de esta edición.
   db.transaction(() => {
@@ -760,8 +767,12 @@ charactersRouter.put('/:id', (req, res) => {
   if (updated.campaign_id && updated.ac !== row.ac) {
     notifyCombat(updated.campaign_id);
   }
+  // Los PG temporales no mueven el mapa: avisa a las otras pestañas de la ficha.
+  if ('hp_temp' in plainUpdates && updated.campaign_id) notifyCharacter(updated.campaign_id, updated.id);
   res.json({ character: serialize(updated, req.user.id) });
 });
+
+registerFavoriteRoutes(charactersRouter, { getOwned, serialize });
 
 charactersRouter.delete('/:id', (req, res) => {
   const row = getOwned(req, res);

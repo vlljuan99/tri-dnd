@@ -2,6 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { useRoom } from '../store/socket.js';
 
+// Lo que la mesa u otra pestaña cambia mientras la ficha está abierta.
+const SHARED = ['hp_current', 'hp_max', 'hp_temp', 'ac', 'inventory'];
+const CHANNEL = 'tridnd:ficha';
+
 /**
  * Carga una ficha de personaje y gestiona su autoguardado con debounce.
  * Compartido por la ficha completa y la vista rápida (modo presencial), para
@@ -23,6 +27,9 @@ export function useCharacter(id) {
   const timerRef = useRef(null);
   const savingRef = useRef(Promise.resolve());
   const loadRef = useRef(0);
+  const editsRef = useRef(0); // cambia con cada edición: una lectura anterior no la pisa
+  const busyRef = useRef(false);
+  const channelRef = useRef(null);
 
   const reload = useCallback(
     () => {
@@ -63,10 +70,46 @@ export function useCharacter(id) {
     ...c,
     ...Object.fromEntries(['spell_slots', 'last_cast', 'class_resources', 'inspiration_die', 'raging', 'rage_bonus', 'unarmed'].filter((key) => key in fresh).map((key) => [key, fresh[key]])),
   }), []);
+  const adopt = useCallback((character) => setChar((c) => c && {
+    ...c, ...Object.fromEntries(SHARED.map((key) => [key, character[key]])),
+  }), []);
+  // Los PG y el equipo solo se toman si aquí no hay nada propio por guardar.
+  const sync = useCallback(async () => {
+    const edits = editsRef.current;
+    const idle = () => edits === editsRef.current && !busyRef.current && Object.keys(pendingRef.current).length === 0;
+    try {
+      const { character } = await api(`/characters/${id}`);
+      setResources(character);
+      if (idle()) adopt(character);
+    } catch { /* Sin conexión: lo recogerá el siguiente aviso. */ }
+  }, [id, adopt, setResources]);
+  const mapVersion = useRoom((s) => s.mapVersion);
   useEffect(() => {
-    if (!resourceVersion) return;
-    api(`/characters/${id}`).then(({ character }) => setResources(character)).catch(() => {});
-  }, [id, resourceVersion, setResources]);
+    if (!resourceVersion && !mapVersion) return undefined;
+    const timer = setTimeout(sync, 150);
+    return () => clearTimeout(timer);
+  }, [resourceVersion, mapVersion, sync]);
+  // Sin campaña no hay sala: se avisan entre pestañas, y al volver a la ficha se relee.
+  useEffect(() => {
+    const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(CHANNEL);
+    channelRef.current = channel;
+    if (channel) channel.onmessage = ({ data }) => { if (data === String(id)) sync(); };
+    const onVisible = () => { if (document.visibilityState === 'visible') sync(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      channel?.close();
+      channelRef.current = null;
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [id, sync]);
+  const announce = () => channelRef.current?.postMessage(String(id));
+
+  // El servidor ya ha cambiado el equipo: se toma su respuesta y se avisa.
+  function applyEquipment(character) {
+    editsRef.current += 1;
+    adopt(character);
+    announce();
+  }
 
   // Lanzar un conjuro recién preparado espera a que el servidor lo sepa.
   function flush() {
@@ -79,16 +122,26 @@ export function useCharacter(id) {
     pendingRef.current = {};
     if (Object.keys(body).length === 0) return;
     setSaveState('saving');
+    busyRef.current = true;
     try {
       await api(`/characters/${id}`, { method: 'PUT', body });
-      setSaveState('saved');
-    } catch {
+      setSaveState(Object.keys(pendingRef.current).length ? 'pending' : 'saved');
+      announce();
+    } catch (cause) {
       setSaveState('error');
-      Object.assign(pendingRef.current, body); // reintentar con el siguiente cambio
+      // El turno no permite ese equipo: reintentarlo bloquearía el resto.
+      if (cause.status === 409 && body.inventory) {
+        delete body.inventory;
+        api(`/characters/${id}`).then(({ character }) => setChar((c) => ({ ...c, inventory: character.inventory, ac: character.ac }))).catch(() => {});
+      }
+      pendingRef.current = { ...body, ...pendingRef.current }; // reintentar con el siguiente cambio
+    } finally {
+      busyRef.current = false;
     }
   }
 
   function patch(fields) {
+    editsRef.current += 1;
     setChar((c) => ({ ...c, ...fields }));
     Object.assign(pendingRef.current, fields);
     setSaveState('pending');
@@ -96,5 +149,5 @@ export function useCharacter(id) {
     timerRef.current = setTimeout(flush, 800);
   }
 
-  return { char, editable, saveState, error, patch, leveling, rest, reload, flush, canAdjustSlots, setResources };
+  return { char, editable, saveState, error, patch, leveling, rest, reload, flush, canAdjustSlots, setResources, applyEquipment };
 }

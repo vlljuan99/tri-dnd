@@ -184,15 +184,19 @@ test('fallar, abarcar a varios o lanzar dos veces a la vez gasta lo justo', { ti
   const board = (spellIndex, extra) => emitAck(socket, 'combate:lanzar-conjuro', { campaignId, characterId: mage, spellIndex, slotLevel: 1, ...extra });
   const target = { kind: 'marcador', id: dragon.map_token_id };
 
-  // Contra CA 99 solo acierta un 20 natural: se repite hasta ver un fallo.
-  db.prepare('UPDATE combatants SET ac=99, hp_current=900, hp_max=900 WHERE id=?').run(dragon.id);
+  // Contra CA 99 solo acierta un 20 natural: se repite hasta ver un fallo. En el
+  // Primordial cuenta la CA de cada zona, no la del combatiente.
+  const { primordial_parts: raw } = db.prepare('SELECT primordial_parts FROM combatants WHERE id=?').get(dragon.id);
+  const body = JSON.parse(raw);
+  for (const part of body.parts ?? body) part.ac = 99;
+  db.prepare('UPDATE combatants SET primordial_parts=?, hp_current=900, hp_max=900 WHERE id=?').run(JSON.stringify(body), dragon.id);
   let outcome;
   for (let i = 0; i < 6 && outcome?.hit !== false; i++) {
     db.prepare("UPDATE characters SET spells=json_remove(spells,'$.slotsUsed') WHERE id=?").run(mage);
     db.prepare('UPDATE combatants SET hp_current=900 WHERE id=?').run(dragon.id);
     [outcome] = (await board('chromatic-orb', { target })).outcomes;
   }
-  assert.equal(outcome.hit, false);
+  assert.equal(outcome.hit, false, JSON.stringify(outcome));
   assert.deepEqual(used(mage), { 1: 1 });
   assert.equal(db.prepare('SELECT hp_current FROM combatants WHERE id=?').get(dragon.id).hp_current, 900);
 
