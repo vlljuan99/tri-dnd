@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import StatTooltip from '../../../components/StatTooltip.jsx';
 import { play } from '../../../lib/sfx/index.js';
 import { HOTBAR_KEYS, weaponKey } from '../domain/shortcuts.js';
@@ -5,9 +6,11 @@ import { rangeLabel, targetRangeState } from '../domain/weaponSlots.js';
 import { onHotbar, rageText, resourceReason, usesLabel, usesText } from '../domain/classResources.js';
 import { flurryOnly } from '../domain/attackFlow.js';
 import { boardSpells, usableItems, vitality } from '../domain/hud.js';
+import { turnHelp } from '../domain/turnHelp.js';
 import { HudIcon, ConditionIcon } from '../icons/HudIcon.jsx';
 import HudSlot, { useSlotKeys } from './HudSlot.jsx';
 import TurnResources from './TurnResources.jsx';
+import TurnHelp, { TurnHelpToggle, useTurnHelp } from './TurnHelp.jsx';
 import EffectHistory from './EffectHistory.jsx';
 import './tactical-hud.css';
 
@@ -48,6 +51,11 @@ export default function PlayerHud({
   hurtKey, panelOpen, shortcutsEnabled, hasToken, characterError,
 }) {
   const keys = useSlotKeys(shortcutsEnabled && Boolean(token));
+  const help = useTurnHelp();
+  // Último botón apagado que se pulsó: la ayuda lo explica mientras siga apagado
+  const [asked, setAsked] = useState(null);
+  useEffect(() => setAsked(null), [isMyTurn, round]);
+  useEffect(() => { if (aimingWeaponId) setAsked(null); }, [aimingWeaponId]);
   if (!token) return null;
   const hp = combatant?.hpCurrent ?? token.hp;
   const max = combatant?.hpMax ?? token.hpMax;
@@ -70,7 +78,7 @@ export default function PlayerHud({
 
   function special(key, label, active, hint) {
     return {
-      key, label, active, hint, tone: 'action', used: active,
+      key, label, active, hint, tone: 'action', used: active, cost: 'accion',
       reason: active ? 'Ya está activa este turno.' : blocked ||
         (key === 'ayudar' && !canHelp ? 'No hay aliados a quienes ayudar.' : null),
       run: () => onSpecialAction(key),
@@ -82,7 +90,7 @@ export default function PlayerHud({
       key: `arma-${w.id}`, shortcut: weaponKey(index), label: w.name,
       caption: w.unarmed ? 'Puño' : w.name,
       icon: w.unarmed ? 'desarmado' : w.geometry.ranged ? 'distancia' : 'melee',
-      active: w.id === aimingWeaponId, tone: 'weapon',
+      active: w.id === aimingWeaponId, tone: 'weapon', cost: 'accion',
       hint: `${rangeLabel(w.geometry)} · ${w.attackBonus >= 0 ? '+' : ''}${w.attackBonus} al ataque · ${w.damageLabel}. Elige un objetivo.`,
       reason: missingToken || control.attack.message || (!w.unarmed && flurryOnly(combatant) ? 'La Ráfaga es solo con golpes desarmados.' : null),
       run: () => onAimWeapon(w.id),
@@ -96,7 +104,7 @@ export default function PlayerHud({
       const raging = entry.key === 'furia' && combatant.raging;
       return {
         key: entry.key, shortcut: HOTBAR_KEYS[`clase-${index + 1}`], label: raging ? 'En furia' : entry.label,
-        caption: raging ? 'En furia' : SHORT_NAMES[entry.key], tone: 'action', count: usesLabel(entry),
+        caption: raging ? 'En furia' : SHORT_NAMES[entry.key], tone: 'action', count: usesLabel(entry), cost: entry.cost,
         active: raging || resourceOpen === entry.key, used: !entry.unlimited && !entry.left && !raging,
         hint: `${usesText(entry)}. ${raging ? `${rageText(combatant.rageRounds)} Pulsa para dejarla.` : entry.hint}`,
         reason: resourceReason(entry, { gated, act, combatant, hp, max }),
@@ -108,7 +116,7 @@ export default function PlayerHud({
       hint: `Tira 1d${character.inspiration_die} y súmalo a un ataque, prueba o salvación.`, run: () => onClassResource({ key: 'inspiracion-recibida' }),
     },
     canSearchTraps && {
-      key: 'buscar', label: 'Buscar trampas', caption: 'Buscar', tone: 'action',
+      key: 'buscar', label: 'Buscar trampas', caption: 'Buscar', tone: 'action', cost: 'accion',
       reason: searching ? 'Buscando…' : act.message, hint: 'Usa Percepción para buscar trampas.', run: onSearchTraps,
     },
     characterId && {
@@ -124,6 +132,7 @@ export default function PlayerHud({
     characterId && { key: 'ficha', label: 'Ficha', hint: 'Consulta tu ficha completa.', run: onOpenSheet },
     canSeeNotes && { key: 'notas', label: 'Notas', hint: 'Tus notas privadas.', run: onOpenNotes },
   ].filter(Boolean);
+  const helped = gated && combatant.kind === 'pj';
 
   return (
     <div className="tactical-hud" ref={keys} data-turn={isMyTurn ? 'propio' : 'espera'} data-vital={state}>
@@ -133,6 +142,13 @@ export default function PlayerHud({
         <div className="hud-notice" data-range={range?.state ?? 'apuntando'}>
           {weapon.name} · {range ? `${target.name} a ${target.distance * 5} pies · ${range.label}` : 'Elige un objetivo · Esc para cancelar'}
         </div>
+      )}
+
+      {helped && help.open && (
+        <TurnHelp help={turnHelp({
+          combatant, control, isMyTurn, weapon, target, range,
+          slot: slots.find((slot) => slot.key === asked && slot.reason),
+        })} />
       )}
 
       <div className="tactical-hud-identity">
@@ -179,8 +195,10 @@ export default function PlayerHud({
       <div className="tactical-hud-actions">
         {gated && !down && <TurnResources combatant={combatant} control={control} />}
         <div className="tactical-action-row">
-          {slots.filter((slot) => !down || ['ficha', 'notas'].includes(slot.key)).map(({ key, count, ...slot }) => (
-            <HudSlot key={key} icon={key} shortcut={HOTBAR_KEYS[key]} onNotice={onNotice} {...slot}>
+          {slots.filter((slot) => !down || ['ficha', 'notas'].includes(slot.key)).map(({ key, count, cost, ...slot }) => (
+            <HudSlot key={key} icon={key} shortcut={HOTBAR_KEYS[key]} {...slot}
+              onNotice={(reason) => { setAsked(key); onNotice(reason); }}
+              run={() => { setAsked(null); slot.run(); }}>
               {count && <small>{count}</small>}
             </HudSlot>
           ))}
@@ -200,6 +218,7 @@ export default function PlayerHud({
               <span>Terminar turno<kbd>Espacio</kbd></span>
             </button>
           ) : <span className="hud-wait">{dead ? stateLabel : 'Esperando turno'}</span>}
+          {helped && <TurnHelpToggle open={help.open} onToggle={help.toggle} />}
         </div>
       )}
     </div>
