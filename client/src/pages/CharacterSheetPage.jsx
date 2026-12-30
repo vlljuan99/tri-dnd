@@ -34,6 +34,8 @@ import SheetTutorial from '../components/SheetTutorial.jsx';
 import { canStartSheetTutorial, TUTORIAL_SEEN_KEY } from '../lib/sheetTutorial.js';
 import CharacterAvatarPanel from '../components/CharacterAvatarPanel.jsx';
 import CustomSections from '../components/CustomSections.jsx';
+import InterpretationQuestions from '../components/sharing/InterpretationQuestions.jsx';
+import SharedPresentation from '../components/sharing/SharedPresentation.jsx';
 import LevelUpDialog from '../components/LevelUpDialog.jsx';
 import LevelJourney from '../components/level-up/LevelJourney.jsx';
 import { resolveCharacterReturn } from '../lib/characterReturn.js';
@@ -340,7 +342,8 @@ export default function CharacterSheetPage() {
     return <div className="character-sheet min-h-full bg-night-950 p-6 text-bone/60">Cargando ficha…</div>;
   }
 
-  const automaticRaceSkills = raceAutomaticSkills(raceDetail);
+  // De un compañero solo se enseña lo que comparte, aunque se deduzca de su raza.
+  const automaticRaceSkills = editable ? raceAutomaticSkills(raceDetail) : [];
   const effectiveSkills = mergeAutomaticSkills(
     char.skill_proficiencies,
     char.wizard_data.appliedRaceSkillProficiencies ?? [],
@@ -697,7 +700,8 @@ export default function CharacterSheetPage() {
           </SheetPanel>
 
           <SheetPanel id="habilidades" active={tab}>
-            <Card title="Habilidades">
+            {ro && <Card title="Hoja de grupo"><SharedPresentation presentation={char.presentation} only="traits" /></Card>}
+            {!ro && <Card title="Habilidades">
               <ul className="sheet-checks">
                 {SKILLS.map((sk) => {
                   const bonus = skillBonus(rulesChar, sk);
@@ -737,8 +741,8 @@ export default function CharacterSheetPage() {
                   );
                 })}
               </ul>
-            </Card>
-            {(char.other_proficiencies.length > 0 || !ro) && (
+            </Card>}
+            {!ro && (
               <Card title="Otras competencias">
                 {char.other_proficiencies.length === 0 && (
                   <p className="text-sm text-bone/50">Sin herramientas, idiomas u otras competencias registradas.</p>
@@ -966,11 +970,18 @@ export default function CharacterSheetPage() {
                   disabled={ro}
                   onChange={(e) => patch({ notes: e.target.value })}
                   rows={6}
-                  placeholder="Trasfondo, aliados, deudas pendientes…"
+                  placeholder="Trasfondo, aliados… Tus compañeros pueden leerlas."
                   className={`${inputClass} w-full text-sm`}
                 />
               </Card>
             </div>
+
+            {char.kind === 'pj' && (
+              <Card title="Interpretación">
+                {ro ? <SharedPresentation presentation={char.presentation} only="answers" />
+                  : <InterpretationQuestions characterId={id} version={char.campaign_id} flush={flush} />}
+              </Card>
+            )}
 
             {/* Secciones propias del jugador (Fase 21) */}
             <CustomSections

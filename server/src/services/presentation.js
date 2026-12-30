@@ -1,0 +1,160 @@
+// Presentación de un personaje (issues #61 y #82): qué enseña cada jugador a los
+// compañeros de su campaña. Todo nace privado, también para el DM.
+//
+// Vive en su propia tabla y no en `characters`: ninguna consulta de fichas, copia
+// de ensayo o difusión puede arrastrarlo. Hacia otros usuarios solo sale por
+// `publicPresentation`.
+import { db } from '../db.js';
+import { SKILLS } from '../rules/checks.js';
+
+export const QUESTIONS = [
+  { key: 'deudas', label: '¿Qué debes y a quién?' },
+  { key: 'motivacion', label: '¿Qué te mueve a seguir adelante?' },
+  { key: 'temores', label: '¿Qué temes?' },
+];
+export const MAX_ANSWER = 600;
+const SECTIONS = ['answers', 'languages', 'tools', 'strengths'];
+
+// La ficha guarda idiomas y herramientas mezclados como texto. Los idiomas del
+// SRD se reconocen por su nombre en español o en inglés.
+const LANGUAGES = {
+  abyssal: 'Abisal', celestial: 'Celestial', common: 'Común', 'deep-speech': 'Habla Profunda', draconic: 'Dracónico',
+  dwarvish: 'Enano', elvish: 'Élfico', giant: 'Gigante', gnomish: 'Gnómico', goblin: 'Goblin', halfling: 'Mediano',
+  infernal: 'Infernal', orc: 'Orco', primordial: 'Primordial', sylvan: 'Silvano', undercommon: 'Infracomún',
+};
+const plain = (text) => String(text).normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase();
+const LANGUAGE_BY_NAME = new Map(Object.entries(LANGUAGES)
+  .flatMap(([index, name]) => [[plain(name), index], [index.replace('-', ' '), index]]));
+
+const parse = (value, fallback) => {
+  if (value && typeof value === 'object') return value;
+  try {
+    return JSON.parse(value || '') ?? fallback;
+  } catch {
+    return fallback;
+  }
+};
+
+function raceLanguages(raceIndex) {
+  const row = raceIndex && db.prepare("SELECT data FROM srd_entries WHERE category = 'races' AND idx = ?").get(raceIndex);
+  return (parse(row?.data, {}).languages ?? []).filter((language) => language?.index);
+}
+
+/** Lo que la ficha podría enseñar ahora mismo: { languages, tools, strengths } de { id, name }. */
+export function shareableTraits(character) {
+  const languages = new Map(raceLanguages(character.race_index)
+    .map(({ index, name }) => [index, LANGUAGES[index] ?? name ?? index]));
+  const tools = new Map();
+  for (const text of parse(character.other_proficiencies, [])) {
+    const name = String(text).trim();
+    const bare = plain(name).replace(/^(idioma|lengua)\s*:?\s+/, '');
+    const index = LANGUAGE_BY_NAME.get(bare);
+    if (index) languages.set(index, LANGUAGES[index]);
+    else if (bare !== plain(name) || /^jerga de ladrones$|^druidico$/.test(bare)) languages.set(bare, name);
+    else if (name) tools.set(plain(name), name);
+  }
+  const strengths = parse(character.skill_proficiencies, []).map((index) => [index, SKILLS[index]?.name ?? index]);
+  const list = (entries) => [...new Map(entries)].map(([id, name]) => ({ id, name }));
+  return { languages: list(languages), tools: list(tools), strengths: list(strengths) };
+}
+
+function stored(characterId) {
+  const row = db.prepare('SELECT answers, shared FROM character_presentations WHERE character_id = ?').get(characterId);
+  const shared = parse(row?.shared, {});
+  return {
+    answers: parse(row?.answers, {}),
+    shared: Object.fromEntries(SECTIONS.map((section) => [section, shared[section] ?? []])),
+  };
+}
+
+/** Vista del dueño: respuestas, selección y lo que puede compartir. Nunca se sirve a otro usuario. */
+export function ownPresentation(character) {
+  const { answers, shared } = stored(character.id);
+  return { questions: QUESTIONS, answers, shared, options: shareableTraits(character) };
+}
+
+/**
+ * Presentación pública de un personaje: SOLO lo que su dueño ha elegido
+ * compartir. Es la única forma de enseñar estos datos a otra persona.
+ *
+ * `character` es la fila de `characters`. Devuelve null para borradores y fichas
+ * del DM. No comprueba quién mira: antes hay que pasar por `canSeePresentation`.
+ */
+export function publicPresentation(character) {
+  if (character?.kind !== 'pj' || character.status !== 'complete') return null;
+  const { answers, shared } = stored(character.id);
+  const traits = shareableTraits(character);
+  const chosen = (section) => traits[section].filter(({ id }) => shared[section].includes(id)).map(({ name }) => name);
+  return {
+    characterId: character.id,
+    name: character.name,
+    avatarUrl: character.avatar_path ?? null,
+    classIndex: character.class_index,
+    raceIndex: character.race_index,
+    level: character.level,
+    answers: QUESTIONS.filter(({ key }) => shared.answers.includes(key) && answers[key])
+      .map(({ key, label }) => ({ key, question: label, answer: answers[key] })),
+    languages: chosen('languages'),
+    tools: chosen('tools'),
+    strengths: chosen('strengths'),
+  };
+}
+
+/** Solo su dueño y quien comparte campaña con el personaje. */
+export function canSeePresentation(character, userId) {
+  return character.user_id === userId || Boolean(character.campaign_id && db
+    .prepare('SELECT 1 FROM campaign_members WHERE campaign_id = ? AND user_id = ?').get(character.campaign_id, userId));
+}
+
+/** ¿Ha cambiado lo que ven los demás entre dos lecturas de la misma ficha? */
+export const presentationChanged = (before, after) => JSON.stringify(before) !== JSON.stringify(after);
+
+/** Guarda los apartados que lleguen y conserva el resto. Devuelve { error } si algo no vale. */
+export function savePresentation(character, { answers = {}, shared = {} } = {}) {
+  const isObject = (value) => value && typeof value === 'object' && !Array.isArray(value);
+  if (!isObject(answers) || !isObject(shared)) return { error: 'Presentación no válida' };
+  const next = stored(character.id);
+  for (const [key, answer] of Object.entries(answers)) {
+    if (!QUESTIONS.some((question) => question.key === key)) return { error: 'Esa pregunta no existe' };
+    if (typeof answer !== 'string' || answer.length > MAX_ANSWER) {
+      return { error: `Cada respuesta admite hasta ${MAX_ANSWER} caracteres` };
+    }
+    next.answers[key] = answer.trim();
+  }
+  const traits = shareableTraits(character);
+  for (const [section, ids] of Object.entries(shared)) {
+    if (!SECTIONS.includes(section) || !Array.isArray(ids)) return { error: 'Selección no válida' };
+    // Lo que la ficha ya no tiene no se puede dejar compartido por adelantado.
+    const available = section === 'answers' ? QUESTIONS.map(({ key }) => key) : traits[section].map(({ id }) => id);
+    next.shared[section] = available.filter((id) => ids.includes(id));
+  }
+  // Borrar una respuesta deja de compartirla: lo que se escriba después nace privado.
+  next.shared.answers = next.shared.answers.filter((key) => next.answers[key]);
+  db.prepare(`INSERT INTO character_presentations (character_id, answers, shared) VALUES (?, ?, ?)
+    ON CONFLICT(character_id) DO UPDATE SET answers = excluded.answers, shared = excluded.shared`)
+    .run(character.id, JSON.stringify(next.answers), JSON.stringify(next.shared));
+  return { ok: true };
+}
+
+// Datos numéricos del asistente que la ficha de un compañero necesita para el
+// desglose de características. El resto de `wizard_data` son elecciones privadas.
+const PUBLIC_WIZARD_DATA = ['baseAbilities', 'raceAbilityChoice', 'abilityImprovements'];
+
+/** Recorta una ficha ya serializada para quien no es su dueño, DM incluido. */
+export function redactSheet(sheet, character, viewerId) {
+  const shown = canSeePresentation(character, viewerId) ? publicPresentation(character) : null;
+  return {
+    ...sheet,
+    wizard_data: Object.fromEntries(PUBLIC_WIZARD_DATA.filter((key) => key in sheet.wizard_data)
+      .map((key) => [key, sheet.wizard_data[key]])),
+    skill_proficiencies: shown ? sheet.skill_proficiencies.filter((index) => shown.strengths.includes(SKILLS[index]?.name ?? index)) : [],
+    other_proficiencies: shown ? [...shown.languages, ...shown.tools] : [],
+    presentation: shown,
+  };
+}
+
+/** Hoja de grupo: la presentación pública de cada PJ terminado de la campaña. */
+export function groupSheet(campaignId) {
+  return db.prepare("SELECT * FROM characters WHERE campaign_id = ? AND kind = 'pj' AND status = 'complete' ORDER BY name, id")
+    .all(campaignId).map((character) => ({ ...publicPresentation(character), ownerId: character.user_id }));
+}
