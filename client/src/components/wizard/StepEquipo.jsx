@@ -154,12 +154,14 @@ export default function StepEquipo({ char, patch, classDetail, raceDetail, error
   /** Qué cambia con esta opción; si aún falta elegir un objeto, solo lo que ya se sabe. */
   function optionChanges(group, option) {
     const { picks } = carryCategoryPicks(group, groupChoice[group.key], option.key, categoryPicks);
-    const missing = option.categorySlots.filter((slot) => (picks[slot.pathKey] ?? []).filter(Boolean).length < slot.choose);
+    const missing = option.categorySlots
+      .map((slot) => ({ slot, left: slot.choose - (picks[slot.pathKey] ?? []).filter(Boolean).length }))
+      .filter(({ left }) => left > 0);
     if (!missing.length) return compareLoadouts(loadout, loadoutFor({ ...groupChoice, [group.key]: option.key }, picks));
     const known = option.fixedGrants.filter(({ index }) => equipmentTraits(itemsByIndex[index]))
       .map(({ index, name }) => ({ id: index, label: translate(index, name), text: equipmentTraits(itemsByIndex[index]) }));
-    return [...known, ...missing.map((slot) => ({
-      id: slot.pathKey, label: 'Falta elegir', text: itemQuantity(translate(slot.categoryIndex, slot.categoryName), slot.choose),
+    return [...known, ...missing.map(({ slot, left }) => ({
+      id: slot.pathKey, label: 'Falta elegir', text: itemQuantity(translate(slot.categoryIndex, slot.categoryName), left),
     }))];
   }
 

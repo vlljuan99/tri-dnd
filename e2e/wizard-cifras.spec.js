@@ -134,13 +134,20 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
 
     await pair.focus();
     await page.keyboard.press('ArrowUp');
+    // Solo cabe un arma: se conserva la primera y se avisa de la que sobra (#55)
+    const change = page.getByRole('dialog', { name: /^¿Cambiar a/ });
+    await expect(change).toContainText('Espada larga');
+    await expect(change).not.toContainText('Espadón ·');
+    await change.getByRole('button', { name: 'Aplicar cambio' }).press('Enter');
     await expect(guarded).toBeChecked();
+    await expect(slots.first().getByRole('button', { name: /Espadón/ })).toHaveAttribute('aria-pressed', 'true');
     await slots.first().getByRole('button', { name: /Espada larga/ }).press('Enter');
     await expect(loadout).toContainText('Mano secundaria: Escudo');
     await expect(loadout).toContainText('Defensa: CA 18');
     await expect(loadout).toContainText('Acción: Espada larga +4 · 1d8+2 cortante');
     await expect(backpack).not.toContainText('Escudo');
-    await expect(pair).toHaveAccessibleDescription(/Defensa: CA 18 → 16 Manos: Espadón \(a dos manos\) Acción: Espadón \+4 · 2d6\+2 cortante A la mochila: Espada larga/);
+    // La espada elegida pasaría a la pareja: solo queda otra por elegir
+    await expect(pair).toHaveAccessibleDescription('Falta elegir: Armas marciales');
     if (process.env.CAPTURAS) await page.screenshot({ path: `${process.env.CAPTURAS}/equipo-${viewport.width}.png`, fullPage: true });
 
     // Un arma a dos manos con escudo: el escudo no se pierde, se guarda

@@ -109,7 +109,9 @@ test('en el móvil se alternan guerrero y mago con el teclado sin perder la sele
   await expect(dialog.getByText('120 pies · Saeta de fuego')).toBeVisible();
   await second.getByLabel('Especie').selectOption('elf');
   await expect(wizard).toContainText('Elfo');
-  // Lo de hoy y lo que llegará van en apartados distintos
+  // Lo de hoy y lo que llegará van en apartados distintos. Los rasgos llegan después que la especie.
+  await expect(dialog.getByText('Rasgo inicial de Mago')).toBeVisible();
+  await expect(dialog.getByText('Rasgo futuro de Mago')).toBeVisible();
   const order = await dialog.locator('.compare-grid').evaluate((grid) => {
     const at = (text) => grid.innerText.indexOf(text);
     return [at('Rasgo inicial de Mago'), at('Más adelante'), at('Rasgo futuro de Mago')];
