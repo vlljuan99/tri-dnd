@@ -192,8 +192,7 @@ charactersRouter.get('/:id', (req, res) => {
 });
 
 // Preguntas de interpretación y qué comparte el personaje (issues #61 y #82).
-// Solo para su dueño: los demás, DM incluido, reciben lo elegido en la ficha y
-// en la hoja de grupo.
+// Solo para su dueño: los demás reciben lo elegido en la ficha y en la hoja de grupo.
 charactersRouter.get('/:id/presentacion', (req, res) => {
   const row = ownedPj(req, res);
   if (row) res.json(ownPresentation(row));

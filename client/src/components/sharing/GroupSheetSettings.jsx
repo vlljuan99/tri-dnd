@@ -42,7 +42,7 @@ export default function GroupSheetSettings({ characterId, version, flush }) {
   return (
     <div className="sharing">
       <p className="sharing-hint">
-        Marca lo que verán los demás en tu campaña. Lo que no marques no lo ve nadie, tampoco el DM. Si dejas la campaña, se desmarca todo.
+        Marca lo que verán tus compañeros de campaña. El DM ya ve todas tus competencias en la ficha. Si dejas la campaña, se desmarca todo.
       </p>
       {error && <LoadError message={error} retry={retry} />}
       {data ? <Choices characterId={characterId} data={data} /> : !error && <p className="sharing-status">Cargando…</p>}

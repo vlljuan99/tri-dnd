@@ -115,6 +115,7 @@ test('un compañero solo ve lo elegido y lo pierde en vivo al revocar', async ({
     }
     await fits(mine);
     await expect(group).not.toContainText('Herramientas de ladrón');
+    await expect(mine.getByText('El DM ya ve todas tus competencias')).toBeVisible();
 
     // La ficha ajena enseña lo mismo, y nada de lo no elegido.
     const sheet = await mate.newPage();
@@ -123,10 +124,24 @@ test('un compañero solo ve lo elegido y lo pierde en vivo al revocar', async ({
     await expect(panel).toContainText('Dracónico');
     await expect(panel).not.toContainText('Perspicacia');
 
-    // El DM recibe exactamente lo mismo que los demás.
-    const forDm = await (await dm.request.get(`/api/characters/${heroId}`)).text();
-    expect(forDm).toContain(TEMOR);
-    for (const text of [DEUDA, 'insight', 'Herramientas de ladrón']) expect(forDm).not.toContain(text);
+    // El DM ve todas las competencias con su bonificador, sin poder tocarlas.
+    const table = await dm.newPage();
+    await table.goto(`/personajes/${heroId}?seccion=habilidades`);
+    const skills = table.getByRole('tabpanel', { name: 'Habilidades' });
+    for (const [name, bonus] of [['Perspicacia', '+3'], ['Sigilo', '+5'], ['Percepción', '+1']]) {
+      await expect(skills.getByRole('listitem').filter({ hasText: name })).toContainText(bonus);
+    }
+    await expect(skills.getByRole('checkbox', { name: 'Competencia en Perspicacia' })).toBeChecked();
+    await expect(skills.getByRole('checkbox', { name: 'Competencia en Perspicacia' })).toBeDisabled();
+    await expect(skills.getByText('Herramientas de ladrón', { exact: true })).toBeVisible();
+    await expect(skills.getByRole('button', { name: /^(Quitar|Añadir)/ })).toHaveCount(0);
+    await expect(skills.getByRole('heading', { name: 'Hoja de grupo' })).toHaveCount(0);
+    await table.setViewportSize({ width: 390, height: 844 });
+    await fits(table);
+    // De las respuestas, solo la compartida.
+    await table.getByRole('tab', { name: 'Historia' }).click();
+    await expect(table.getByRole('tabpanel', { name: 'Historia' })).toContainText(TEMOR);
+    expect(await (await dm.request.get(`/api/characters/${heroId}`)).text()).not.toContain(DEUDA);
 
     // Revocar lo borra de las dos vistas sin recargar.
     await mine.getByRole('checkbox', { name: 'Dracónico', exact: true }).uncheck();

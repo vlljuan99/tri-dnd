@@ -49,7 +49,7 @@ test('omitir todas las preguntas deja terminar el personaje y no comparte nada',
   assert.deepEqual(own.options.tools.map(({ name }) => name), ['Herramientas de ladrón']);
   assert.deepEqual(own.options.strengths.map(({ name }) => name), ['Sigilo', 'Percepción']);
 
-  for (const viewer of ['dm', 'companera', 'extrana']) {
+  for (const viewer of ['companera', 'extrana']) {
     const { character } = (await as[viewer]('GET', `/characters/${id}`)).body;
     without(character, PRIVATE);
     assert.deepEqual(character.skill_proficiencies, []);
@@ -95,7 +95,8 @@ test('lo privado no viaja por ninguna respuesta ni por el socket de otro usuario
     for (const path of [...open, ...(viewer === 'dm' ? onlyDm : [])]) {
       const response = await as[viewer]('GET', path);
       assert.equal(response.status, 200, `${viewer} ${path}`);
-      without(response.body, PRIVATE);
+      // En la ficha, el DM ve las competencias pero no las respuestas.
+      without(response.body, viewer === 'dm' && path === `/characters/${id}` ? ['SECRETO', 'thieves-tools'] : PRIVATE);
     }
     assert.equal((await as[viewer]('GET', url(id))).status, 403);
     assert.equal((await as[viewer]('PUT', url(id), { shared: { answers: ['deudas'] } })).status, 403);
@@ -121,8 +122,9 @@ test('solo sale lo elegido, revocar avisa y lo retira de cada respuesta', () => 
     const [group, sheet] = await read(viewer);
     assert.deepEqual(group.answers, [{ key: 'temores', question: '¿Qué temes?', answer: 'SECRETO-TEMOR' }]);
     assert.deepEqual([group.languages, group.tools, group.strengths], [['Dracónico'], ['Herramientas de ladrón'], ['Sigilo']]);
-    assert.deepEqual(sheet.skill_proficiencies, ['stealth']);
-    without([group, sheet], ['SECRETO-DEUDA', 'SECRETO-MOTIVO', 'Élfico', 'perception', 'Percepción']);
+    without([group, sheet], ['SECRETO-DEUDA', 'SECRETO-MOTIVO']);
+    without(viewer === 'dm' ? group : [group, sheet], ['Élfico', 'perception', 'Percepción']);
+    assert.deepEqual(sheet.skill_proficiencies, viewer === 'dm' ? ['stealth', 'perception'] : ['stealth']);
   }
   // Quien no está en la campaña no recibe ni lo compartido.
   without((await as.extrana('GET', `/characters/${id}`)).body, PRIVATE);
@@ -149,6 +151,45 @@ test('solo sale lo elegido, revocar avisa y lo retira de cada respuesta', () => 
   await as.duena('PUT', url(id), { answers: { deudas: '  ' } });
   await as.duena('PUT', url(id), { answers: { deudas: 'SECRETO-DEUDA' } });
   without(await read(), PRIVATE);
+}));
+
+test('las competencias completas son para el DM actual, no para compañeros, ajenos ni DM anteriores', () => setup(async ({ as, id, campaignId }) => {
+  await as.duena('PUT', url(id), { answers });
+  await as.duena('PUT', `/characters/${id}`, { status: 'complete', wizard_data: {
+    baseAbilities: { str: 10 }, appliedRaceSkillProficiencies: ['perception'], otherProficiencyChoices: { 0: ['thieves-tools'] },
+  } });
+  // La extraña dirige otra campaña: aquí sigue siendo ajena.
+  const { campaign: other } = (await as.extrana('POST', '/campaigns', { campaignType: 'escaramuza' })).body;
+  const sheet = async (viewer) => (await as[viewer]('GET', `/characters/${id}`)).body.character;
+  const complete = async (viewer) => {
+    const seen = await sheet(viewer);
+    assert.equal(seen.all_proficiencies, true, viewer);
+    assert.deepEqual(seen.skill_proficiencies, ['stealth', 'perception']);
+    assert.deepEqual(seen.other_proficiencies, ['Herramientas de ladrón', 'Dracónico']);
+    assert.deepEqual(seen.wizard_data, { baseAbilities: { str: 10 }, appliedRaceSkillProficiencies: ['perception'] });
+    assert.deepEqual(seen.presentation.answers, []);
+    without(seen, ['SECRETO']);
+  };
+  const trimmed = async (viewer) => {
+    const seen = await sheet(viewer);
+    assert.equal(seen.all_proficiencies, false, viewer);
+    assert.deepEqual([seen.skill_proficiencies, seen.other_proficiencies], [[], []]);
+    assert.deepEqual(seen.wizard_data, { baseAbilities: { str: 10 } });
+    without(seen, PRIVATE);
+  };
+  await complete('dm');
+  await trimmed('companera');
+  await trimmed('extrana');
+  // La hoja de grupo no cambia para el DM: solo lo elegido.
+  without((await as.dm('GET', `/campaigns/${campaignId}/hoja-de-grupo`)).body, PRIVATE);
+
+  // Al cambiar de campaña, quien la dirigía pasa a ser ajeno.
+  await as.duena('POST', '/campaigns/join', { code: other.inviteCode });
+  assert.equal((await as.duena('PUT', `/characters/${id}`, { campaign_id: other.id })).status, 200);
+  await complete('extrana');
+  await trimmed('dm');
+  await as.duena('PUT', `/characters/${id}`, { campaign_id: null });
+  await trimmed('extrana');
 }));
 
 test('dejar la campaña desmarca lo compartido y conserva las respuestas', () => setup(async ({ server, cookies, db, as, id, campaignId }) => {

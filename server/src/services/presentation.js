@@ -1,5 +1,6 @@
 // Presentación de un personaje (issues #61 y #82): qué enseña cada jugador a los
-// compañeros de su campaña. Todo nace privado, también para el DM.
+// compañeros de su campaña. Todo nace privado. El DM ve además las competencias en
+// la ficha, porque dirige con ellas, pero no las respuestas.
 //
 // Vive en su propia tabla y no en `characters`: ninguna consulta de fichas, copia
 // de ensayo o difusión puede arrastrarlo. Hacia otros usuarios solo sale por
@@ -140,16 +141,33 @@ export function savePresentation(character, { answers = {}, shared = {} } = {}) 
 // desglose de características. El resto de `wizard_data` son elecciones privadas.
 const PUBLIC_WIZARD_DATA = ['baseAbilities', 'raceAbilityChoice', 'abilityImprovements'];
 
-/** Recorta una ficha ya serializada para quien no es su dueño, DM incluido. */
+/** Quien dirige ahora la campaña del personaje; no vale haberla dirigido antes. */
+function isCurrentDm(character, userId) {
+  return Boolean(character.campaign_id && db
+    .prepare('SELECT 1 FROM campaigns WHERE id = ? AND dm_user_id = ?').get(character.campaign_id, userId));
+}
+
+/**
+ * Recorta una ficha ya serializada para quien no es su dueño.
+ * `all_proficiencies` dice si lleva todas las competencias (DM) o solo las compartidas.
+ */
 export function redactSheet(sheet, character, viewerId) {
+  const dm = isCurrentDm(character, viewerId);
   const shown = canSeePresentation(character, viewerId) ? publicPresentation(character) : null;
-  return {
+  // El DM necesita saber qué habilidades puso la especie para no sumarlas de más.
+  const wizardKeys = dm ? [...PUBLIC_WIZARD_DATA, 'appliedRaceSkillProficiencies'] : PUBLIC_WIZARD_DATA;
+  const redacted = {
     ...sheet,
-    wizard_data: Object.fromEntries(PUBLIC_WIZARD_DATA.filter((key) => key in sheet.wizard_data)
+    all_proficiencies: dm,
+    wizard_data: Object.fromEntries(wizardKeys.filter((key) => key in sheet.wizard_data)
       .map((key) => [key, sheet.wizard_data[key]])),
+    presentation: shown,
+  };
+  if (dm) return redacted;
+  return {
+    ...redacted,
     skill_proficiencies: shown ? sheet.skill_proficiencies.filter((index) => shown.strengths.includes(SKILLS[index]?.name ?? index)) : [],
     other_proficiencies: shown ? [...shown.languages, ...shown.tools] : [],
-    presentation: shown,
   };
 }
 

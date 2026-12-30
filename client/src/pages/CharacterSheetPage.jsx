@@ -344,8 +344,10 @@ export default function CharacterSheetPage() {
     return <div className="character-sheet min-h-full bg-night-950 p-6 text-bone/60">Cargando ficha…</div>;
   }
 
-  // De un compañero solo se enseña lo que comparte, aunque se deduzca de su raza.
-  const automaticRaceSkills = editable ? raceAutomaticSkills(raceDetail) : [];
+  // El servidor dice si llegan todas las competencias (su dueño y el DM). De un
+  // compañero solo se enseña lo que comparte, aunque se deduzca de su raza.
+  const seesProficiencies = editable || char.all_proficiencies;
+  const automaticRaceSkills = seesProficiencies ? raceAutomaticSkills(raceDetail) : [];
   const effectiveSkills = mergeAutomaticSkills(
     char.skill_proficiencies,
     char.wizard_data.appliedRaceSkillProficiencies ?? [],
@@ -702,8 +704,8 @@ export default function CharacterSheetPage() {
           </SheetPanel>
 
           <SheetPanel id="habilidades" active={tab}>
-            {ro && <Card title="Hoja de grupo"><SharedPresentation presentation={char.presentation} only="traits" /></Card>}
-            {!ro && <Card title="Habilidades">
+            {!seesProficiencies && <Card title="Hoja de grupo"><SharedPresentation presentation={char.presentation} only="traits" /></Card>}
+            {seesProficiencies && <Card title="Habilidades">
               <ul className="sheet-checks">
                 {SKILLS.map((sk) => {
                   const bonus = skillBonus(rulesChar, sk);
@@ -744,7 +746,7 @@ export default function CharacterSheetPage() {
                 })}
               </ul>
             </Card>}
-            {!ro && (
+            {seesProficiencies && (char.other_proficiencies.length > 0 || !ro) && (
               <Card title="Otras competencias">
                 {char.other_proficiencies.length === 0 && (
                   <p className="text-sm text-bone/50">Sin herramientas, idiomas u otras competencias registradas.</p>

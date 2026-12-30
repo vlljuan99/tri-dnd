@@ -58,7 +58,7 @@ export default function InterpretationQuestions({ characterId, version, flush })
   return (
     <div className="sharing">
       <p className="sharing-hint">
-        Puedes dejarlas en blanco. Nadie más lee lo que no compartas, tampoco el DM.
+        Puedes dejarlas en blanco. Nadie lee las respuestas que no compartas, tampoco el DM.
       </p>
       {error && <LoadError message={error} retry={retry} />}
       {data ? <Questions characterId={characterId} data={data} /> : !error && <p className="sharing-status">Cargando…</p>}
