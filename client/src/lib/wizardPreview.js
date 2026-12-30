@@ -71,9 +71,15 @@ export function deriveWizardPreview(character, context = {}) {
 /** Deltas legibles también para el cajón compacto del móvil. */
 export function wizardPreviewDeltas(before, after) {
   const changes = [];
-  for (const { key, short } of ABILITIES) {
-    const delta = after.abilities[key] - before.abilities[key];
-    if (delta) changes.push(`${formatModifier(delta)} ${short}`);
+  const changed = ABILITIES.filter(({ key }) => after.abilities[key] !== before.abilities[key]);
+  for (const { key, short } of changed) {
+    changes.push(`${formatModifier(after.abilities[key] - before.abilities[key])} ${short}`);
+  }
+  // Con una sola característica cabe decir si el modificador se mueve.
+  if (changed.length === 1) {
+    const [{ key, short }] = changed;
+    const [from, to] = [before, after].map(({ abilities }) => formatModifier(abilityModifier(abilities[key])));
+    changes.push(from === to ? `Mod. ${short} sigue en ${to}` : `Mod. ${short} ${from} → ${to}`);
   }
   for (const [key, label] of [['hp', 'PG'], ['ac', 'CA'], ['speed', 'Velocidad']]) {
     if (before[key] !== after[key]) changes.push(`${label} ${after[key]}${key === 'speed' ? ' pies' : ''}`);
