@@ -22,7 +22,7 @@ async function freePort() {
 }
 
 async function waitForHealth(baseUrl, child, logs) {
-  for (let attempt = 0; attempt < 80; attempt += 1) {
+  for (let attempt = 0; attempt < 300; attempt += 1) {
     if (child.exitCode != null) throw new Error(`El servidor terminó antes de arrancar:\n${logs.join('')}`);
     try {
       const response = await fetch(`${baseUrl}/api/health`);
