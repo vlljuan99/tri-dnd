@@ -2,16 +2,18 @@ import { useEffect, useMemo, useState } from 'react';
 import { api } from '../../api.js';
 import { srdCampaignPath } from '../../lib/srdCampaign.js';
 import { parseStartingEquipment, partLabel } from '../../lib/wizard.js';
-import { buildWizardEquipment } from '../../lib/wizardPreview.js';
+import { buildWizardEquipment, deriveWizardPreview, previewCharacter } from '../../lib/wizardPreview.js';
+import { compareLoadouts, describeLoadout, equipmentTraits, itemQuantity } from '../../lib/wizardLoadout.js';
 import StatTooltip from '../StatTooltip.jsx';
 import HelpBlock from './HelpBlock.jsx';
+import EquipmentLoadout, { LoadoutChanges } from './EquipmentLoadout.jsx';
 
 // Paso «Equipo» (Fase A de la rebanada vertical): construye el inventario a
 // partir de `starting_equipment`/`starting_equipment_options` de la clase.
 // Es el único camino de equipo inicial — nada de oro ni compra libre todavía
 // (ver docs/VERTICAL-SLICE.md, Fase A).
 
-export default function StepEquipo({ char, patch, classDetail, errors, onPreview }) {
+export default function StepEquipo({ char, patch, classDetail, raceDetail, errors, onPreview }) {
   const { fixed, groups } = useMemo(() => parseStartingEquipment(classDetail), [classDetail]);
   const [itemsByIndex, setItemsByIndex] = useState({});
   const [categoryMembers, setCategoryMembers] = useState({});
@@ -134,6 +136,21 @@ export default function StepEquipo({ char, patch, classDetail, errors, onPreview
     onPreview?.({ label: translate(entry.index, entry.name), fields: equipmentPatch(groupChoice, picksWith(slot.pathKey, i, entry.index)) });
   }
 
+  const loadoutFor = (nextGroups, nextPicks) => describeLoadout(deriveWizardPreview(
+    previewCharacter(char, { inventory: equipmentFor(nextGroups, nextPicks).inventory }), { classDetail, raceDetail },
+  ));
+
+  /** Qué cambia con esta opción; si aún falta elegir un objeto, solo lo que ya se sabe. */
+  function optionChanges(group, option) {
+    const missing = option.categorySlots.filter((slot) => (categoryPicks[slot.pathKey] ?? []).filter(Boolean).length < slot.choose);
+    if (!missing.length) return compareLoadouts(loadout, loadoutFor({ ...groupChoice, [group.key]: option.key }, categoryPicks));
+    const known = option.fixedGrants.filter(({ index }) => equipmentTraits(itemsByIndex[index]))
+      .map(({ index, name }) => ({ id: index, label: translate(index, name), text: equipmentTraits(itemsByIndex[index]) }));
+    return [...known, ...missing.map((slot) => ({
+      id: slot.pathKey, label: 'Falta elegir', text: itemQuantity(translate(slot.categoryIndex, slot.categoryName), slot.choose),
+    }))];
+  }
+
   // Nombre en español de un objeto o categoría del compendio, con el nombre
   // inglés de la clase como último recurso (entradas aún sin traducir).
   const translate = (index, fallback) => itemsByIndex[index]?.name ?? categoryNames[index] ?? fallback;
@@ -144,6 +161,8 @@ export default function StepEquipo({ char, patch, classDetail, errors, onPreview
   if (loadError) return <p className="text-sm text-blood">{loadError}</p>;
   if (loading) return <p className="text-sm text-bone/50">Cargando opciones de equipo…</p>;
 
+  const loadout = loadoutFor(groupChoice, categoryPicks);
+
   return (
     <div className="min-w-0 space-y-5">
       <p className="text-sm text-bone/70">
@@ -153,7 +172,7 @@ export default function StepEquipo({ char, patch, classDetail, errors, onPreview
 
       {fixed.length > 0 && (
         <div className="rounded-xl border border-gold/15 bg-gold/5 p-4">
-          <p className="mb-2 text-[10px] uppercase tracking-[0.18em] text-gold/75">Ya está en tu mochila</p>
+          <p className="mb-2 text-[10px] uppercase tracking-[0.18em] text-gold/75">Incluido con tu clase</p>
           <ul className="flex flex-wrap gap-2 text-xs text-bone/80">
             {fixed.map((f) => (
               <li key={f.index} className="rounded-md border border-gold/15 bg-night-950/40 px-2 py-1">
@@ -175,6 +194,7 @@ export default function StepEquipo({ char, patch, classDetail, errors, onPreview
           <div className="space-y-2">
             {group.options.map((option) => {
               const checked = groupChoice[group.key] === option.key;
+              const changesId = `${option.key}-cambios`;
               return (
                 <div
                   key={option.key}
@@ -187,6 +207,7 @@ export default function StepEquipo({ char, patch, classDetail, errors, onPreview
                       type="radio"
                       name={group.key}
                       checked={checked}
+                      aria-describedby={checked ? undefined : changesId}
                       onChange={() => chooseOption(group, option.key)}
                       onFocus={() => previewOption(group, option)}
                       onBlur={() => onPreview?.(null)}
@@ -194,13 +215,14 @@ export default function StepEquipo({ char, patch, classDetail, errors, onPreview
                     />
                     <span className="min-w-0 break-words">{partLabel(option.part, translate)}</span>
                   </label>
+                  {!checked && <LoadoutChanges id={changesId} changes={optionChanges(group, option)} className="mt-2 pl-6" />}
                   {checked &&
                     option.categorySlots.map((slot) => (
                       <div key={slot.pathKey} className="mt-3 min-w-0 space-y-3">
                         {Array.from({ length: slot.choose }).map((_, i) => (
                           <div key={i}>
                             <p id={`${slot.pathKey}-${i}`} className="mb-2 text-[11px] text-bone/60">{translate(slot.categoryIndex, slot.categoryName)}{slot.choose > 1 ? ` · ${i + 1} de ${slot.choose}` : ''}</p>
-                            <div role="group" aria-labelledby={`${slot.pathKey}-${i}`} className="grid max-h-60 grid-cols-1 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-2">
+                            <div role="group" aria-labelledby={`${slot.pathKey}-${i}`} className="grid max-h-60 grid-cols-1 gap-1.5 overflow-y-auto p-1.5 sm:grid-cols-2">
                               {(categoryMembers[slot.categoryIndex] ?? []).map((m) => {
                                 const entry = itemsByIndex[m.index];
                                 const selected = categoryPicks[slot.pathKey]?.[i] === m.index;
@@ -211,8 +233,9 @@ export default function StepEquipo({ char, patch, classDetail, errors, onPreview
                                     onFocus={() => previewItem(slot, i, m)} onBlur={() => onPreview?.(null)}
                                     className={`min-w-0 rounded-md border p-2 text-left text-xs transition-colors motion-reduce:transition-none ${selected ? 'border-gold bg-gold/15 text-gold' : 'border-bone/10 bg-night-950/60 text-bone/80 hover:border-gold/50'}`}>
                                     <span className="block break-words">{selected ? '✓ ' : ''}{entry?.name ?? m.name}</span>
-                                    {entry?.meta?.damage && <span className="mt-0.5 block font-mono text-[10px] text-bone/45">Daño {entry.meta.damage.dice}</span>}
-                                    {entry?.meta?.armorClass && <span className="mt-0.5 block text-[10px] text-bone/45">CA {entry.meta.armorClass.base}</span>}
+                                    {equipmentTraits(entry) && <span className="mt-0.5 block text-[11px] text-bone/60">{equipmentTraits(entry)}</span>}
+                                    {!selected && <LoadoutChanges className="mt-1" only={['defensa', 'mochila']}
+                                      changes={compareLoadouts(loadout, loadoutFor(groupChoice, picksWith(slot.pathKey, i, m.index)))} />}
                                   </button>
                                 );
                               })}
@@ -229,6 +252,8 @@ export default function StepEquipo({ char, patch, classDetail, errors, onPreview
           {errors.equipo && !groupChoice[group.key] && <p role="alert" className="mt-2 text-xs text-blood">Falta esta elección: tu clase te concede uno de estos conjuntos.</p>}
         </fieldset>
       ))}
+
+      <EquipmentLoadout loadout={loadout} />
 
       <p className="text-xs leading-relaxed text-bone/50">La <StatTooltip stat="ca">CA</StatTooltip> y los ataques se actualizan al elegir. En la ficha podrás ajustar qué empuñas y qué guardas en la mochila.</p>
 
