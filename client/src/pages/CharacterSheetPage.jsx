@@ -49,6 +49,7 @@ import { itemFinish, itemIcon, resolveSheetTab } from '../lib/sheetView.js';
 import HeroPanel from '../components/sheet/HeroPanel.jsx';
 import AbilityRow from '../components/sheet/AbilityRow.jsx';
 import EquipmentPanel from '../components/sheet/EquipmentPanel.jsx';
+import PocketSheet from '../components/sheet/PocketSheet.jsx';
 import { SheetPanel, SheetTabs } from '../components/sheet/SheetTabs.jsx';
 import { HudIcon } from '../features/tactical-map/icons/HudIcon.jsx';
 import { NightScene } from '../features/main-menu/GameArt.jsx';
@@ -163,10 +164,21 @@ export default function CharacterSheetPage() {
   const [tutorialOpen, setTutorialOpen] = useState(false);
   // La sección va en la URL para que recargar o compartir la ficha la conserve.
   const tab = resolveSheetTab(searchParams.get('seccion'));
+  const pocket = searchParams.get('vista') === 'bolsillo';
+
+  function togglePocket() {
+    setSearchParams((current) => {
+      const params = new URLSearchParams(current);
+      if (pocket) params.delete('vista');
+      else params.set('vista', 'bolsillo');
+      return params;
+    }, { replace: true });
+  }
 
   function openTab(next) {
     setSearchParams((current) => {
       const params = new URLSearchParams(current);
+      params.delete('vista');
       params.set('seccion', next);
       return params;
     }, { replace: true });
@@ -540,7 +552,8 @@ export default function CharacterSheetPage() {
           ← {returnTarget?.label ?? 'Personajes'}
         </Link>
         <div className="flex items-center gap-3">
-          <button type="button" onClick={() => setTutorialOpen(true)}>Ayuda</button>
+          <button type="button" onClick={togglePocket}>{pocket ? 'Ficha completa' : 'Ficha de bolsillo'}</button>
+          {!pocket && <button type="button" onClick={() => setTutorialOpen(true)}>Ayuda</button>}
           <span role="status" className={`text-sm ${saveState === 'error' ? 'text-blood' : 'text-bone/65'}`}>
             {editable ? saveLabels[saveState] : 'Solo lectura'}
           </span>
@@ -561,7 +574,14 @@ export default function CharacterSheetPage() {
         </div>
       )}
 
-      <div className="sheet-layout">
+      {pocket && (
+        <PocketSheet
+          char={char} rulesChar={rulesChar} armorClass={derivedAc} editable={editable} armorPenalty={armorPenalty}
+          lastRoll={lastRoll} patch={patch} flush={flush} reload={reload} setResources={setResources}
+          onRoll={onRoll} onCheck={rollCheck} onOpenGear={() => openTab('equipo')}
+        />
+      )}
+      <div className="sheet-layout" hidden={pocket}>
         <HeroPanel
           char={char}
           title={heroTitle}
@@ -593,7 +613,7 @@ export default function CharacterSheetPage() {
               Fuerza o Destreza, y no puedes lanzar conjuros mientras la lleves.
             </p>
           )}
-          {lastRoll && (
+          {lastRoll && !pocket && (
             <div className="sheet-roll"><RollCard roll={lastRoll} /></div>
           )}
 
