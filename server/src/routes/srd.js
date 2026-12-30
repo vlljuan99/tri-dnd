@@ -22,6 +22,7 @@ import { campaignDmForMember, visibleCustomOwnerIds } from '../services/customLi
 import { resolveCombatProficiencies } from '../services/classProficiencies.js';
 import { raceProficiencyChoices } from '../services/raceProficiencies.js';
 import { classLevel, classProgression } from '../services/classProgression.js';
+import { classResources } from '../rules/classFeatures.js';
 
 export const srdRouter = Router();
 srdRouter.use(requireAuth);
@@ -497,6 +498,22 @@ srdRouter.get('/classes/:index/niveles', (req, res) => {
     return res.status(404).json({ error: 'Esa clase no tiene progresión sincronizada' });
   }
   res.json({ levels });
+});
+
+// Usos de los recursos de una clase a un nivel, sin personaje de por medio: los
+// enseña el asistente al comparar. `car` es el Carisma, el único que influye.
+srdRouter.get('/classes/:index/recursos', (req, res) => {
+  const level = Number(req.query.nivel ?? 1);
+  const cha = Number(req.query.car ?? 10);
+  if (!Number.isInteger(level) || level < 1 || level > 20) {
+    return res.status(400).json({ error: 'El nivel debe estar entre 1 y 20' });
+  }
+  if (!Number.isInteger(cha) || cha < 1 || cha > 30) {
+    return res.status(400).json({ error: 'El Carisma debe estar entre 1 y 30' });
+  }
+  const resources = classResources(req.params.index, level, {}, { cha })
+    .map(({ key, label, max, unlimited, rest }) => ({ key, label, max, unlimited, rest }));
+  res.json({ resources });
 });
 
 // Detalle de una entrada, con datos completos del SRD o de la biblioteca propia

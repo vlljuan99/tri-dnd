@@ -23,6 +23,7 @@ import { recommendedSpells, spellChoiceLimits } from '../lib/spellChoices.js';
 import StepResumen from '../components/wizard/StepResumen.jsx';
 import StepCampana from '../components/wizard/StepCampana.jsx';
 import ChangePreview from '../components/wizard/ChangePreview.jsx';
+import CharacterComparison from '../components/wizard/CharacterComparison.jsx';
 import { useDraftChange } from '../components/wizard/useDraftChange.js';
 import { Crest, NightScene, Sigil } from '../features/main-menu/GameArt.jsx';
 import '../components/sheet/sheet.css';
@@ -96,6 +97,7 @@ export default function CharacterWizardPage() {
   const [randomNotice, setRandomNotice] = useState('');
   const [choicesLoading, setChoicesLoading] = useState(true);
   const [spellChoices, setSpellChoices] = useState(NO_SPELLS);
+  const [comparison, setComparison] = useState({ open: false, sides: null });
 
   const pendingRef = useRef({});
   const timerRef = useRef(null);
@@ -572,6 +574,8 @@ export default function CharacterWizardPage() {
             {randomNotice && <p role="status" className="mb-4 text-base text-gold">{randomNotice}</p>}
             {draftChange.undo && <p role="status" className="wizard-undo">Has cambiado a {draftChange.undo.label}.
               <button type="button" onClick={draftChange.undoLast} className="wizard-action">Deshacer</button></p>}
+            {['raza', 'clase'].includes(STEPS[step].id) && <button type="button" onClick={() => setComparison((value) => ({ ...value, open: true }))}
+              disabled={choicesLoading || randomBusy || !classes.length || !races.length} className="wizard-action wizard-compare-open">Comparar dos personajes</button>}
             <motion.div key={STEPS[step].id} initial={reducedMotion ? false : { opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}
               transition={{ duration: reducedMotion ? 0 : 0.22 }} ref={stepRef} className="wizard-step" data-step={STEPS[step].id}>
               <fieldset disabled={randomBusy || finishing} className="min-w-0 border-0 p-0">
@@ -605,6 +609,10 @@ export default function CharacterWizardPage() {
             : <button onClick={finish} disabled={finishing || randomBusy} className="wizard-action is-primary">{finishing ? 'Finalizando…' : 'Finalizar personaje'}</button>}
         </div>
       </div>
+      {comparison.open && <CharacterComparison char={char} classes={classes} races={races} classDetails={classDetails} raceDetails={raceDetails}
+        sides={comparison.sides} onSides={(sides) => setComparison((value) => ({ ...value, sides }))}
+        onClose={() => setComparison((value) => ({ ...value, open: false }))}
+        onTry={(change) => { setComparison((value) => ({ ...value, open: false })); draftChange.request({ change, review: true }); }} />}
       {draftChange.candidate && <ChangePreview char={char} candidate={draftChange.candidate} context={{ classDetails, raceDetails }}
         onApply={draftChange.apply} onCancel={draftChange.cancel} />}
       {previewOpen && <div className="fixed inset-0 z-40 flex items-end bg-black/70 lg:hidden" onClick={() => { setPreviewOpen(false); previewButtonRef.current?.focus(); }}>
