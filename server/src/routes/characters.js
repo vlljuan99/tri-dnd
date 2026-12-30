@@ -28,6 +28,7 @@ import { classLevel } from '../services/classProgression.js';
 import { spellChoiceLimits } from '../rules/spellChoices.js';
 import { chosenStyles } from '../rules/fightingStyles.js';
 import { fightingStyleError } from '../services/fightingStyles.js';
+import { originProficiencyError } from '../services/originProficiencies.js';
 import { healingSpellIndexes } from '../services/healing.js';
 import { resourcesFor } from '../services/classResources.js';
 import { rageActive, rageBonus } from '../services/rage.js';
@@ -618,6 +619,8 @@ charactersRouter.put('/:id', (req, res) => {
   if (plainUpdates.status === 'complete' && row.status !== 'complete' && row.kind !== 'boss') {
     const spellError = startingSpellsError({ ...row, ...plainUpdates });
     if (spellError) return res.status(400).json({ error: spellError });
+    const originError = originProficiencyError({ ...row, ...plainUpdates });
+    if (originError) return res.status(400).json({ error: originError });
   }
 
   // Estilo de combate: se valida al terminar la ficha y, ya terminada, cuando

@@ -3,6 +3,7 @@ import { parseProficiencyChoices, classAutoProficiencies } from '../../lib/wizar
 import StatTooltip from '../StatTooltip.jsx';
 import { CreatorCard, CreatorDetail, CreatorFeatures, CompendiumNames, useCompendiumNames } from './CreatorSelection.jsx';
 import HelpBlock from './HelpBlock.jsx';
+import { composeOrigins } from '../../lib/origins.js';
 import { FightingStyleOptions } from '../FightingStyle.jsx';
 import { fightingStyleSlots, withStyle } from '../../lib/fightingStyles.js';
 
@@ -39,15 +40,13 @@ export default function StepClase({ char, patch, classes, classDetails, errors, 
   const proficiencyNames = useCompendiumNames('proficiencies', char.campaign_id);
 
   // Cambiar de clase vacía las elecciones que dependían de la anterior
-  // (habilidades, herramientas, equipo); las de especie se conservan.
+  // (habilidades, herramientas, equipo); las de especie y trasfondo se conservan.
   function classFields(index) {
-    const raceSkills = char.wizard_data.appliedRaceSkillProficiencies ?? [];
     return {
       class_index: index,
-      skill_proficiencies: raceSkills,
       other_proficiencies: [],
       inventory: [],
-      wizard_data: { ...char.wizard_data, otherProficiencyChoices: {}, equipmentGroupChoice: {}, equipmentCategoryPicks: {}, appliedEquipmentSignature: null, fightingStyles: [] },
+      ...composeOrigins(char, { classSkills: [], wizard: { otherProficiencyChoices: {}, equipmentGroupChoice: {}, equipmentCategoryPicks: {}, appliedEquipmentSignature: null, fightingStyles: [] } }),
     };
   }
 

@@ -3,8 +3,10 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { motion, useReducedMotion } from 'framer-motion';
 import { api } from '../api.js';
 import { useDialog } from '../hooks/useDialog.jsx';
-import { applyRacialBonuses, mergeAutomaticSkills, raceAutomaticSkills, restoreWizardDraft, randomBuild, parseStartingEquipment } from '../lib/wizard.js';
+import { applyRacialBonuses, restoreWizardDraft, randomBuild, parseStartingEquipment } from '../lib/wizard.js';
 import { deriveWizardPreview, wizardPreviewDeltas, previewCharacter, buildWizardEquipment } from '../lib/wizardPreview.js';
+import { reconcileOrigins } from '../lib/origins.js';
+import { useCompendiumNames } from '../components/wizard/CreatorSelection.jsx';
 import { resolveCharacterReturn } from '../lib/characterReturn.js';
 import { srdCampaignPath } from '../lib/srdCampaign.js';
 import { uploadCharacterAvatar } from '../lib/characterAvatar.js';
@@ -40,7 +42,7 @@ const STEPS = [
     id: 'competencias',
     label: 'Competencias',
     Component: StepCompetencias,
-    validate: (char, ctx) => validateCompetencias(char, ctx.classDetail),
+    validate: (char, ctx) => validateCompetencias(char, ctx.classDetail, ctx.raceDetail),
   },
   {
     id: 'equipo',
@@ -319,21 +321,15 @@ export default function CharacterWizardPage() {
     }
   }, [char?.wizard_data?.baseAbilities, char?.wizard_data?.raceAbilityChoice, char?.race_index, raceDetails, patch]);
 
+  // Habilidades, idiomas y herramientas: lo automático de la especie y nada repetido
+  const proficiencyNames = useCompendiumNames('proficiencies', char?.campaign_id);
   useEffect(() => {
-    if (!char?.race_index) return;
-    const detail = raceDetails[char.race_index];
-    if (!detail) return;
-    const previous = char.wizard_data.appliedRaceSkillProficiencies ?? [];
-    const next = raceAutomaticSkills(detail);
-    const merged = mergeAutomaticSkills(char.skill_proficiencies, previous, next);
-    if (JSON.stringify(merged) === JSON.stringify(char.skill_proficiencies) && JSON.stringify(previous) === JSON.stringify(next)) {
-      return;
-    }
-    patch({
-      skill_proficiencies: merged,
-      wizard_data: { ...char.wizard_data, appliedRaceSkillProficiencies: next },
+    if (!char) return;
+    const fields = reconcileOrigins(char, {
+      raceDetail: raceDetails[char.race_index], classDetail: classDetails[char.class_index], names: proficiencyNames,
     });
-  }, [char?.race_index, char?.skill_proficiencies, char?.wizard_data, raceDetails, patch]);
+    if (fields) patch(fields);
+  }, [char, raceDetails, classDetails, proficiencyNames, patch]);
 
   const classDetail = char?.class_index ? classDetails[char.class_index] ?? null : null;
   const raceDetail = char?.race_index ? raceDetails[char.race_index] ?? null : null;

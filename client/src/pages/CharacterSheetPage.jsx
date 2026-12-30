@@ -46,6 +46,8 @@ import {
   raceAutomaticSkills,
   racialAbilityBonuses,
 } from '../lib/wizard.js';
+import OriginBreakdown from '../components/OriginBreakdown.jsx';
+import { origins, raceGroups } from '../lib/origins.js';
 import { computeArmorClass, equipItem, inventoryItemFromEntry } from '../lib/equipment.js';
 import { itemFinish, itemIcon, resolveSheetTab } from '../lib/sheetView.js';
 import HeroPanel from '../components/sheet/HeroPanel.jsx';
@@ -390,6 +392,9 @@ export default function CharacterSheetPage() {
     const detail = raceIndex ? raceDetails[raceIndex] : null;
     const previousAutomatic = char.wizard_data.appliedRaceSkillProficiencies ?? [];
     const nextAutomatic = raceAutomaticSkills(detail);
+    // Lo elegido por la especie anterior se va con ella.
+    const { raceSkills } = origins(char);
+    const oldTools = raceGroups(raceDetail).flatMap(({ options }) => options.filter(({ skill }) => !skill).map(({ name }) => name));
     const raceAbilityChoice = raceIndex === char.race_index
       ? char.wizard_data.raceAbilityChoice ?? []
       : [];
@@ -397,16 +402,19 @@ export default function CharacterSheetPage() {
       race_index: raceIndex,
       speed: detail?.speed ?? 30,
       skill_proficiencies: mergeAutomaticSkills(
-        char.skill_proficiencies,
+        char.skill_proficiencies.filter((key) => !raceSkills.includes(key)),
         previousAutomatic,
         nextAutomatic
       ),
+      other_proficiencies: char.other_proficiencies.filter((name) => !oldTools.includes(name)),
       ...(baseAbilities
         ? { abilities: applyRacialBonuses(baseAbilities, detail, raceAbilityChoice) }
         : {}),
       wizard_data: {
         ...char.wizard_data,
         raceAbilityChoice,
+        raceLanguageChoice: null,
+        raceProficiencyChoice: {},
         appliedRaceSkillProficiencies: nextAutomatic,
       },
     });
@@ -743,7 +751,7 @@ export default function CharacterSheetPage() {
             {(char.other_proficiencies.length > 0 || !ro) && (
               <Card title="Otras competencias">
                 {char.other_proficiencies.length === 0 && (
-                  <p className="text-sm text-bone/50">Sin herramientas, idiomas u otras competencias registradas.</p>
+                  <p className="text-sm text-bone/50">Aquí van las herramientas elegidas y lo que añadas a mano.</p>
                 )}
                 <div className="flex flex-wrap gap-1.5">
                   {char.other_proficiencies.map((p) => (
@@ -771,6 +779,12 @@ export default function CharacterSheetPage() {
                     </button>
                   </div>
                 )}
+              </Card>
+            )}
+
+            {char.kind !== 'boss' && (
+              <Card title="De dónde salen">
+                <OriginBreakdown char={char} raceDetail={raceDetail} classDetail={classDetail} />
               </Card>
             )}
 

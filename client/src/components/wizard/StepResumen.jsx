@@ -1,4 +1,4 @@
-import { ABILITIES, SKILLS, abilityModifier, formatModifier, estimateHitPoints, proficiencyBonus, CLASS_NAMES } from '../../lib/dnd.js';
+import { ABILITIES, abilityModifier, formatModifier, estimateHitPoints, proficiencyBonus, CLASS_NAMES } from '../../lib/dnd.js';
 import { computeArmorClass, SLOT_LABELS } from '../../lib/equipment.js';
 import { validateIdentidad } from './StepIdentidad.jsx';
 import { validateClase } from './StepClase.jsx';
@@ -8,6 +8,7 @@ import { validateCompetencias } from './StepCompetencias.jsx';
 import { validateEquipo } from './StepEquipo.jsx';
 import { validateConjuros } from './StepConjuros.jsx';
 import HelpBlock from './HelpBlock.jsx';
+import OriginBreakdown from '../OriginBreakdown.jsx';
 import { defenseStyleBonus, fightingStyleSlots } from '../../lib/fightingStyles.js';
 import StatTooltip from '../StatTooltip.jsx';
 
@@ -17,7 +18,7 @@ export function collectWarnings(char, classDetail, raceDetail = null, spellLimit
     validateRaza(char, raceDetail),
     validateClase(char, classDetail),
     validateCaracteristicas(char),
-    validateCompetencias(char, classDetail),
+    validateCompetencias(char, classDetail, raceDetail),
     validateConjuros(char, spellLimits),
     validateIdentidad(char),
   ];
@@ -30,6 +31,7 @@ export function collectWarnings(char, classDetail, raceDetail = null, spellLimit
   if (classDetail?.spellcasting && char.class_index?.startsWith('custom:')) {
     warnings.push('Tu clase lanza hechizos: elige los trucos y hechizos desde la ficha.');
   }
+  if (classDetail && !char.wizard_data.background?.index) warnings.push('No has elegido trasfondo: te daría dos habilidades y dos idiomas o herramientas más.');
   const dup = char.skill_proficiencies.filter((v, i, arr) => arr.indexOf(v) !== i);
   if (dup.length > 0) warnings.push('Hay competencias duplicadas en las habilidades elegidas.');
   return warnings;
@@ -44,7 +46,7 @@ export default function StepResumen({ char, classDetail, raceDetail, classDispla
     validateRaza(char, raceDetail),
     validateClase(char, classDetail),
     validateCaracteristicas(char),
-    validateCompetencias(char, classDetail),
+    validateCompetencias(char, classDetail, raceDetail),
     validateEquipo(char, classDetail),
     validateConjuros(char, spellLimits),
     validateIdentidad(char),
@@ -115,24 +117,10 @@ export default function StepResumen({ char, classDetail, raceDetail, classDispla
         </div>
       )}
 
-      {char.skill_proficiencies.length > 0 && (
-        <div>
-          <p className="mb-1 text-xs uppercase tracking-wider text-bone/50">Habilidades</p>
-          {/* En la ficha se guarda el índice del SRD ('athletics'); aquí se
-              enseña el nombre en español, como en el paso de competencias. */}
-          <p className="text-sm text-bone/70">
-            {char.skill_proficiencies
-              .map((index) => SKILLS.find((skill) => skill.index === index)?.name ?? index)
-              .join(', ')}
-          </p>
-        </div>
-      )}
-      {char.other_proficiencies.length > 0 && (
-        <div>
-          <p className="mb-1 text-xs uppercase tracking-wider text-bone/50">Otras competencias</p>
-          <p className="text-sm text-bone/70">{char.other_proficiencies.join(', ')}</p>
-        </div>
-      )}
+      <div>
+        <p className="mb-1 text-xs uppercase tracking-wider text-bone/50">De dónde sale cada competencia</p>
+        <OriginBreakdown char={char} raceDetail={raceDetail} classDetail={classDetail} />
+      </div>
 
       {fightingStyleSlots(char, classDetail).filter(({ chosen }) => chosen).map(({ feature, chosen }) => (
         <div key={feature}>

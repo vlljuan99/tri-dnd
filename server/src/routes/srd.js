@@ -20,7 +20,7 @@ import {
 } from '../services/customLibrary.js';
 import { campaignDmForMember, visibleCustomOwnerIds } from '../services/customLibraryAccess.js';
 import { resolveCombatProficiencies } from '../services/classProficiencies.js';
-import { raceProficiencyChoices } from '../services/raceProficiencies.js';
+import { raceFixedProficiencies, raceProficiencyChoices } from '../services/raceProficiencies.js';
 import { fightingStyleSlots } from '../services/fightingStyles.js';
 import { classLevel, classProgression } from '../services/classProgression.js';
 
@@ -531,6 +531,7 @@ srdRouter.get('/:category/:idx', (req, res) => {
   }
   if (category === 'races' && entry.data) {
     entry.data.proficiency_choices_resolved = raceProficiencyChoices(entry.data);
+    entry.data.fixed_proficiencies_resolved = raceFixedProficiencies(entry.data);
   }
   res.json(entry);
 });
