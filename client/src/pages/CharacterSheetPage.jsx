@@ -24,6 +24,8 @@ import SpellBookFilters from '../components/SpellBookFilters.jsx';
 import SpellCast from '../components/SpellCast.jsx';
 import ClassResources from '../components/ClassResources.jsx';
 import SpellSlots from '../components/SpellSlots.jsx';
+import FightingStylePanel from '../components/FightingStyle.jsx';
+import { defenseStyleBonus, fightingStyleSlots } from '../lib/fightingStyles.js';
 import SrdPicker from '../components/SrdPicker.jsx';
 import { knownSpell } from '../lib/spellChoices.js';
 import RollCard from '../components/RollCard.jsx';
@@ -936,6 +938,11 @@ export default function CharacterSheetPage() {
           </SheetPanel>
 
           <SheetPanel id="historia" active={tab}>
+            {char.kind !== 'boss' && fightingStyleSlots(char, classDetail).length > 0 && (
+              <Card title="Estilo de combate">
+                <FightingStylePanel char={char} classDetail={classDetail} readOnly={ro} patch={patch} />
+              </Card>
+            )}
             <div className="grid gap-4 sm:grid-cols-2">
               <Card title="Rasgos y aptitudes">
                 {customFeatures.length > 0 && (
@@ -956,7 +963,7 @@ export default function CharacterSheetPage() {
                   disabled={ro}
                   onChange={(e) => patch({ features: e.target.value })}
                   rows={6}
-                  placeholder="Furia, Estilo de combate, Don de la suerte…"
+                  placeholder="Furia, Don de la suerte…"
                   className={`${inputClass} w-full text-sm`}
                 />
               </Card>
@@ -1063,6 +1070,7 @@ export default function CharacterSheetPage() {
                     <span className="rounded-sm border border-bone/10 bg-night-950 px-2 py-1.5 text-center font-mono text-bone">
                       {derivedAc}
                     </span>
+                    {char.ac_override == null && defenseStyleBonus(char) > 0 && <span className="text-[0.65rem] text-bone/60">Incluye +1 de Defensa.</span>}
                     {!ro && (
                       <label className="flex items-center gap-1 text-[0.65rem] text-bone/50">
                         <input

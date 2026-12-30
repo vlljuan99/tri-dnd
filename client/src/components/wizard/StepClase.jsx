@@ -3,6 +3,8 @@ import { parseProficiencyChoices, classAutoProficiencies } from '../../lib/wizar
 import StatTooltip from '../StatTooltip.jsx';
 import { CreatorCard, CreatorDetail, CreatorFeatures, CompendiumNames, useCompendiumNames } from './CreatorSelection.jsx';
 import HelpBlock from './HelpBlock.jsx';
+import { FightingStyleOptions } from '../FightingStyle.jsx';
+import { fightingStyleSlots, withStyle } from '../../lib/fightingStyles.js';
 
 function primaryAbility(index, detail) {
   // Reutilizamos la orientación editorial compartida; la característica de
@@ -45,9 +47,12 @@ export default function StepClase({ char, patch, classes, classDetails, errors, 
       skill_proficiencies: raceSkills,
       other_proficiencies: [],
       inventory: [],
-      wizard_data: { ...char.wizard_data, otherProficiencyChoices: {}, equipmentGroupChoice: {}, equipmentCategoryPicks: {}, appliedEquipmentSignature: null },
+      wizard_data: { ...char.wizard_data, otherProficiencyChoices: {}, equipmentGroupChoice: {}, equipmentCategoryPicks: {}, appliedEquipmentSignature: null, fightingStyles: [] },
     };
   }
+
+  const styleSlots = fightingStyleSlots(char, detail);
+  const styleFields = (position, index) => ({ wizard_data: { ...char.wizard_data, fightingStyles: withStyle(styleSlots, position, index) } });
 
   function selectClass(index) {
     onPreview?.(null);
@@ -118,6 +123,12 @@ export default function StepClase({ char, patch, classes, classDetails, errors, 
             )}
           </dl>
 
+          {styleSlots.map((slot, position) => (
+            <FightingStyleOptions key={slot.feature} slot={slot} error={errors.fightingStyle}
+              onChoose={(index) => patch(styleFields(position, index))}
+              onPreview={(option) => onPreview?.(option && { label: option.name, fields: styleFields(position, option.index) })} />
+          ))}
+
           <CreatorFeatures category="classes" index={char.class_index} detail={detail} campaignId={char.campaign_id} />
         </CreatorDetail>
       )}
@@ -134,5 +145,6 @@ export function validateClase(char, classDetail) {
   const errors = {};
   if (!char.class_index) errors.class_index = 'Elige una clase: fija tus puntos de golpe, tus salvaciones y las habilidades entre las que podrás elegir.';
   else if (classDetail === null) errors.class_index = 'Esta clase no está disponible en la campaña actual. Elige una de las clases que aparecen aquí.';
+  else if (fightingStyleSlots(char, classDetail).some(({ chosen }) => !chosen)) errors.fightingStyle = 'Elige tu estilo de combate: tu clase lo concede desde este nivel.';
   return errors;
 }

@@ -8,6 +8,7 @@ import { validateCompetencias } from './StepCompetencias.jsx';
 import { validateEquipo } from './StepEquipo.jsx';
 import { validateConjuros } from './StepConjuros.jsx';
 import HelpBlock from './HelpBlock.jsx';
+import { defenseStyleBonus, fightingStyleSlots } from '../../lib/fightingStyles.js';
 import StatTooltip from '../StatTooltip.jsx';
 
 export function collectWarnings(char, classDetail, raceDetail = null, spellLimits = null) {
@@ -96,7 +97,7 @@ export default function StepResumen({ char, classDetail, raceDetail, classDispla
         Puntos de golpe = dado de golpe de {classDisplayName ?? CLASS_NAMES[char.class_index] ?? 'tu clase'} + modificador
         de Constitución ({formatModifier(conMod)}), y un poco más por cada nivel adicional. Clase de
         armadura = 10 + modificador de Destreza ({formatModifier(dexMod)}) sin armadura, o la que
-        marque la armadura equipada en el paso de Equipo.
+        marque la armadura equipada en el paso de Equipo.{defenseStyleBonus(char) > 0 && ' Incluye +1 de tu estilo Defensa.'}
       </HelpBlock>
 
       {char.inventory.length > 0 && (
@@ -132,6 +133,13 @@ export default function StepResumen({ char, classDetail, raceDetail, classDispla
           <p className="text-sm text-bone/70">{char.other_proficiencies.join(', ')}</p>
         </div>
       )}
+
+      {fightingStyleSlots(char, classDetail).filter(({ chosen }) => chosen).map(({ feature, chosen }) => (
+        <div key={feature}>
+          <p className="mb-1 text-xs uppercase tracking-wider text-bone/50">Estilo de combate</p>
+          <p className="text-sm text-bone/70">{chosen.name} · {chosen.automatic ? 'lo calcula la app' : 'lo aplica la mesa'}</p>
+        </div>
+      ))}
 
       {char.spells?.known?.length > 0 && (
         <div>

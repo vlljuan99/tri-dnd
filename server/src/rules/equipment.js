@@ -3,6 +3,7 @@
 // equipada. Autoridad del servidor — el espejo del cliente vive en
 // client/src/lib/equipment.js y debe dar los mismos resultados.
 import { abilityModifier } from './abilities.js';
+import { defenseStyleBonus } from './fightingStyles.js';
 
 const SLOTS = new Set(['mano-principal', 'mano-secundaria', 'armadura', 'escudo']);
 const ARMOR_CATEGORIES = new Set(['Light', 'Medium', 'Heavy', 'Shield']);
@@ -117,7 +118,7 @@ export function inventoryItemFromEntry(entry, qty = 1) {
 
 /**
  * CA derivada: armadura equipada (+ tope de DES según su categoría) y escudo
- * equipado. `ac_override` (no NULL) fuerza un valor manual para lo que las
+ * equipado, y +1 del estilo de combate Defensa. `ac_override` (no NULL) fuerza un valor manual para lo que las
  * reglas todavía no cubren y tiene siempre la última palabra.
  */
 export function computeArmorClass(character) {
@@ -140,5 +141,5 @@ export function computeArmorClass(character) {
       : 0;
   }
   const shieldBonus = shieldItem && Number.isFinite(shieldItem.armor.base) ? shieldItem.armor.base : 0;
-  return Math.max(0, Math.min(40, base + dexBonus + shieldBonus));
+  return Math.max(0, Math.min(40, base + dexBonus + shieldBonus + defenseStyleBonus(character)));
 }

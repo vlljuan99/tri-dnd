@@ -26,6 +26,8 @@ import { progressionFor, saveProgressionPlan } from '../services/levelPlans.js';
 import { constitutionModifier, startingHitPoints } from '../rules/leveling.js';
 import { classLevel } from '../services/classProgression.js';
 import { spellChoiceLimits } from '../rules/spellChoices.js';
+import { chosenStyles } from '../rules/fightingStyles.js';
+import { fightingStyleError } from '../services/fightingStyles.js';
 import { healingSpellIndexes } from '../services/healing.js';
 import { resourcesFor } from '../services/classResources.js';
 import { rageActive, rageBonus } from '../services/rage.js';
@@ -618,6 +620,16 @@ charactersRouter.put('/:id', (req, res) => {
     if (spellError) return res.status(400).json({ error: spellError });
   }
 
+  // Estilo de combate: se valida al terminar la ficha y, ya terminada, cuando
+  // cambia. Uno antiguo que dejó de valer no impide guardar lo demás.
+  if (row.kind !== 'boss') {
+    const next = { ...row, ...plainUpdates };
+    const finishing = next.status === 'complete' && row.status !== 'complete';
+    const changed = String(chosenStyles(next)) !== String(chosenStyles(row));
+    const styleError = finishing || (changed && next.status === 'complete') ? fightingStyleError(next) : null;
+    if (styleError) return res.status(400).json({ error: styleError });
+  }
+
   // Competencia de armas/armaduras derivada (Fase B): la concede la clase, no
   // el cliente. El asistente las manda para poder pintarlas mientras rellena
   // la ficha, pero aquí se vuelven a resolver desde el compendio; si no, un
@@ -680,8 +692,10 @@ charactersRouter.put('/:id', (req, res) => {
 
   // CA derivada (Fase A): cualquier cambio que pueda afectarla se recalcula
   // en el servidor, nunca se confía en lo que mande el cliente.
-  if (row.kind !== 'boss' && ['inventory', 'abilities', 'ac_override'].some((k) => k in plainUpdates)) {
+  if (row.kind !== 'boss' && ['inventory', 'abilities', 'ac_override', 'class_index', 'wizard_data'].some((k) => k in plainUpdates)) {
     const computedAc = computeArmorClass({
+      ...row,
+      ...plainUpdates,
       abilities: plainUpdates.abilities ?? JSON.parse(row.abilities),
       inventory: plainUpdates.inventory ?? JSON.parse(row.inventory),
       ac_override: 'ac_override' in plainUpdates ? plainUpdates.ac_override : row.ac_override,

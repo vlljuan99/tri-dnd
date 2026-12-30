@@ -3,6 +3,7 @@
 // compendio SRD (clases/razas) a lo que ya calculan lib/dnd.js y lib/dice.js.
 import { rollDie } from './dice.js';
 import { ABILITIES, PRIMARY_ABILITY, SKILLS } from './dnd.js';
+import { fightingStyleSlots } from './fightingStyles.js';
 
 export const ABILITY_METHODS = [
   { id: 'array', name: 'Array estándar', desc: 'Reparte los valores 15, 14, 13, 12, 10 y 8 entre tus características.' },
@@ -473,6 +474,7 @@ export function randomBuild({ char = {}, classDetails = {}, raceDetails = {}, ca
       ...patch.wizard_data,
       ...startingEquipmentChoices({ classDetail, categoryMembers, rng }),
       appliedEquipmentSignature: null,
+      fightingStyles: fightingStyleSlots({ level: char.level }, selectedClass).map(({ options }) => options[Math.floor(rng() * options.length)].index),
     },
   };
 }
