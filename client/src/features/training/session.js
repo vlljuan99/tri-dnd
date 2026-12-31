@@ -3,7 +3,7 @@
 // del tablero y las de shared/turnRules.mjs; aquí solo se encadenan. `dice`
 // permite fijar las tiradas en las pruebas.
 import {
-  attacksPerAction, castingNotation, concentrationDC, resolveConcentrationSave, slotsFor, spellDamageParts, spellRays,
+  attacksPerAction, castingNotation, concentrationDC, resolveConcentrationSave, slotsFor, spellDamageEntries, spellDamageParts, spellRays,
   unarmedStrike, wearsArmor,
 } from '../../../../shared/turnRules.mjs';
 import {
@@ -345,7 +345,7 @@ export function previewCast(state, selection) {
     ? inside.has(cellKey(token.col, token.row))
     : token.col === selection.aim.x && token.row === selection.aim.y))
     .filter((token) => token.hp > 0 && (heals ? canBeHealed(token) : selection.area || token.kind === 'enemigo'));
-  const harmful = Boolean(selection.data.damage || selection.data.dc);
+  const harmful = Boolean(spellDamageEntries(selection.data).length || selection.data.dc);
   const error = cost.reason
     ?? (validation.ok ? null : `${validation.error}.`)
     ?? (!affected.length && (heals || !selection.area) ? (heals ? 'Elige a alguien de tu grupo.' : 'Elige a un enemigo en pie.') : null);
@@ -367,8 +367,9 @@ export function cast(state, selection, dice = defaultDice) {
   const { hero } = state;
   const { bonus, level } = preview.cost;
   const modifier = abilityModifier(hero.abilities[spellcastingAbility(hero)]);
-  const parts = spellDamageParts(data, hero.level, level).map((part) => castingNotation(part.dice, modifier));
-  const type = DAMAGE_TYPE_NAMES[data.damage?.damage_type?.index] ?? '';
+  const damageParts = spellDamageParts(data, hero.level, level);
+  const parts = damageParts.map((part) => castingNotation(part.dice, modifier));
+  const type = [...new Set(damageParts.map((part) => DAMAGE_TYPE_NAMES[part.type]).filter(Boolean))].join(' y ');
   const rollParts = (crit) => parts.map((notation) => rollNotation(notation, dice, { crit, label: spell.name })).filter(Boolean);
   const causes = [];
   const effects = [];

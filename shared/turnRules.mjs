@@ -30,21 +30,35 @@ export function spellRays(data, characterLevel, slotLevel) {
   return 1;
 }
 
-// La API del SRD solo guarda el primer tipo cuando un conjuro hace dos.
+/**
+ * Daño de un conjuro, siempre como lista. El SRD lo sirve hoy como lista, con
+ * una entrada por tipo; las bases ya sincronizadas y los conjuros propios
+ * guardan un único objeto.
+ */
+export function spellDamageEntries(data) {
+  return [data?.damage ?? []].flat().filter(Boolean);
+}
+
+// El formato antiguo del SRD solo guarda el primer tipo cuando un conjuro hace dos.
 const secondDamageType = { 'ice-storm': 'cold', 'flame-strike': 'radiant', 'meteor-swarm': 'bludgeoning' };
 
 /** Dados y tipo de cada parte del daño: «2d8 + 4d6» son dos. */
 export function spellDamageParts(data, characterLevel, slotLevel = null) {
-  const notation = spellDamageNotation(data, characterLevel, slotLevel);
-  const type = data?.damage?.damage_type?.index ?? null;
-  return String(notation ?? '').split(/\s*\+\s*(?=\d+d\d)/i).filter(Boolean)
-    .map((dice, index) => ({ dice, type: index ? secondDamageType[data.index] ?? type : type }));
+  return spellDamageEntries(data).flatMap((damage) => {
+    const type = damage.damage_type?.index ?? null;
+    return String(entryNotation(data, damage, characterLevel, slotLevel) ?? '').split(/\s*\+\s*(?=\d+d\d)/i).filter(Boolean)
+      .map((dice, index) => ({ dice, type: index ? secondDamageType[data.index] ?? type : type }));
+  });
 }
 
 export function spellDamageNotation(data, characterLevel, slotLevel = null) {
-  const damage = data?.damage;
+  return spellDamageEntries(data).map((damage) => entryNotation(data, damage, characterLevel, slotLevel))
+    .filter(Boolean).join(' + ') || null;
+}
+
+function entryNotation(data, damage, characterLevel, slotLevel) {
   // Los 5d8 de Dormir son los PG que alcanza a dormir, no daño.
-  if (!damage || data.index === 'sleep') return null;
+  if (data.index === 'sleep') return null;
   const byCharacter = damage.damage_at_character_level;
   if (byCharacter && typeof byCharacter === 'object') {
     const levels = Object.keys(byCharacter).map(Number).filter(Number.isFinite).sort((a, b) => a - b);

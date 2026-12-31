@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   HERO_ID, aimSpell, attack, attackBlock, attackOptions, cast, createSession, damage, move, nextTurn, previewAttack, previewCast,
   previewInvestigation, investigate, previewMove, reachableCells, spareWeapons, takeHit, tokenOf, trainingHero, trainingSpells,
@@ -275,4 +276,38 @@ test('investigar la inscripción usa las competencias de la copia, gasta la acci
   assert.match(read.result.cause, /8 en el d20 \+4 = 12, alcanza la CD 12\. Inteligencia \+2, competencia \+2/);
   assert.match(previewInvestigation(nextTurn(read)).error, /Ya has leído/);
   assert.equal(previewInvestigation(nextTurn(failed)).ok, true);
+});
+
+// --- Conjuros con la forma real del SRD: `damage` es una lista ---
+
+const { entries } = JSON.parse(readFileSync(
+  new URL('../../../../../server/src/services/__tests__/helpers/creatorSrd.json', import.meta.url), 'utf8',
+));
+const srdSpell = (index) => {
+  const { data } = entries.find((entry) => entry.data.index === index && entry.data.casting_time);
+  return { spell: known(index, { level: data.level, range: data.range, attackType: data.attack_type }), data };
+};
+const srdCast = (index, d20s, hurt) => {
+  const state = mageSession();
+  const selection = { ...aimSpell(state, srdSpell(index)), aim: { x: tokenOf(state, 'trasgo').col, y: tokenOf(state, 'trasgo').row } };
+  return { state, selection, done: cast(state, selection, rigged(d20s, hurt)) };
+};
+
+test('los conjuros del SRD hacen daño aunque llegue como lista', () => {
+  const missile = srdCast('magic-missile', [], 1);
+  assert.ok(Array.isArray(missile.selection.data.damage));
+  assert.equal(missile.done.slots[0].used, 1);
+  assert.equal(tokenOf(missile.done, 'trasgo').hp, tokenOf(missile.state, 'trasgo').hp - 4); // 1 + 3 fijos
+  assert.match(missile.done.result.cause, /Daño fuerza/i);
+  const bolt = srdCast('fire-bolt', [15], 2);
+  assert.equal(tokenOf(bolt.done, 'trasgo').hp, tokenOf(bolt.state, 'trasgo').hp - 2);
+});
+
+test('una lista de daño vacía no convierte el conjuro en dañino', () => {
+  const state = mageSession();
+  const { col, row } = tokenOf(state, 'guardia');
+  const selection = aimed(state, 'niebla', col, row);
+  const preview = previewCast(state, { ...selection, data: { ...selection.data, damage: [] } });
+  assert.ok(names(preview).includes('guardia'));
+  assert.deepEqual(preview.allies, []);
 });
