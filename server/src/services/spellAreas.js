@@ -94,15 +94,16 @@ export function spellRays(data, characterLevel, slotLevel) {
   return 1;
 }
 
-// La API del SRD solo guarda el primer tipo cuando un conjuro hace dos.
+// Las bases sincronizadas con la API anterior solo guardan el primer tipo.
 const secondDamageType = { 'ice-storm': 'cold', 'flame-strike': 'radiant', 'meteor-swarm': 'bludgeoning' };
 
 /** Dados y tipo de cada parte del daño: «2d8 + 4d6» son dos. */
 export function spellDamageParts(data, characterLevel, slotLevel = null) {
   const notation = spellDamageNotation(data, characterLevel, slotLevel);
   const type = data?.damage?.damage_type?.index ?? null;
+  const extra = data?.damage?.extra_damage_types ?? [];
   return String(notation ?? '').split(/\s*\+\s*(?=\d+d\d)/i).filter(Boolean)
-    .map((dice, index) => ({ dice, type: index ? secondDamageType[data.index] ?? type : type }));
+    .map((dice, index) => ({ dice, type: index ? extra[index - 1]?.index ?? secondDamageType[data.index] ?? type : type }));
 }
 
 export function spellDamageNotation(data, characterLevel, slotLevel = null) {

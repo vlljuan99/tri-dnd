@@ -8,6 +8,7 @@ import { extensionForMimeType } from '../utils/uploads.js';
 import { generateAvatarImage } from '../services/avatarImageGeneration.js';
 import { notifyCampaignMap } from '../services/liveMap.js';
 import { attackNameEs } from '../rules/attackNames.js';
+import { normalizeSpell } from '../rules/spellDamage.js';
 import { buildMeta, RETIRED_SRD_CATEGORIES, SRD_CATEGORIES, SRD_CATEGORY_KEYS } from '../services/srdShape.js';
 import { searchSrdRows } from '../services/srdSearch.js';
 import {
@@ -164,7 +165,8 @@ function serializeVisibleCustomEntry(row, category, viewerUserId, options = {}) 
 }
 
 function toEntry(row, { full = false } = {}) {
-  const data = JSON.parse(row.data);
+  const stored = JSON.parse(row.data);
+  const data = row.category === 'spells' ? normalizeSpell(stored) : stored;
   const entry = {
     category: row.category,
     index: row.idx,
