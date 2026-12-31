@@ -47,7 +47,7 @@ export function spellDamageParts(data, characterLevel, slotLevel = null) {
   return spellDamageEntries(data).flatMap((damage) => {
     const type = damage.damage_type?.index ?? null;
     return String(entryNotation(data, damage, characterLevel, slotLevel) ?? '').split(/\s*\+\s*(?=\d+d\d)/i).filter(Boolean)
-      .map((dice, index) => ({ dice, type: index ? secondDamageType[data.index] ?? type : type }));
+      .map((dice, index) => ({ dice, type: index ? damage.extra_damage_types?.[index - 1]?.index ?? secondDamageType[data.index] ?? type : type }));
   });
 }
 

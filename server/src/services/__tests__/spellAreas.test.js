@@ -57,3 +57,10 @@ test('el daño en lista del SRD equivale al objeto antiguo y conserva los dos ti
   assert.deepEqual(spellDamageParts({ level: 1, damage: [] }, 9), []);
   assert.equal(spellDamageNotation({ level: 1, damage: [] }, 9), null);
 });
+
+test('un objeto con tipos adicionales reparte cada dado a su tipo', () => {
+  const data = { index: 'nuevo', level: 1, damage: {
+    damage_type: { index: 'fire' }, extra_damage_types: [{ index: 'cold' }], damage_at_slot_level: { 1: '2d8 + 4d6' },
+  } };
+  assert.deepEqual(spellDamageParts(data, 1), [{ dice: '2d8', type: 'fire' }, { dice: '4d6', type: 'cold' }]);
+});
