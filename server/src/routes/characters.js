@@ -36,7 +36,7 @@ import { rageActive, rageBonus } from '../services/rage.js';
 import { rollInspiration, useClassResource } from '../services/useClassResource.js';
 import { unarmedStrike, wearsArmor } from '../rules/classFeatures.js';
 import { restStateFor, spendHitDice } from '../services/rest.js';
-import { ownPresentation, presentationChanged, publicPresentation, redactSheet, savePresentation } from '../services/presentation.js';
+import { canReadSheet, ownPresentation, presentationChanged, publicPresentation, redactSheet, savePresentation } from '../services/presentation.js';
 import { introductionState, shareIntroduction } from '../services/heroIntroduction.js';
 
 export const charactersRouter = Router();
@@ -166,15 +166,11 @@ charactersRouter.post('/', (req, res) => {
   res.status(201).json({ character: serialize(row, req.user.id) });
 });
 
-// Lectura: cualquier usuario autenticado (las fichas de compañeros se ven en solo lectura)
+// Lectura: su dueño, el DM y los compañeros de campaña, cada uno con lo suyo
+// (`redactSheet`). Para los demás la ficha no existe: un 403 confirmaría el id.
 charactersRouter.get('/:id', (req, res) => {
   const row = db.prepare('SELECT * FROM characters WHERE id = ?').get(req.params.id);
-  if (!row) return res.status(404).json({ error: 'Personaje no encontrado' });
-  // Las fichas de enemigos/PNJ contienen CA, PG y notas privadas del DM. A
-  // diferencia de un PJ compañero, nunca se sirven a otro usuario.
-  if (row.kind === 'boss' && row.user_id !== req.user.id) {
-    return res.status(404).json({ error: 'Personaje no encontrado' });
-  }
+  if (!row || !canReadSheet(row, req.user.id)) return res.status(404).json({ error: 'Personaje no encontrado' });
   // La ficha viaja con su estado de nivel (Fase D): hasta dónde ha concedido
   // la campaña, qué ganaría al subir y qué subidas lleva. Solo su dueño lo
   // necesita — a un compañero no le hace falta el detalle.

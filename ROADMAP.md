@@ -1,5 +1,9 @@
 # Hoja de ruta de TriDnD
 
+## Privacidad de la ficha · 31-dic-2026
+
+- [x] La ficha solo la abren su dueño, el DM actual y los compañeros de campaña; para los demás no existe. El DM no recibe las notas. Un compañero ve cifras, equipo en uso, conjuros y rasgos, pero no la mochila, las notas, las secciones propias, el trasfondo ni el alineamiento. Sin desplegar.
+
 ## Crear y estrenar un héroe · hito 02 · 30-dic-2026
 
 Terminado en código, sin desplegar. Falta [#76](https://github.com/vlljuan99/tri-dnd/issues/76), la [prueba con una persona principiante](docs/PRUEBA-PRINCIPIANTE.md), que mantiene abierta la épica [#19](https://github.com/vlljuan99/tri-dnd/issues/19).

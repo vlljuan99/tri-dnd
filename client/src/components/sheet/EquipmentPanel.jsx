@@ -60,7 +60,7 @@ function Quantity({ item, readOnly, onUpdate }) {
   );
 }
 
-export default function EquipmentPanel({ char, readOnly, beforeEquip, onEquipped, onUpdate, onRemove }) {
+export default function EquipmentPanel({ char, readOnly, beforeEquip, onEquipped, onUpdate, onRemove, privateBackpack = false }) {
   const { inventory } = char;
   const root = useRef(null);
   const moved = useRef(null);
@@ -135,7 +135,8 @@ export default function EquipmentPanel({ char, readOnly, beforeEquip, onEquipped
       </ul>
 
       <h3 className="sheet-subtitle">Mochila</h3>
-      {stored.length === 0 && <p className="sheet-empty">{inventory.length ? 'Lo llevas todo puesto.' : 'Inventario vacío.'}</p>}
+      {privateBackpack && <p className="sheet-empty">Solo la ven su jugador y el DM.</p>}
+      {!privateBackpack && stored.length === 0 && <p className="sheet-empty">{inventory.length ? 'Lo llevas todo puesto.' : 'Inventario vacío.'}</p>}
       <ul className="sheet-backpack" aria-label="Mochila">
         {stored.map((item) => {
           const slots = availableSlotsFor(item);

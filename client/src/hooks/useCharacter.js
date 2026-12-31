@@ -38,6 +38,7 @@ export function useCharacter(id) {
       return api(`/characters/${id}`)
         .then(({ character, editable, canAdjustSlots: adjust, leveling, rest: restState }) => {
           if (turn !== loadRef.current) return character;
+          setError('');
           setChar(character);
           setEditable(editable);
           setCanAdjustSlots(Boolean(adjust));

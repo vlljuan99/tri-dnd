@@ -73,7 +73,7 @@ export default function StepIdentidad({ char, patch, errors }) {
         <span className="text-xs text-bone/50">Forma parte de tu historia; no concede competencias ni equipo.</span></label>
       <label className={labelClass}><span className={labelTextClass}>Notas iniciales (opcional)</span>
         <textarea value={char.notes ?? ''} onChange={(e) => patch({ notes: e.target.value })} rows={4} placeholder="Aspecto, costumbres, por qué se unió al grupo…" className={`${inputClass} resize-y`} />
-        <span className="text-xs text-bone/50">Tus compañeros pueden leerlas en tu ficha.</span></label>
+        <span className="text-xs text-bone/50">Solo tú puedes leerlas en tu ficha.</span></label>
       <section aria-label="Preguntas de interpretación">
         <h3 className="mb-2 font-display text-lg text-gold">Lo que mueve a tu héroe (opcional)</h3>
         <InterpretationQuestions characterId={char.id} version={char.campaign_id} />

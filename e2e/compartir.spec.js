@@ -172,6 +172,57 @@ test('un compañero solo ve lo elegido y lo pierde en vivo al revocar', async ({
   });
 });
 
+test('la ficha ajena de solo lectura funciona sin los datos privados y se cierra al salir de la campaña', async ({ browser }) => {
+  test.setTimeout(90_000);
+  await conGrupo(browser, async ({ dm, owner, mate, heroId, api }) => {
+    const put = (data) => owner.request.put(`/api/characters/${heroId}`, { data });
+    const saved = await put({
+      notes: 'NOTA-PRIVADA', background: 'TRASFONDO-PRIVADO', features: 'Ataque furtivo',
+      custom_sections: [{ id: 's', title: 'Diario', type: 'texto', content: 'SECCION-PRIVADA' }],
+      inventory: [
+        { id: 'arma', name: 'Espada corta', qty: 1, slot: 'mano-principal', weapon: { damageDice: '1d6', damageType: 'piercing', weaponRange: 'Melee', properties: [] } },
+        { id: 'carta', name: 'Carta robada', qty: 1, slot: null },
+      ],
+    });
+    expect(saved.ok()).toBe(true);
+    const errors = [];
+    const sheet = await mate.newPage();
+    const table = await dm.newPage();
+    for (const page of [sheet, table]) page.on('pageerror', (error) => errors.push(error.message));
+
+    await sheet.setViewportSize({ width: 390, height: 844 });
+    await sheet.goto(`/personajes/${heroId}?seccion=equipo`);
+    const gear = sheet.getByRole('tabpanel', { name: 'Equipo' });
+    await expect(gear.getByRole('list', { name: 'Equipo en uso' })).toContainText('Espada corta');
+    await expect(gear).toContainText('Solo la ven su jugador y el DM.');
+    await fits(sheet);
+    await sheet.getByRole('tab', { name: 'Historia' }).click();
+    const story = sheet.getByRole('tabpanel', { name: 'Historia' });
+    await expect(story.getByPlaceholder('Sin rasgos escritos.')).toHaveValue('Ataque furtivo');
+    await expect(story.getByRole('heading', { name: 'Notas' })).toHaveCount(0);
+    for (const name of ['Combate', 'Habilidades', 'Conjuros']) {
+      await sheet.getByRole('tab', { name }).click();
+      await expect(sheet.getByRole('tabpanel', { name })).toBeVisible();
+    }
+    await sheet.getByRole('button', { name: 'Ficha de bolsillo' }).click();
+    await expect(sheet.getByRole('button', { name: 'Ficha completa' })).toBeVisible();
+
+    // El DM conserva la mochila y las secciones, pero no las notas.
+    await table.goto(`/personajes/${heroId}?seccion=equipo`);
+    await expect(table.getByRole('list', { name: 'Mochila' })).toContainText('Carta robada');
+    await table.getByRole('tab', { name: 'Historia' }).click();
+    await expect(table.getByText('SECCION-PRIVADA')).toBeVisible();
+    await expect(table.getByRole('heading', { name: 'Notas' })).toHaveCount(0);
+
+    // Al dejar la campaña, la ficha abierta se cierra sin recargar.
+    expect((await put({ campaign_id: null })).ok()).toBe(true);
+    await expect(sheet.getByText('Personaje no encontrado')).toBeVisible();
+    expect(errors).toEqual([]);
+    const received = await api();
+    for (const word of ['NOTA-PRIVADA', 'TRASFONDO-PRIVADO', 'SECCION-PRIVADA', 'Carta robada']) expect(received).not.toContain(word);
+  });
+});
+
 test('el campamento enseña la hoja de grupo en el móvil', async ({ browser }) => {
   test.setTimeout(90_000);
   await conGrupo(browser, async ({ owner, mate, campaignId, heroId }) => {

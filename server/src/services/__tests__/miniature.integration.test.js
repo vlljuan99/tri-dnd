@@ -94,7 +94,12 @@ test('la pintura se guarda solo por el dueño y la mesa recibe formas sin invent
     const own = (await apiFetch(server.baseUrl,owner,'GET',url)).body.character;
     assert.deepEqual(own.miniature_favorites,favorites);
     assert.deepEqual(own.miniature,miniature);
-    assert.equal((await apiFetch(server.baseUrl,guest,'GET',url)).body.character.miniature_favorites,undefined);
+    assert.equal((await apiFetch(server.baseUrl,guest,'GET',url)).status,404,'un ajeno no abre la ficha');
+    db.prepare("INSERT INTO campaign_members (campaign_id,user_id) SELECT ?, id FROM users WHERE username='visitante'").run(created.body.campaign.id);
+    const seen = (await apiFetch(server.baseUrl,guest,'GET',url)).body.character;
+    assert.deepEqual(seen.miniature,miniature);
+    assert.equal(seen.miniature_favorites,undefined);
+    assert.doesNotMatch(JSON.stringify(seen),/Mapa oculto/);
     const token = await readToken();
     assert.doesNotMatch(JSON.stringify(token),/Bosque privado|miniature_favorites/);
     assert.deepEqual(token.miniature,{ paint: miniature, style:'wizard', race:'elf', primary:'staff', secondary:null, armor:null });
