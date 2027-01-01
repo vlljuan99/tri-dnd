@@ -875,6 +875,7 @@ export default function CharacterSheetPage() {
               <EquipmentPanel
                 char={char}
                 readOnly={ro}
+                privateBackpack={!seesProficiencies}
                 beforeEquip={flush}
                 onEquipped={applyEquipment}
                 onUpdate={updateItem}
@@ -1012,20 +1013,21 @@ export default function CharacterSheetPage() {
                   disabled={ro}
                   onChange={(e) => patch({ features: e.target.value })}
                   rows={6}
-                  placeholder="Furia, Don de la suerte…"
+                  placeholder={ro ? 'Sin rasgos escritos.' : 'Furia, Don de la suerte… Tu grupo puede leerlos.'}
                   className={`${inputClass} w-full text-sm`}
                 />
               </Card>
-              <Card title="Notas">
+              {/* El servidor solo manda las notas a su dueño */}
+              {editable && <Card title="Notas">
                 <textarea
                   value={char.notes}
                   disabled={ro}
                   onChange={(e) => patch({ notes: e.target.value })}
                   rows={6}
-                  placeholder="Trasfondo, aliados… Tus compañeros pueden leerlas."
+                  placeholder="Secretos, aliados, planes… Solo tú puedes leerlas."
                   className={`${inputClass} w-full text-sm`}
                 />
-              </Card>
+              </Card>}
             </div>
 
             {char.kind === 'pj' && (

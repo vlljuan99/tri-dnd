@@ -115,6 +115,14 @@ export function canSeePresentation(character, userId) {
     .prepare('SELECT 1 FROM campaign_members WHERE campaign_id = ? AND user_id = ?').get(character.campaign_id, userId));
 }
 
+/**
+ * Quién puede abrir la ficha: su dueño y, si es un PJ, los miembros actuales de
+ * su campaña. Los enemigos y PNJ del DM llevan datos ocultos y solo los abre él.
+ */
+export function canReadSheet(character, userId) {
+  return character.user_id === userId || (character.kind === 'pj' && canSeePresentation(character, userId));
+}
+
 /** ¿Ha cambiado lo que ven los demás entre dos lecturas de la misma ficha? */
 export const presentationChanged = (before, after) => JSON.stringify(before) !== JSON.stringify(after);
 
@@ -150,6 +158,17 @@ export function savePresentation(character, { answers = {}, shared = {} } = {}) 
 // de combate (#63). El resto de `wizard_data` son elecciones privadas.
 const PUBLIC_WIZARD_DATA = ['baseAbilities', 'raceAbilityChoice', 'abilityImprovements', 'fightingStyles'];
 
+// Lo que un compañero de campaña lee de una ficha ajena. Es una lista de lo
+// permitido: un campo nuevo nace privado hasta que se añada aquí. Quedan fuera
+// a propósito las notas, las secciones propias, el trasfondo y el alineamiento.
+const COMPANION_FIELDS = [
+  'id', 'user_id', 'campaign_id', 'kind', 'status', 'rehearsal', 'name', 'pronouns', 'avatar_path', 'miniature', 'visual',
+  'class_index', 'subclass', 'race_index', 'level', 'abilities', 'hp_max', 'hp_current', 'hp_temp', 'death_state',
+  'ac', 'ac_override', 'speed', 'darkvision', 'save_proficiencies', 'weapon_proficiencies', 'armor_proficiencies',
+  'features', 'inventory', 'spells', 'spell_slots', 'last_cast', 'class_resources', 'inspiration_die',
+  'unarmed', 'raging', 'rage_bonus', 'created_at', 'updated_at',
+];
+
 /** Quien dirige ahora la campaña del personaje; no vale haberla dirigido antes. */
 function isCurrentDm(character, userId) {
   return Boolean(character.campaign_id && db
@@ -157,7 +176,9 @@ function isCurrentDm(character, userId) {
 }
 
 /**
- * Recorta una ficha ya serializada para quien no es su dueño.
+ * Recorta una ficha ya serializada para quien no es su dueño. El DM actual lo
+ * recibe todo menos las notas; un compañero, solo `COMPANION_FIELDS` y el equipo
+ * en uso. Los ajenos no llegan aquí: antes hay que pasar por `canReadSheet`.
  * `all_proficiencies` dice si lleva todas las competencias (DM) o solo las compartidas.
  */
 export function redactSheet(sheet, character, viewerId) {
@@ -165,8 +186,9 @@ export function redactSheet(sheet, character, viewerId) {
   const shown = canSeePresentation(character, viewerId) ? publicPresentation(character) : null;
   // El DM necesita saber qué habilidades puso la especie para no sumarlas de más.
   const wizardKeys = dm ? [...PUBLIC_WIZARD_DATA, 'appliedRaceSkillProficiencies'] : PUBLIC_WIZARD_DATA;
+  const { notes, ...directed } = sheet;
   const redacted = {
-    ...sheet,
+    ...(dm ? directed : Object.fromEntries(COMPANION_FIELDS.filter((key) => key in sheet).map((key) => [key, sheet[key]]))),
     all_proficiencies: dm,
     wizard_data: Object.fromEntries(wizardKeys.filter((key) => key in sheet.wizard_data)
       .map((key) => [key, sheet.wizard_data[key]])),
@@ -175,6 +197,8 @@ export function redactSheet(sheet, character, viewerId) {
   if (dm) return redacted;
   return {
     ...redacted,
+    // La mochila es privada: basta lo que lleva puesto, que es lo que cuenta en la CA y los ataques.
+    inventory: sheet.inventory.filter((item) => item.slot),
     skill_proficiencies: shown ? sheet.skill_proficiencies.filter((index) => shown.strengths.includes(SKILLS[index]?.name ?? index)) : [],
     other_proficiencies: shown ? [...shown.languages, ...shown.tools] : [],
   };
