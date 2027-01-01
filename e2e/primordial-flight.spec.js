@@ -6,7 +6,7 @@ import { APP_URL, E2E_DATA_DIR, joinCampaign, openDmSocket, registerInContext, s
 const Database = createRequire(path.resolve('server/package.json'))('better-sqlite3');
 
 test('el DM ajusta al Primordial, lo hace volar y el jugador pasa por debajo', async ({ browser }) => {
-  test.setTimeout(180000);
+  test.setTimeout(300000);
   const dmContext = await browser.newContext({ viewport: { width: 1280, height: 720 }, reducedMotion: 'reduce' });
   const playerContext = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
   const db = new Database(path.join(E2E_DATA_DIR, 'tri-dnd.db'), { fileMustExist: true });

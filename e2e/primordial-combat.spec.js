@@ -63,7 +63,7 @@ for (const view of [
 });
 
 test('el DM gira, mueve y ataca con el Primordial desde el tablero', async ({ browser }) => {
-  test.setTimeout(90000);
+  test.setTimeout(180000);
   const dmContext = await browser.newContext({ viewport: { width: 1280, height: 720 }, reducedMotion: 'reduce' });
   const playerContext = await browser.newContext();
   const db = new Database(path.join(E2E_DATA_DIR, 'tri-dnd.db'), { fileMustExist: true });

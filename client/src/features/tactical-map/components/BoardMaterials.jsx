@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState } from 
 import * as THREE from 'three';
 import { gridDimensions } from '../domain/cells.js';
 import { buildBoardField, fieldKey, fieldScale } from '../lib/boardField.js';
+import { patchSkyShader } from '../lib/boardSky.js';
 import { artUniforms, patchArtShader, patchFloorShader, updateArtUniforms } from '../lib/surfaceShader.js';
 import { resolveFloorMaterial } from '../../../../../shared/floorMaterials.mjs';
 
@@ -273,7 +274,10 @@ export function mistTexture() {
 export function ImageFloorMaterial({ texture, ...props }) {
   const uniforms = useBoardUniforms();
   return <meshStandardMaterial map={texture} bumpMap={texture} bumpScale={0.9}
-    onBeforeCompile={(shader) => patchFloorShader(shader, uniforms, false)}
+    onBeforeCompile={(shader) => {
+      patchFloorShader(shader, uniforms, false);
+      patchSkyShader(shader);
+    }}
     vertexColors emissive="#ffffff" emissiveMap={texture} emissiveIntensity={0.3} roughness={0.82} {...props} />;
 }
 
@@ -289,7 +293,10 @@ export function FloorMaterial({ material, ...props }) {
   const [tint, own] = useMemo(() => [new THREE.Color(...look.tint), {
     floorGray: { value: look.gray }, floorDamp: { value: look.damp }, floorMix: { value: look.mix },
   }], [look]);
-  const patch = (shader) => patchFloorShader(shader, { ...uniforms, ...own }, true);
+  const patch = (shader) => {
+    patchFloorShader(shader, { ...uniforms, ...own }, true);
+    patchSkyShader(shader);
+  };
   if (!stone) {
     const plain = name === 'losa' ? drawn.floor : drawn.rock;
     return <meshStandardMaterial key={`${name}-dibujado`} map={plain.color} bumpMap={plain.relief} bumpScale={0.045}
@@ -305,15 +312,18 @@ export function ArtRockMaterial({ texture, room, gridSize, ...props }) {
   // la ilustración o la sala, cambian sus valores.
   const uniforms = useMemo(artUniforms, []);
   updateArtUniforms(uniforms, texture, room, gridSize);
-  return <RockMaterial onBeforeCompile={(shader) => patchArtShader(shader, uniforms)} {...props} />;
+  return <RockMaterial onBeforeCompile={(shader) => {
+    patchArtShader(shader, uniforms);
+    patchSkyShader(shader);
+  }} {...props} />;
 }
 
 export function RockMaterial(props) {
   const { drawn, rock, natural } = useContext(MaterialsContext);
   if (!rock) {
     return <meshStandardMaterial key="dibujada" map={drawn.rock.color} bumpMap={drawn.rock.relief} bumpScale={0.025}
-      color="#ffffff" roughness={0.96} {...props} />;
+      color="#ffffff" roughness={0.96} onBeforeCompile={patchSkyShader} {...props} />;
   }
   return <meshStandardMaterial key="roca" map={rock.color} normalMap={rock.normal} normalScale={[1.1, 1.1]}
-    roughnessMap={rock.arm} color={natural ? BOULDER_TINT : ROCK_TINT} {...props} />;
+    roughnessMap={rock.arm} color={natural ? BOULDER_TINT : ROCK_TINT} onBeforeCompile={patchSkyShader} {...props} />;
 }

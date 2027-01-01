@@ -8,6 +8,7 @@ import { faceUniforms, updateFace } from './facePaint.js';
 import { paintModel } from './palette.js';
 import { sculpt } from './sculpt.js';
 import { magmaShader } from './magma.js';
+import { patchSkyShader } from '../tactical-map/lib/boardSky.js';
 import Cinders from './Cinders.jsx';
 
 // Las alas son decorativas. Las casillas bajo ellas conservan sus propios clics.
@@ -33,6 +34,10 @@ export default function Miniature({
   const face = useMemo(faceUniforms, []);
   const finish = useMemo(() => miniatureFinish(detailed,face), [detailed,face]);
   const magma = useMemo(() => magmaShader(glow.current, detailed), [detailed]);
+  const patch = (shader) => {
+    (dragon ? magma : finish)(shader);
+    patchSkyShader(shader);
+  };
   const key = JSON.stringify(visual);
   const model = useMemo(() => JSON.parse(key), [key]);
   const geometry = useMemo(() => sculpt(model, compact), [model, compact]);
@@ -110,7 +115,7 @@ export default function Miniature({
         metalness={0.08}
         {...(dragon
           ? {
-              onBeforeCompile: magma,
+              onBeforeCompile: patch,
               customProgramCacheKey: () => 'magma-' + detailed,
               side: DoubleSide,
               roughness: 0.57,
@@ -118,7 +123,7 @@ export default function Miniature({
               forceSinglePass: true,
             }
           : {
-              onBeforeCompile: finish,
+              onBeforeCompile: patch,
               customProgramCacheKey: () => 'miniatura-' + detailed,
               emissive: board ? '#191411' : '#000000',
             })}
