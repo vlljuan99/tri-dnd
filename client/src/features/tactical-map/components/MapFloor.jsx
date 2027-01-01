@@ -14,6 +14,7 @@ import {
   wallEdgeKey,
 } from '../lib/structureGeometry.js';
 import { buildTerrainSurface } from '../lib/terrainGeometry.js';
+import { ravineProfile } from '../lib/ravine.js';
 import { fluidFragmentShader, fluidVertexShader } from '../lib/fluidShader.js';
 import { cellGroundY } from '../domain/elevation.js';
 import DungeonDepth from './DungeonDepth.jsx';
@@ -26,7 +27,8 @@ import TorchGlow from './TorchGlow.jsx';
 function useRoomGeometry(room, gridSize, stone = false) {
   const geometry = useMemo(
     () => buildTerrainSurface(room, gridSize, stone),
-    [room.col, room.row, room.width, room.height, room.disabledCells, room.elevationCells, room.nightCells, gridSize, stone]
+    [room.col, room.row, room.width, room.height, room.tint ? null : room.disabledCells,
+      room.tint ? null : room.elevationCells, room.tint ? null : room.nightCells, room.tint, gridSize, stone]
   );
   useEffect(() => () => geometry.dispose(), [geometry]);
   return geometry;
@@ -341,9 +343,15 @@ function PendingFloor({ pending, room, gridSize }) {
 }
 
 export default function MapFloor({ map, pending, elevation }) {
+  // El socket también renueva las listas de casillas al mover un PJ. Mantener
+  // las mallas del paisaje hasta que cambien las capas que las definen.
+  const shape = useMemo(() => map.landscape === 'desfiladero' && JSON.stringify(map.rooms?.map(room => [
+    room.width, room.height, room.revealed, room.disabledCells, room.elevationCells, room.nightCells,
+  ])), [map.rooms, map.landscape]);
+  const ravine = useMemo(() => ravineProfile(map), [shape, map.gridSize, map.terrainStyle]);
   // Compatibilidad con mapas sin salas (datos de prueba): un solo rectángulo
   const rooms = useMemo(() => map.rooms?.length
-    ? map.rooms
+    ? (ravine ? [{ ...map.rooms[0], tint: ravine.tint }] : map.rooms)
     : [
         {
           id: 'board',
@@ -354,7 +362,7 @@ export default function MapFloor({ map, pending, elevation }) {
           backgroundUrl: map.backgroundUrl || null,
           disabledCells: map.disabledCells ?? [],
         },
-      ], [map]);
+      ], [map, ravine]);
   const doorEdges = useMemo(() => boardDoorEdges(map.doors), [map.doors]);
   // Estilo y color de la piedra, y si el tablero es tan grande que conviene
   // aligerar los muros. Un objeto estable: cambiarlo reconstruye las mallas.
@@ -366,7 +374,7 @@ export default function MapFloor({ map, pending, elevation }) {
 
   return (
     <BoardMaterials map={map} rooms={rooms}>
-      <DungeonDepth map={map} />
+      <DungeonDepth map={map} ravine={ravine} />
       {rooms.map((room) => (
         <group key={room.id}>
           {room.backgroundUrl ? (

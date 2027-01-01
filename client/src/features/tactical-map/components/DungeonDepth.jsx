@@ -4,6 +4,7 @@ import { useReducedMotion } from 'framer-motion';
 import * as THREE from 'three';
 import { mistTexture, RockMaterial } from './BoardMaterials.jsx';
 import { fbm } from '../lib/structureGeometry.js';
+import { buildRavine } from '../lib/ravine.js';
 import { disabledCellsToSet, cellKey, gridDimensions } from '../domain/cells.js';
 
 const CLIFF_ROWS = 5;
@@ -64,11 +65,45 @@ function buildCliffs(map) {
   return geo;
 }
 
-export default function DungeonDepth({ map }) {
-  const reduced = useReducedMotion();
-  const material = useRef(null);
+// Al inclinar la cámara, rebajar solo la ladera del primer plano. La
+// dirección de salida de cada roca está en el espacio local del tablero.
+function lowerNearBank(shader) {
+  shader.vertexShader = 'attribute vec2 outward;\n' + shader.vertexShader.replace(
+    '#include <begin_vertex>',
+    `#include <begin_vertex>
+    float toward = dot(outward, vec2(viewMatrix[0].z, viewMatrix[2].z));
+    transformed.y -= max(transformed.y, 0.) * smoothstep(.40, .79, toward);`
+  );
+}
+
+function Ravine({ profile, gridSize }) {
+  const { stone, plants } = useMemo(() => buildRavine(profile), [profile]);
+  useEffect(() => () => { stone.dispose(); plants.dispose(); }, [stone, plants]);
+  return (
+    <group scale={gridSize}>
+      <mesh geometry={stone} receiveShadow raycast={() => null}>
+        <RockMaterial vertexColors flatShading side={THREE.DoubleSide} onBeforeCompile={lowerNearBank} />
+      </mesh>
+      <mesh geometry={plants} receiveShadow raycast={() => null}>
+        <meshStandardMaterial vertexColors flatShading side={THREE.DoubleSide} roughness={0.96} onBeforeCompile={lowerNearBank} />
+      </mesh>
+    </group>
+  );
+}
+
+function Cliffs({ map }) {
   const cliffs = useMemo(() => buildCliffs(map), [map.width, map.height, map.gridSize, map.disabledCells]);
   useEffect(() => () => cliffs.dispose(), [cliffs]);
+  return (
+    <mesh geometry={cliffs} scale={map.gridSize} raycast={() => null}>
+      <RockMaterial vertexColors flatShading side={THREE.DoubleSide} />
+    </mesh>
+  );
+}
+
+export default function DungeonDepth({ map, ravine }) {
+  const reduced = useReducedMotion();
+  const material = useRef(null);
   const mist = useMemo(mistTexture, []);
   useEffect(() => () => mist.dispose(), [mist]);
   const uniforms = useMemo(() => ({
@@ -85,9 +120,7 @@ export default function DungeonDepth({ map }) {
 
   return (
     <>
-      <mesh geometry={cliffs} scale={map.gridSize} raycast={() => null}>
-        <RockMaterial vertexColors flatShading side={THREE.DoubleSide} />
-      </mesh>
+      {ravine ? <Ravine profile={ravine} gridSize={map.gridSize} /> : <Cliffs map={map} />}
       {/* Al fondo del búfer de profundidad, por detrás de todo el tablero.
           No vela pasillos, casillas, texto ni indicadores de alcance. */}
       <mesh frustumCulled={false} renderOrder={100} raycast={() => null}>

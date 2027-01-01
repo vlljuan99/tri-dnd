@@ -32,6 +32,29 @@ function geometryFromBuffers({ positions, normals, uvs, colors, indices }) {
 
 const newBuffers = () => ({ positions: [], normals: [], uvs: [], colors: [], indices: [] });
 
+// Las rodadas y los parches de musgo se interpolan en la propia superficie.
+// Todos los puntos de la casilla conservan su plano de apoyo, sus UV y su luz.
+function tintedCell(buffers, mask, room, gridSize, stone, col, row, y, dark) {
+  const steps = 5;
+  for (let j = 0; j <= steps; j++) {
+    for (let i = 0; i <= steps; i++) {
+      const u = col + i / steps, v = row + j / steps;
+      const x = room.col + u, z = room.row + v;
+      const a = buffers.positions.length / 3;
+      buffers.positions.push(x * gridSize, y, z * gridSize);
+      buffers.normals.push(0, 1, 0);
+      buffers.colors.push(...room.tint(u, v, stone));
+      mask.push(dark);
+      if (stone) buffers.uvs.push(x / 4, -z / 4);
+      else buffers.uvs.push(u / room.width, 1 - v / room.height);
+      if (i && j) {
+        const b = a - steps - 1;
+        buffers.indices.push(b - 1, a, b, b - 1, a - 1, a);
+      }
+    }
+  }
+}
+
 // La imagen conserva exactamente su recorte por sala al elevar una casilla.
 // Los fosos mantienen la superficie de apoyo en cero, igual que las fichas y
 // los indicadores del tablero, y se distinguen por una sombra más profunda.
@@ -44,6 +67,10 @@ export function buildTerrainSurface(room, gridSize, stone = false) {
     for (let col = 0; col < room.width; col += 1) {
       if (!terrain.active(col, row)) continue;
       const dark = night.has(cellKey(col, row)) ? 1 : 0;
+      if (room.tint) {
+        tintedCell(buffers, mask, room, gridSize, stone, col, row, terrain.ground(col, row), dark);
+        continue;
+      }
       mask.push(dark, dark, dark, dark);
       const x0 = (room.col + col) * gridSize;
       const x1 = x0 + gridSize;

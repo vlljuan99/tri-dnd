@@ -86,6 +86,7 @@ test('crear un escenario sin DM asigna el PJ y arranca la iniciativa', { timeout
       // El aspecto del terreno viaja con el tablero: el desfiladero es natural
       // y la cripta y la fundición son obra de cantería.
       assert.equal(playerMap.terrainStyle, preset.id === 'paso-del-cuervo' ? 'natural' : 'construido');
+      assert.equal(playerMap.landscape, preset.id === 'paso-del-cuervo' ? 'desfiladero' : undefined);
       assert.ok(
         playerMap.floors.flatMap((floor) => floor.rooms).every((room) => room.notes === ''),
         'ni el propietario técnico debe recibir notas privadas del mapa'
@@ -152,6 +153,15 @@ test('crear un escenario sin DM asigna el PJ y arranca la iniciativa', { timeout
         totalPreparedEnemies += combatants.filter((entry) => entry.kind === 'enemigo').length;
       }
       assert.ok(totalPreparedEnemies > 0, 'el catálogo debe incluir encuentros preparados');
+
+      // El borde natural solo se genera cuando la sala se ve completa.
+      const paso = campaigns[presets.findIndex(preset => preset.id === 'paso-del-cuervo')];
+      const vision = database.prepare('UPDATE maps SET vision_mode = ? WHERE campaign_id = ?');
+      vision.run('individual', paso.id);
+      const fogged = await fetch(`${baseUrl}/api/campaigns/${paso.id}/mapa-activo`, { headers: { Cookie: cookie } });
+      assert.equal(fogged.status, 200);
+      assert.equal((await fogged.json()).map.landscape, undefined);
+      vision.run('sala', paso.id);
 
       // Regresión del hotfix de producción: mover un PJ debe consultar los
       // efectos de fluido del mapa activo, no una variable inexistente.

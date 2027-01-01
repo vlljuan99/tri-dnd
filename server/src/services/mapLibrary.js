@@ -473,6 +473,13 @@ function loadMapContents(map) {
   return { floors, rooms, doors, tokens };
 }
 
+// El paisaje se identifica por el escenario de origen, aunque cambie la
+// ilustración. Con niebla por casilla no se prolongan los bordes visibles.
+function landscape(map) {
+  return map.skirmish_preset_id === 'paso-del-cuervo' && map.vision_mode === 'sala'
+    ? { landscape: 'desfiladero' } : {};
+}
+
 // Vista completa del DM: todas las salas, notas, puertas y marcadores
 export function serializeFullMap(map, campaignId) {
   const { floors, rooms, doors, tokens } = loadMapContents(map);
@@ -503,6 +510,7 @@ export function serializeFullMap(map, campaignId) {
     wallColor: map.wall_color,
     wallLightEvery: map.wall_light_every,
     terrainStyle: map.terrain_style ?? 'construido',
+    ...landscape(map),
     fluidEffects: normalizeFluidEffects(map.fluid_effects),
     weather: map.weather ?? 'despejado',
     timeOfDay: map.time_of_day ?? 'dia',
@@ -746,6 +754,7 @@ export function serializeMapForPlayer(map, userId) {
     wallColor: map.wall_color,
     wallLightEvery: map.wall_light_every,
     terrainStyle: map.terrain_style ?? 'construido',
+    ...landscape(map),
     fluidEffects,
     weather: map.weather ?? 'despejado',
     timeOfDay: map.time_of_day ?? 'dia',
