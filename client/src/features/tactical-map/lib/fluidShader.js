@@ -35,6 +35,9 @@ export const fluidFragmentShader = `
     for (int i = 0; i < 4; i++) { sum += noise(p) * gain; p = mat2(1.6, 1.2, -1.2, 1.6) * p; gain *= .5; }
     return sum;
   }
+  // Solo las dos octavas grandes, con la media de las que faltan: para deformar
+  // basta y cuesta la mitad.
+  float swell(vec2 p) { return noise(p) * .5 + noise(mat2(1.6, 1.2, -1.2, 1.6) * p) * .25 + .094; }
   float ripples(vec2 p) {
     // Trenes de onda cruzados y deformados: ondulan sin dejar garabatos.
     vec2 q = p + (vec2(noise(p * .9 + uTime * .05), noise(p * .9 + 19. - uTime * .04)) - .5) * 1.6;
@@ -63,6 +66,8 @@ export const fluidFragmentShader = `
 
   void main() {
     float bank = texture2D(boardField, (vCoord + 1.) / boardSize).b;
+    // Fuera de la orilla no se ve nada: no hay nada que calcular
+    if (bank <= .5 || vOpacity <= 0.) { gl_FragColor = vec4(0.); return; }
     float wave = noise(vCoord * 3.4 + uTime * .05) - .5;
     float depth = smoothstep(.5, 1., bank + wave * .12);
     // El borde ondula hacia dentro: nunca moja una casilla seca.
@@ -79,9 +84,9 @@ export const fluidFragmentShader = `
       alpha = mix(.28, .74, depth);
     } else if (uKind < 1.5) {
       vec2 p = vCoord * 1.25 + vec2(uTime * .035, uTime * .012);
-      p += (vec2(fbm(vCoord * 1.7 + uTime * .03), fbm(vCoord * 1.7 + 17. - uTime * .02)) - .5) * .9;
+      p += (vec2(swell(vCoord * 1.7 + uTime * .03), swell(vCoord * 1.7 + 17. - uTime * .02)) - .5) * .9;
       float gap = cracks(p);
-      float heat = fbm(vCoord * .7 - uTime * .04);
+      float heat = swell(vCoord * .7 - uTime * .04);
       float molten = 1. - smoothstep(.02, .16 + heat * .34, gap);
       vec3 crust = mix(vec3(.075, .035, .03), vec3(.3, .055, .02), heat) * (.7 + .6 * noise(vCoord * 9.));
       color = mix(crust, mix(vec3(.86, .16, .015), vec3(1., .72, .2), molten * molten), molten);

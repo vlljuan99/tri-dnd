@@ -1,35 +1,30 @@
 import { useEffect, useMemo } from 'react';
 import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-
-const SKIES = {
-  amanecer: ['#8fa3c4', '#e8a878', '#3a2f2c'],
-  dia: ['#a9c4de', '#dcdccf', '#4a4238'],
-  atardecer: ['#6f7298', '#f09a58', '#33282a'],
-  noche: ['#4a5f80', '#2b3646', '#1a1714'],
-};
+import { GLOW, boardSky, setBoardSky, skyColor } from '../lib/boardSky.js';
 
 // Entorno de reflejos: un cielo de tres tonos y una ventana de luz. Da volumen
-// a la piedra y brillo al metal y a la humedad sin descargar ningún archivo.
+// y brillo sin descargar ningún archivo. Suelo, roca y figuras, casi toda la
+// pantalla, calculan el mismo cielo con la fórmula de lib/boardSky.js.
 function BoardEnvironment({ time, sun }) {
   const gl = useThree((state) => state.gl);
   const scene = useThree((state) => state.scene);
   useEffect(() => {
-    const [top, horizon, ground] = (SKIES[time] ?? SKIES.dia).map((color) => new THREE.Color(color));
+    const recipe = boardSky(time, sun);
+    setBoardSky(recipe);
     const sky = new THREE.Scene();
     const geometry = new THREE.SphereGeometry(10, 24, 16);
     const points = geometry.getAttribute('position');
     const colors = new Float32Array(points.count * 3);
     const color = new THREE.Color();
     for (let i = 0; i < points.count; i += 1) {
-      const y = points.getY(i) / 10;
-      color.copy(horizon).lerp(y > 0 ? top : ground, Math.min(1, Math.abs(y) * 1.7)).toArray(colors, i * 3);
+      skyColor(recipe, points.getY(i) / 10, color).toArray(colors, i * 3);
     }
     geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     const dome = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide }));
-    const glow = new THREE.Mesh(new THREE.SphereGeometry(1.6, 12, 8), new THREE.MeshBasicMaterial());
-    glow.material.color.copy(top).lerp(new THREE.Color(sun.color), 0.6).multiplyScalar(7);
-    glow.position.set(...sun.direction).setLength(8.6);
+    const glow = new THREE.Mesh(new THREE.SphereGeometry(GLOW.radius, 12, 8), new THREE.MeshBasicMaterial());
+    glow.material.color.copy(recipe.glow);
+    glow.position.copy(recipe.direction).setLength(GLOW.distance);
     sky.add(dome, glow);
     const generator = new THREE.PMREMGenerator(gl);
     const target = generator.fromScene(sky, 0.03);
