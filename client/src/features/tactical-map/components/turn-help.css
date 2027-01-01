@@ -1,0 +1,20 @@
+/* Primera fila de la barra: la empuja hacia arriba en vez de tapar el tablero. */
+.turn-help {
+  grid-column:1/-1; display:flex; flex-wrap:wrap; align-items:baseline; gap:1px 16px;
+  padding-bottom:7px; border-bottom:1px solid #94704366; font-size:13px; line-height:1.35; color:#e8e1d2;
+}
+.turn-help strong { color:#ffd894; font:600 13px var(--font-display); }
+.turn-help p { margin:0; }
+.turn-help b { margin-right:3px; color:#d5b98a; font-weight:600; }
+.turn-help-toggle {
+  min-height:26px; padding:0 8px; color:#e6cfa3; font:600 11px var(--font-body);
+  text-decoration:underline; text-underline-offset:3px; cursor:pointer;
+}
+.turn-help-toggle:hover { color:#fff1d8; }
+@media (max-width:1259px) {
+  .tactical-hud:has(.turn-help) .tactical-hud-actions { grid-row:3; }
+}
+@media (max-width:520px) {
+  .turn-help { display:block; padding-bottom:5px; font-size:12px; max-height:34dvh; overflow-y:auto; }
+  .turn-help-toggle { min-height:32px; padding:0 2px; }
+}

@@ -136,6 +136,14 @@ export default function IdentidadStep({ progress }) {
       while (!skipAutosaveRef.current) {
         const prepared = payloadFor(formRef.current, draftRef.current);
         if (prepared.error) {
+          // Un borrador recién abierto no tiene nada que perder
+          if (identitySnapshot(formRef.current) === savedSnapshotRef.current) {
+            if (mountedRef.current) {
+              setSaveStatus('saved');
+              setError('');
+            }
+            return true;
+          }
           if (mountedRef.current) {
             setSaveStatus('dirty');
             setError(prepared.error);
@@ -220,7 +228,17 @@ export default function IdentidadStep({ progress }) {
     await drainSaves();
   }
 
-  useEffect(() => registerLeaveGuard(drainSaves), [drainSaves, registerLeaveGuard]);
+  // Si algo impide salir, se lleva la vista hasta el motivo
+  const errorRef = useRef(null);
+  useEffect(
+    () =>
+      registerLeaveGuard(async () => {
+        const saved = await drainSaves();
+        if (!saved) requestAnimationFrame(() => errorRef.current?.scrollIntoView({ block: 'center' }));
+        return saved;
+      }),
+    [drainSaves, registerLeaveGuard]
+  );
 
   // La navegación interna usa el guard anterior. Para cerrar o recargar la
   // pestaña, el navegador muestra su aviso nativo si aún queda una revisión.
@@ -405,7 +423,7 @@ export default function IdentidadStep({ progress }) {
             Guardar ahora
           </button>
         </div>
-        {error && <p className="text-sm text-blood">{error}</p>}
+        {error && <p ref={errorRef} role="alert" className="text-sm text-red-300">{error}</p>}
       </form>
 
       <div className="mt-6 flex items-center justify-between gap-3 rounded-md border border-blood/20 bg-blood/5 p-3">

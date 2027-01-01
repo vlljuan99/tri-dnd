@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { MonsterStatsContent } from './MonsterStatBlock.jsx';
 import { createPortal } from 'react-dom';
 
@@ -348,10 +349,41 @@ export default function CompendiumDetail({ entry, onClose, actions = null }) {
   const collections = buildCollections(entry.category, data);
   const hasMonsterData = entry.category === 'monsters' && Number.isFinite(data.strength);
   const hasContent = facts.length || sections.length || collections.length || hasMonsterData;
+  const dialogRef = useRef(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  // El foco entra en «Cerrar», no sale mientras está abierto y vuelve a su sitio
+  useEffect(() => {
+    const opener = document.activeElement;
+    dialogRef.current.querySelector('button').focus();
+    // En captura: lo que haya detrás no debe reaccionar a estas teclas
+    function onKeyDown(event) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        onCloseRef.current();
+      } else if (event.key === 'Tab') {
+        event.stopImmediatePropagation();
+        const stops = [...dialogRef.current.querySelectorAll('a[href], button:enabled, select:enabled, input:enabled')];
+        const index = stops.indexOf(document.activeElement);
+        const edge = event.shiftKey ? 0 : stops.length - 1;
+        if (index !== -1 && index !== edge) return;
+        event.preventDefault();
+        (event.shiftKey ? stops.at(-1) : stops[0])?.focus();
+      }
+    }
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, []);
 
   return createPortal((
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 sm:items-center sm:p-6" onClick={onClose}>
       <article
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="compendium-detail-title"

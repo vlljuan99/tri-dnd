@@ -18,6 +18,7 @@ export default function CampaignEventsPanel({
   campaignData = null,
   refreshCampaignData = null,
   allowWorldLocations = true,
+  registerGuard = null,
 }) {
   const { ask, dialog } = useDialog();
   const [events, setEvents] = useState([]);
@@ -135,6 +136,7 @@ export default function CampaignEventsPanel({
             targets={targets}
             busy={busy}
             allowWorldLocations={allowWorldLocations}
+            registerGuard={registerGuard}
             onSave={saveEvent}
             onCancel={() => setEditing(null)}
           />

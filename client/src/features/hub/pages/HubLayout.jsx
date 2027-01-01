@@ -3,6 +3,7 @@ import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import FeaturedTable from '../components/FeaturedTable.jsx';
 import { api } from '../../../api.js';
 import ConfirmationDialog from '../../../components/ConfirmationDialog.jsx';
+import { SECTION_TITLE, recoverFocus } from '../../../lib/focus.js';
 import { HUB_SECTIONS, campaignTypeOf, splitCampaigns } from '../sections.js';
 
 // Zona de campañas con sub-navegación. El listado se pide UNA vez aquí y baja
@@ -77,6 +78,7 @@ export default function HubLayout() {
       await api(`/campaigns/${campaign.id}`, { method: 'DELETE' });
       setCampaigns((rows) => rows.filter((row) => row.id !== campaign.id));
       setCampaignToDelete(null);
+      recoverFocus();
     } catch (cause) {
       setError(cause.message);
     } finally {
@@ -91,6 +93,7 @@ export default function HubLayout() {
       await api(`/campaigns/${campaign.id}/abandonar`, { method: 'DELETE' });
       setCampaigns((rows) => rows.filter((row) => row.id !== campaign.id));
       setCampaignToLeave(null);
+      recoverFocus();
     } catch (cause) {
       setError(cause.message);
     } finally {
@@ -128,7 +131,7 @@ export default function HubLayout() {
     <div className="mx-auto max-w-5xl px-4 py-8">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="font-display text-3xl font-semibold text-ink">Tus campañas</h2>
+          <h2 {...SECTION_TITLE} className="font-display text-3xl font-semibold text-ink">Tus campañas</h2>
           <p className="mt-1 text-sm text-ink/60">
             Elige una mesa o reúne a tu grupo para una nueva aventura.
           </p>
@@ -171,7 +174,7 @@ export default function HubLayout() {
         ))}
       </nav>
 
-      {error && <p className="mt-4 text-sm text-ember">{error}</p>}
+      {error && <p role="alert" className="mt-4 text-sm text-ember">{error}</p>}
 
       <div className="mt-6">
         <Outlet context={context} />

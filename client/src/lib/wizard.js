@@ -3,6 +3,7 @@
 // compendio SRD (clases/razas) a lo que ya calculan lib/dnd.js y lib/dice.js.
 import { rollDie } from './dice.js';
 import { ABILITIES, PRIMARY_ABILITY, SKILLS } from './dnd.js';
+import { fightingStyleSlots } from './fightingStyles.js';
 
 export const ABILITY_METHODS = [
   { id: 'array', name: 'Array estándar', desc: 'Reparte los valores 15, 14, 13, 12, 10 y 8 entre tus características.' },
@@ -137,7 +138,7 @@ export function racialAbilityBonuses(raceDetail, abilityChoice = []) {
 
 export function raceAutomaticSkills(raceDetail) {
   const custom = Array.isArray(raceDetail?.skill_proficiencies) ? raceDetail.skill_proficiencies : [];
-  const srd = (raceDetail?.proficiencies ?? [])
+  const srd = [...(raceDetail?.proficiencies ?? []), ...(raceDetail?.fixed_proficiencies_resolved ?? [])]
     .map((proficiency) => proficiency?.index)
     .filter((index) => typeof index === 'string' && index.startsWith('skill-'))
     .map((index) => index.replace(/^skill-/, ''));
@@ -227,6 +228,8 @@ export function emptyWizardData() {
     rolledPool: null,
     raceAbilityChoice: [],
     raceLanguageChoice: null,
+    raceProficiencyChoice: {},
+    background: null,
     otherProficiencyChoices: {},
     equipmentGroupChoice: {},
     equipmentCategoryPicks: {},
@@ -381,16 +384,33 @@ function buildChoices({ char, classDetail, raceDetail, pool, method, rng }) {
   const values = [...pool].sort((a, b) => b - a);
   const baseAbilities = Object.fromEntries(order.map((key, i) => [key, values[i]]));
   const raceSkills = raceAutomaticSkills(raceDetail);
+  // Al azar se empieza de cero; recomendar respeta el trasfondo ya elegido.
+  const background = rng ? null : char.wizard_data?.background ?? null;
+  const backgroundSkills = (background?.skills ?? []).filter(Boolean);
   const { skillChoice, otherChoices } = parseProficiencyChoices(classDetail);
-  const eligibleSkills = (skillChoice?.options ?? []).map(({ key }) => key).filter((key) => !raceSkills.includes(key));
+  const eligibleSkills = (skillChoice?.options ?? []).map(({ key }) => key)
+    .filter((key) => !raceSkills.includes(key) && !backgroundSkills.includes(key));
   const prioritySkills = rng
     ? shuffled(eligibleSkills, rng)
     : [...new Set([...(CLASS_SKILL_ORDER[classIndex] ?? []), ...eligibleSkills])].filter((key) => eligibleSkills.includes(key));
   const chosenSkills = prioritySkills.slice(0, skillChoice?.choose ?? 0);
+  const raceProficiencyChoice = {};
+  const raceTools = [];
+  const used = new Set([...raceSkills, ...backgroundSkills, ...chosenSkills]);
+  for (const group of raceDetail?.proficiency_choices_resolved ?? []) {
+    const key = group.trait?.index ?? 'especie';
+    const kept = char.wizard_data?.raceProficiencyChoice?.[key] ?? [];
+    const free = group.options.filter(({ skill }) => !skill || !used.has(skill));
+    const options = rng ? shuffled(free, rng) : [...free.filter(({ index }) => kept.includes(index)), ...free.filter(({ index }) => !kept.includes(index))];
+    const picks = options.slice(0, group.choose);
+    raceProficiencyChoice[key] = picks.map(({ index }) => index);
+    picks.forEach(({ skill, index }) => (skill ? used.add(skill) : raceTools.push(index)));
+  }
   const otherProficiencyChoices = {};
   const otherProficiencies = [];
   for (const group of otherChoices) {
-    const options = rng ? shuffled(group.options, rng) : group.options;
+    const free = group.options.filter(({ key }) => !raceTools.includes(key));
+    const options = rng ? shuffled(free, rng) : free;
     const chosen = options.slice(0, group.choose);
     otherProficiencyChoices[group.groupKey] = chosen.map(({ key }) => key);
     otherProficiencies.push(...chosen.map(({ name }) => name));
@@ -406,7 +426,7 @@ function buildChoices({ char, classDetail, raceDetail, pool, method, rng }) {
     : languageOptions.includes(existingLanguage) ? existingLanguage : languageOptions[0] ?? null;
   return {
     abilities: applyRacialBonuses(baseAbilities, raceDetail, raceAbilityChoice),
-    skill_proficiencies: [...new Set([...chosenSkills, ...raceSkills])],
+    skill_proficiencies: [...new Set([...chosenSkills, ...Object.values(raceProficiencyChoice).flat().filter((index) => index.startsWith('skill-')).map((index) => index.slice('skill-'.length)), ...backgroundSkills, ...raceSkills])],
     other_proficiencies: otherProficiencies,
     wizard_data: {
       ...emptyWizardData(),
@@ -418,6 +438,8 @@ function buildChoices({ char, classDetail, raceDetail, pool, method, rng }) {
       rolledPool: method === 'roll' ? [...pool] : null,
       raceAbilityChoice,
       raceLanguageChoice,
+      raceProficiencyChoice,
+      background,
       appliedRaceSkillProficiencies: raceSkills,
       otherProficiencyChoices,
     },
@@ -473,6 +495,7 @@ export function randomBuild({ char = {}, classDetails = {}, raceDetails = {}, ca
       ...patch.wizard_data,
       ...startingEquipmentChoices({ classDetail, categoryMembers, rng }),
       appliedEquipmentSignature: null,
+      fightingStyles: fightingStyleSlots({ level: char.level }, selectedClass).map(({ options }) => options[Math.floor(rng() * options.length)].index),
     },
   };
 }

@@ -43,7 +43,7 @@ test('el administrador pone imagen a las figuras de un escenario de fábrica', {
   const server = await startTestServer();
   try {
     const { baseUrl } = server;
-    assert.equal(server.health.database.migration, 96);
+    assert.ok(server.health.database.migration >= 98);
     const admin = await registerUser(baseUrl, { username: 'fundadora', displayName: 'Fundadora' });
     const amigo = await registerUser(baseUrl, { username: 'amigo', displayName: 'Amigo' });
 

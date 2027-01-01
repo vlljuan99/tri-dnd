@@ -4,6 +4,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { api } from '../../../api.js';
 import { useTableCharacter } from '../../../hooks/useTableCharacter.js';
 import { Sigil } from '../../main-menu/GameArt.jsx';
+import GroupSheet from '../../../components/sharing/GroupSheet.jsx';
 import { buildMesaReturnSearch } from '../../../lib/characterReturn.js';
 import { play } from '../../../lib/sfx/index.js';
 
@@ -379,6 +380,8 @@ export default function CampScene({
                 );
               })}
             </ul>
+            <h4 className="mb-2 mt-4 font-display text-sm text-gold">Hoja de grupo</h4>
+            <GroupSheet campaignId={campaignId} />
             {isDm && campaign?.inviteCode && (
               <p className="mt-3 text-xs text-bone/60">
                 Código de invitación:{' '}

@@ -31,12 +31,17 @@ async function freePort() {
   return port;
 }
 
+// Con toda la batería en paralelo, arrancar puede tardar más de diez segundos.
+const START_TIMEOUT_MS = 30_000;
+
 async function waitForHealth(baseUrl, child, logs) {
-  for (let attempt = 0; attempt < 80; attempt += 1) {
+  const deadline = Date.now() + START_TIMEOUT_MS;
+  while (Date.now() < deadline) {
     if (child.exitCode != null) throw new Error(`El servidor terminó antes de arrancar:\n${logs.join('')}`);
     try {
       const response = await fetch(`${baseUrl}/api/health`);
-      if (response.ok) return response.json();
+      // Otro servidor puede haberse quedado el puerto: solo vale el que arranca aquí.
+      if (response.ok && logs.join('').includes('TriDnD servidor en')) return response.json();
     } catch {
       // El puerto todavía no está escuchando.
     }
@@ -45,13 +50,7 @@ async function waitForHealth(baseUrl, child, logs) {
   throw new Error(`El servidor no respondió a tiempo:\n${logs.join('')}`);
 }
 
-// Arranca el servidor en un proceso aparte contra una carpeta de datos
-// temporal. Devuelve la URL base, el health inicial y un `stop()` que mata el
-// proceso y borra los datos. Envuelve todo el cuerpo del test en try/finally
-// llamando a `stop()`. `azar` fija todas las tiradas del servidor (0 a 1), para
-// que un 20 natural no cambie el resultado de la prueba.
-export async function startTestServer({ azar = null, dataDir: existing = null } = {}) {
-  const dataDir = existing ?? await fs.mkdtemp(path.join(os.tmpdir(), 'tridnd-it-'));
+async function launch(dataDir, azar) {
   const port = await freePort();
   const baseUrl = `http://127.0.0.1:${port}`;
   const logs = [];
@@ -71,8 +70,34 @@ export async function startTestServer({ azar = null, dataDir: existing = null } 
   });
   child.stdout.on('data', (chunk) => logs.push(chunk.toString()));
   child.stderr.on('data', (chunk) => logs.push(chunk.toString()));
+  try {
+    return { port, baseUrl, logs, child, health: await waitForHealth(baseUrl, child, logs) };
+  } catch (error) {
+    // Un servidor huérfano mantiene abierta la prueba para siempre.
+    child.kill();
+    throw error;
+  }
+}
 
-  const health = await waitForHealth(baseUrl, child, logs);
+// Entre elegir un puerto libre y abrirlo, otra prueba en paralelo puede cogerlo.
+async function launchOnFreePort(dataDir, azar) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await launch(dataDir, azar);
+    } catch (error) {
+      if (attempt === 5 || !error.message.includes('EADDRINUSE')) throw error;
+    }
+  }
+}
+
+// Arranca el servidor en un proceso aparte contra una carpeta de datos
+// temporal. Devuelve la URL base, el health inicial y un `stop()` que mata el
+// proceso y borra los datos. Envuelve todo el cuerpo del test en try/finally
+// llamando a `stop()`. `azar` fija todas las tiradas del servidor (0 a 1), para
+// que un 20 natural no cambie el resultado de la prueba.
+export async function startTestServer({ azar = null, dataDir: existing = null } = {}) {
+  const dataDir = existing ?? await fs.mkdtemp(path.join(os.tmpdir(), 'tridnd-it-'));
+  const { port, baseUrl, logs, child, health } = await launchOnFreePort(dataDir, azar);
   const sockets = new Set();
 
   // `keepData` deja la carpeta para arrancar otra vez sobre ella: un reinicio.

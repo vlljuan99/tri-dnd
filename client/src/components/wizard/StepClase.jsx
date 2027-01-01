@@ -3,6 +3,10 @@ import { parseProficiencyChoices, classAutoProficiencies } from '../../lib/wizar
 import StatTooltip from '../StatTooltip.jsx';
 import { CreatorCard, CreatorDetail, CreatorFeatures, CompendiumNames, useCompendiumNames } from './CreatorSelection.jsx';
 import HelpBlock from './HelpBlock.jsx';
+import { FightingStyleOptions } from '../FightingStyle.jsx';
+import { fightingStyleSlots, withStyle } from '../../lib/fightingStyles.js';
+import PlayStyleGuide from './PlayStyleGuide.jsx';
+import { planIdentityChange } from '../../lib/wizardChanges.js';
 
 function primaryAbility(index, detail) {
   // Reutilizamos la orientación editorial compartida; la característica de
@@ -28,7 +32,7 @@ function classTags(index, detail) {
   return tags;
 }
 
-export default function StepClase({ char, patch, classes, classDetails, errors, onPreview }) {
+export default function StepClase({ char, patch, classes, classDetails, raceDetails, errors, onPreview, onChange, onCompare }) {
   const detail = char.class_index ? classDetails[char.class_index] : null;
   const entry = classes.find((cls) => cls.index === char.class_index);
   const { skillChoice, otherChoices } = detail ? parseProficiencyChoices(detail) : {};
@@ -36,33 +40,25 @@ export default function StepClase({ char, patch, classes, classDetails, errors, 
   const primary = detail ? primaryAbility(char.class_index, detail) : null;
   const proficiencyNames = useCompendiumNames('proficiencies', char.campaign_id);
 
-  // Cambiar de clase vacía las elecciones que dependían de la anterior
-  // (habilidades, herramientas, equipo); las de especie se conservan.
-  function classFields(index) {
-    const raceSkills = char.wizard_data.appliedRaceSkillProficiencies ?? [];
-    return {
-      class_index: index,
-      skill_proficiencies: raceSkills,
-      other_proficiencies: [],
-      inventory: [],
-      wizard_data: { ...char.wizard_data, otherProficiencyChoices: {}, equipmentGroupChoice: {}, equipmentCategoryPicks: {}, appliedEquipmentSignature: null },
-    };
-  }
+  const styleSlots = fightingStyleSlots(char, detail);
+  const styleFields = (position, index) => ({ wizard_data: { ...char.wizard_data, fightingStyles: withStyle(styleSlots, position, index) } });
 
   function selectClass(index) {
     onPreview?.(null);
     if (index === char.class_index) return;
-    patch(classFields(index));
+    onChange({ change: { class_index: index } });
   }
 
   function previewClass(index) {
     if (!index || index === char.class_index) return onPreview?.(null);
-    onPreview?.({ label: classes.find((cls) => cls.index === index)?.name ?? index, fields: classFields(index) });
+    onPreview?.({ label: classes.find((cls) => cls.index === index)?.name ?? index, fields: planIdentityChange({ char, change: { class_index: index }, classDetails, raceDetails }).fields });
   }
 
   return (
     <div className="space-y-5">
       <p className="text-sm leading-relaxed text-bone/70">Tu clase determina tus puntos de golpe, salvaciones, habilidades y magia. Las de dificultad baja son las más sencillas para empezar.</p>
+
+      <PlayStyleGuide classes={classes} selected={char.class_index} onChoose={selectClass} onCompare={onCompare} />
 
       {classes.length === 0 ? (
         <p className="text-sm text-bone/50">Cargando clases del compendio…</p>
@@ -118,6 +114,12 @@ export default function StepClase({ char, patch, classes, classDetails, errors, 
             )}
           </dl>
 
+          {styleSlots.map((slot, position) => (
+            <FightingStyleOptions key={slot.feature} slot={slot} error={errors.fightingStyle}
+              onChoose={(index) => patch(styleFields(position, index))}
+              onPreview={(option) => onPreview?.(option && { label: option.name, fields: styleFields(position, option.index) })} />
+          ))}
+
           <CreatorFeatures category="classes" index={char.class_index} detail={detail} campaignId={char.campaign_id} />
         </CreatorDetail>
       )}
@@ -134,5 +136,6 @@ export function validateClase(char, classDetail) {
   const errors = {};
   if (!char.class_index) errors.class_index = 'Elige una clase: fija tus puntos de golpe, tus salvaciones y las habilidades entre las que podrás elegir.';
   else if (classDetail === null) errors.class_index = 'Esta clase no está disponible en la campaña actual. Elige una de las clases que aparecen aquí.';
+  else if (fightingStyleSlots(char, classDetail).some(({ chosen }) => !chosen)) errors.fightingStyle = 'Elige tu estilo de combate: tu clase lo concede desde este nivel.';
   return errors;
 }

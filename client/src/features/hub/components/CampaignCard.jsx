@@ -39,7 +39,7 @@ export default function CampaignCard({ campaign, compact = false, onDelete, onLe
         ) : (
           campaign.isLive && (
             <span className="flex items-center gap-1 text-xs font-medium text-ember">
-              <span className="h-2 w-2 animate-pulse rounded-full bg-ember" /> en vivo
+              <span className="h-2 w-2 motion-safe:animate-pulse rounded-full bg-ember" /> en vivo
             </span>
           )
         )}

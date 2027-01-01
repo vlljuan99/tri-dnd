@@ -50,3 +50,21 @@ export function raceProficiencyChoices(race) {
   const legacy = normalizeChoice(race?.starting_proficiency_options);
   return legacy ? [legacy] : [];
 }
+
+/** Competencias que una especie da sin elegir (los Sentidos agudos del elfo): [{ index, name, skill }]. */
+export function raceFixedProficiencies(race) {
+  const references = [
+    ...(race?.starting_proficiencies ?? []),
+    ...(race?.traits ?? []).flatMap((reference) => (reference?.index && parsedEntry('traits', reference.index)?.data.proficiencies) || []),
+  ];
+  const byIndex = new Map();
+  for (const { index, name } of references) {
+    if (!index || byIndex.has(index)) continue;
+    byIndex.set(index, {
+      index,
+      name: parsedEntry('proficiencies', index)?.name ?? name ?? index,
+      skill: index.startsWith('skill-') ? index.slice('skill-'.length) : null,
+    });
+  }
+  return [...byIndex.values()];
+}
