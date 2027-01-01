@@ -42,26 +42,31 @@ export function ravineProfile(map) {
   // Marcar los pies de roca en cada casilla vecina. Se guarda la huella
   // solo del lado bajo del escalón, sin volver a oscurecer toda la pared.
   const feet = new Map();
-  function mark(x, z, u, v) {
-    const col = Math.floor(x), row = Math.floor(z);
-    if (!(row >= north[col] && row < south[col])) return;
-    const key = cellKey(col, row);
-    if (!feet.has(key)) feet.set(key, []);
-    feet.get(key).push([u, v]);
+  function mark(u, v, y) {
+    // Incluir a ambos lados de cada junta las muestras que alcanzan el
+    // mismo vértice, salvo que haya un cambio de altura.
+    const radius = 0.6;
+    for (let col = Math.floor(u - radius); col <= Math.floor(u + radius); col++) {
+      for (let row = Math.floor(v - radius); row <= Math.floor(v + radius); row++) {
+        if (!(row >= north[col] && row < south[col]) || height(col, row) !== y) continue;
+        const key = cellKey(col, row);
+        if (!feet.has(key)) feet.set(key, []);
+        feet.get(key).push([u, v]);
+      }
+    }
   }
-  for (const { start, end, normal } of ledges) {
+  for (const { start, end, bottom } of ledges) {
     for (let j = 0; j < 4; j++) {
       const t = (j + 0.5) / 4;
       const u = lerp(start[0], end[0], t) / map.gridSize, v = lerp(start[1], end[1], t) / map.gridSize;
-      mark(u + normal[0] * 0.1, v + normal[2] * 0.1, u, v);
+      mark(u, v, bottom / map.gridSize);
     }
   }
   for (const [x, z] of obstacles) {
     for (let i = 0; i < 12; i++) {
       const a = i * Math.PI / 6;
       const u = x + 0.5 + Math.cos(a) * 0.46, v = z + 0.5 + Math.sin(a) * 0.46;
-      mark(u, v, u, v);
-      mark(u + Math.cos(a) * 0.2, v + Math.sin(a) * 0.2, u, v);
+      mark(u, v, height(x, z));
     }
   }
   function tint(x, z, plain, col, row) {
@@ -158,8 +163,8 @@ function slab(mesh, x, y, z, radius, height, seed, tint, fog = 0) {
 }
 
 // Los fragmentos van perdiendo altura hasta quedar a ras de tierra.
-function chips(mesh, x, y, z, size, seed, tint) {
-  const a = mesh.point(x, y + size * 0.44, z, tint, 1.35);
+function chips(mesh, x, y, z, size, seed, tint, height = size * 0.44) {
+  const a = mesh.point(x, y + height, z, tint, 1.35);
   for (let j = 0; j < 5; j++) {
     const angle = j * Math.PI * 0.4 + seed;
     mesh.point(x + Math.sin(angle) * size, y - size * 0.04, z + Math.cos(angle) * size * 0.68, tint, 0.49);
@@ -282,12 +287,7 @@ export function buildRavine(profile) {
     const y = profile.height(col, Math.floor(z));
     const size = 0.021 + noise(i, 2) * 0.074;
     const tint = i % 2 ? shale : ochre;
-    const a = stone.point(x, y + 0.012, z, tint, 1.6);
-    for (let j = 0; j < 5; j++) {
-      const angle = j * Math.PI * 0.4 + i;
-      stone.point(x + Math.sin(angle) * size, y, z + Math.cos(angle) * size * 0.68, tint, 0.6);
-      stone.indices.push(a, a + 1 + j, a + 1 + (j + 1) % 5);
-    }
+    chips(stone, x, y, z, size, i, tint, 0.012);
   }
   return { stone: stone.finish(), plants: plants.finish() };
 }

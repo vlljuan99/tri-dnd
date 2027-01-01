@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { useBoardReducedMotion } from '../hooks/useBoardReducedMotion.js';
+import { patchSkyShader } from '../lib/boardSky.js';
 import { mistField, patchRavineMist } from '../lib/ravineMist.js';
 import * as THREE from 'three';
 import { mistTexture, RockMaterial } from './BoardMaterials.jsx';
@@ -68,12 +69,13 @@ function buildCliffs(map) {
 
 // Al inclinar la cámara, rebajar solo la ladera del primer plano. La
 // dirección de salida de cada roca está en el espacio local del tablero.
-function lowerNearBank(shader) {
+function patchBank(shader) {
+  patchSkyShader(shader);
   shader.vertexShader = 'attribute vec2 outward;\n' + shader.vertexShader.replace(
     '#include <begin_vertex>',
     `#include <begin_vertex>
     float toward = dot(outward, vec2(viewMatrix[0].z, viewMatrix[2].z));
-    transformed.y -= max(transformed.y, 0.) * smoothstep(.40, .79, toward);`
+    transformed.y -= max(transformed.y, 0.) * smoothstep(.40, .82, toward) * .93;`
   );
 }
 
@@ -84,12 +86,12 @@ function Ravine({ profile, gridSize, uniforms }) {
     <group scale={gridSize}>
       <mesh geometry={stone} receiveShadow raycast={() => null}>
         <RockMaterial vertexColors flatShading side={THREE.DoubleSide} onBeforeCompile={shader => {
-          lowerNearBank(shader);
+          patchBank(shader);
           patchRavineMist(shader, uniforms);
         }} />
       </mesh>
       <mesh geometry={plants} receiveShadow raycast={() => null}>
-        <meshStandardMaterial vertexColors flatShading side={THREE.DoubleSide} roughness={0.96} onBeforeCompile={lowerNearBank} />
+        <meshStandardMaterial vertexColors flatShading side={THREE.DoubleSide} roughness={0.96} onBeforeCompile={patchBank} />
       </mesh>
     </group>
   );
@@ -109,15 +111,16 @@ export default function DungeonDepth({ map, ravine }) {
   const reduced = useBoardReducedMotion();
   const mist = useMemo(mistTexture, []);
   useEffect(() => () => mist.dispose(), [mist]);
+  const valley = Boolean(ravine);
   const uniforms = useMemo(() => ({
     haze: { value: mist },
     mistTint: { value: new THREE.Color() },
     mistView: { value: new THREE.Vector3(1, 1, 0) },
-    valley: { value: ravine ? 1 : 0 },
-  }), [mist, Boolean(ravine)]);
+    valley: { value: valley ? 1 : 0 },
+  }), [mist, valley]);
   const twilight = ['amanecer', 'atardecer'].includes(map.timeOfDay);
   uniforms.mistTint.value.set(map.timeOfDay === 'noche' ? '#223951' :
-    twilight ? (ravine ? '#57455a' : '#534153') : '#395261');
+    twilight ? (ravine ? '#54475b' : '#534153') : '#395261');
   useFrame(({ clock, gl }) => {
     uniforms.mistView.value.set(gl.domElement.width, gl.domElement.height, reduced ? 0 : clock.elapsedTime);
   });

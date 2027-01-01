@@ -2,8 +2,8 @@
 
 ## Tableros como dioramas · [#203](https://github.com/vlljuan99/tri-dnd/issues/203)
 
-- [x] Prototipo local del Paso del Cuervo con laderas, repisas, senda y vegetación. [Comparativa y pruebas](docs/PASO-DEL-CUERVO.md).
-- [ ] Revisar el acabado del Paso y medirlo en móvil y sin gráfica dedicada antes de generalizarlo a otros mapas.
+- [x] Paso del Cuervo en local con repisas, grava, grupos de árboles y un borde de roca que se pierde en la bruma. [Comparativa y pruebas](docs/PASO-DEL-CUERVO.md).
+- [ ] Revisar el acabado del Paso, aligerar el renderizado por CPU y probar en móvil físico antes de extenderlo a otros mapas.
 
 ## Privacidad de la ficha · 31-dic-2026
 

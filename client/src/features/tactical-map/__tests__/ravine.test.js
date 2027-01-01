@@ -73,3 +73,53 @@ test('relieve reproducible sin rocas ni pinos sobre el centro de las casillas', 
   }
   material.dispose();
 });
+
+test('la transición al pie de las rocas conserva el tono entre casillas de la misma altura', () => {
+  const map = board();
+  const profile = ravineProfile(map);
+  for (let x = 1; x < profile.north.length; x++) {
+    const start = Math.max(profile.north[x], profile.north[x - 1]);
+    const end = Math.min(profile.south[x], profile.south[x - 1]);
+    for (let z = start; z < end; z++) {
+      if (profile.height(x - 1, z) !== profile.height(x, z)) continue;
+      for (let i = 0; i <= 5; i++) {
+        const v = z + i / 5;
+        assert.deepEqual(profile.tint(x, v, true, x - 1, z), profile.tint(x, v, true, x, z));
+      }
+    }
+  }
+});
+
+test('solo las rocas visibles con modelo dejan grava y sombra en su base', () => {
+  const map = board();
+  const room = map.rooms[0];
+  const [col, row] = room.obstacleCells[0];
+  const profile = ravineProfile(map);
+  const painted = ravineProfile({ ...map, rooms: [{ ...room, paintedCells: [[col, row]] }] });
+  assert.equal(painted.obstacles.length, profile.obstacles.length - 1);
+  const tint = p => p.tint(col + 0.96, row + 0.5, true, col, row);
+  assert.ok(tint(profile)[0] < tint(painted)[0]);
+  const removed = ravineProfile({ ...map, rooms: [{ ...room, obstacleCells: room.obstacleCells.slice(1) }] });
+  assert.deepEqual(tint(painted), tint(removed));
+});
+
+test('la bruma cubre por completo el fondo del risco y deja despejadas las repisas', () => {
+  const { stone, plants } = buildRavine(ravineProfile(board()));
+  const { position, mistDepth, outward } = stone.attributes;
+  assert.equal(mistDepth.count, position.count);
+  assert.equal(plants.attributes.mistDepth, undefined);
+  let base = 0, transition = 0;
+  for (let i = 0; i < position.count; i++) {
+    const fog = mistDepth.getX(i);
+    assert.ok(fog >= 0 && fog <= 1);
+    if (position.getY(i) < -1.4) {
+      assert.equal(fog, 1);
+      base++;
+    }
+    if (fog > 0 && fog < 1) transition++;
+    if (outward.getX(i) === 0 && outward.getY(i) === 0 && position.getY(i) >= 0) assert.equal(fog, 0);
+  }
+  assert.ok(base > 0 && transition > 0);
+  stone.dispose();
+  plants.dispose();
+});

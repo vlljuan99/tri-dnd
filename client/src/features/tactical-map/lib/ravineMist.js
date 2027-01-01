@@ -16,7 +16,7 @@ export const mistField = `
     if (valley > 0.) {
       float veil = texture2D(haze, uv * vec2(1.7, 4.1) - drift * .8 + fog * .17).r;
       fog = mix(fog, veil, .35);
-      shade += mistTint * (.17 + rim) * smoothstep(.26, .83, fog) * .52;
+      shade += mistTint * (.11 + rim) * smoothstep(.26, .83, fog) * .39;
     }
     return vec4(shade, fog);
   }
@@ -35,8 +35,8 @@ export function patchRavineMist(shader, uniforms) {
     '#include <colorspace_fragment>', `
     if (vMistDepth > .0) {
       vec4 cloud = readMist();
-      float curtain = smoothstep(.0, 1., vMistDepth + (cloud.a - .45) * .35 * sin(vMistDepth * 3.141593));
-      vec3 scatter = mistTint * cloud.a * curtain * (1. - curtain) * 1.25;
+      float curtain = smoothstep(.0, .90, vMistDepth + (cloud.a - .45) * .35 * sin(vMistDepth * 3.141593));
+      vec3 scatter = mistTint * cloud.a * curtain * (1. - curtain) * 1.14;
       gl_FragColor.rgb = mix(gl_FragColor.rgb, cloud.rgb, curtain) + scatter;
     }
     #include <colorspace_fragment>`

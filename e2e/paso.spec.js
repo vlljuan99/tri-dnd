@@ -4,9 +4,12 @@ import { getSkirmishPreset } from '../server/src/services/skirmishPresets.js';
 
 // Comparativa voluntaria. Usa el escenario de fábrica sin necesitar el SRD.
 if (process.env.TRIDND_BENCH) {
-  test.use({ launchOptions: { args: ['--enable-gpu'] } });
+  const software = process.env.TRIDND_SOFTWARE === '1';
+  test.use({ launchOptions: { args: software
+    ? ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']
+    : ['--enable-gpu'] } });
   test('Paso del Cuervo con ilustración y sin ella', async ({ context, page }) => {
-    test.setTimeout(150000);
+    test.setTimeout(software ? 240000 : 150000);
     await registerInContext(context, { username: uniqueUser('paso'), displayName: 'Nara' });
     const { id } = await createSkirmish(context);
     const map = structuredClone(getSkirmishPreset('paso-del-cuervo').map);
@@ -41,7 +44,14 @@ if (process.env.TRIDND_BENCH) {
       };
       const draw = WebGL2RenderingContext.prototype.drawElements;
       window.calls = 0;
+      window.mist = () => {
+        for (const scene of scenes) {
+          const sky = scene.children.find(child => child.material?.uniforms?.mistView);
+          if (sky) return sky.material.uniforms.mistView.value.z;
+        }
+      };
       WebGL2RenderingContext.prototype.drawElements = function (...args) {
+        window.firstDraw ??= performance.now();
         window.calls++;
         return draw.apply(this, args);
       };
@@ -53,8 +63,9 @@ if (process.env.TRIDND_BENCH) {
       }
       await page.goto('/campanas/' + id);
       await page.waitForFunction(() => window.calls > 100);
-      await page.waitForTimeout(2400);
-      console.log(mode, await page.evaluate(async () => {
+      console.log(mode, 'primer dibujo en ms', Math.round(await page.evaluate(() => window.firstDraw)));
+      await page.waitForTimeout(software ? 4800 : 2400);
+      const stats = await page.evaluate(async () => {
         const gl = [...document.querySelectorAll('canvas')].map(c => c.getContext('webgl2')).find(Boolean);
         const gpu = gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL);
         const tick = () => new Promise(resolve => requestAnimationFrame(resolve));
@@ -63,8 +74,11 @@ if (process.env.TRIDND_BENCH) {
         window.calls = 0;
         while (now - start < 5000) { now = await tick(); frames++; }
         return { gpu, fps: frames * 1000 / (now - start), calls: Math.round(window.calls / frames) };
-      }));
+      });
+      if (software) expect(stats.gpu).toContain('SwiftShader');
+      console.log(mode, stats);
       await page.screenshot({ quality: 90, path: test.info().outputPath(mode + '.jpg') });
+      if (software) continue;
       await page.mouse.move(808, 405);
       for (let i = 0; i < 7; i++) await page.mouse.wheel(0, -120);
       await page.waitForTimeout(750);
@@ -79,6 +93,13 @@ if (process.env.TRIDND_BENCH) {
       // Arquero de la repisa de cota 2, con cámara cenital y zoom fijo.
       await page.mouse.click(713, 403);
       await expect(page.getByText(/Bandido arquero · casilla 14,/)).toBeVisible();
+      if (!baseline && mode === 'ilustrado') {
+        await expect.poll(() => page.evaluate(() => window.mist())).toBe(0);
+        await page.emulateMedia({ reducedMotion: 'no-preference' });
+        await expect.poll(() => page.evaluate(() => window.mist())).toBeGreaterThan(0);
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await expect.poll(() => page.evaluate(() => window.mist())).toBe(0);
+      }
       await page.getByRole('link', { name: 'Hub', exact: true }).click();
       if (!baseline) await expect.poll(() => page.evaluate(() => window.disposed)).toBeGreaterThanOrEqual(2);
     }
