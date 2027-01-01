@@ -7,7 +7,7 @@ if (process.env.TRIDND_BENCH) {
   test.use({ launchOptions: { args: ['--enable-gpu'] } });
   test('Paso del Cuervo con ilustración y sin ella', async ({ context, page }) => {
     test.setTimeout(150000);
-    await registerInContext(context, { username: uniqueUser('paso') });
+    await registerInContext(context, { username: uniqueUser('paso'), displayName: 'Nara' });
     const { id } = await createSkirmish(context);
     const map = structuredClone(getSkirmishPreset('paso-del-cuervo').map);
     const room = map.floors[0].rooms[0];
@@ -64,16 +64,16 @@ if (process.env.TRIDND_BENCH) {
         while (now - start < 5000) { now = await tick(); frames++; }
         return { gpu, fps: frames * 1000 / (now - start), calls: Math.round(window.calls / frames) };
       }));
-      await page.screenshot({ path: test.info().outputPath(mode + '.png') });
+      await page.screenshot({ quality: 90, path: test.info().outputPath(mode + '.jpg') });
       await page.mouse.move(808, 405);
       for (let i = 0; i < 7; i++) await page.mouse.wheel(0, -120);
       await page.waitForTimeout(750);
-      await page.screenshot({ path: test.info().outputPath(mode + '-detalle.png') });
+      await page.screenshot({ quality: 90, path: test.info().outputPath(mode + '-detalle.jpg') });
       for (const [label, target, steps] of [['Más inclinación', '52°', 2], ['Menos inclinación, hacia cenital', 'Cenital', 4]]) {
         for (let n = 0; n < steps; n++) await page.getByLabel(label, { exact: true }).click();
         await expect(page.locator('.tactical-camera-angle')).toHaveText(target);
         await page.waitForTimeout(500);
-        await page.screenshot({ path: test.info().outputPath(mode + '-' + target + '.png') });
+        await page.screenshot({ quality: 90, path: test.info().outputPath(mode + '-' + target + '.jpg') });
       }
       expect(await page.evaluate(() => window.observeBanks())).toBe(baseline ? 0 : 2);
       // Arquero de la repisa de cota 2, con cámara cenital y zoom fijo.

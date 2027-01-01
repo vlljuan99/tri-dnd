@@ -1,5 +1,10 @@
 # Hoja de ruta de TriDnD
 
+## Tableros como dioramas · [#203](https://github.com/vlljuan99/tri-dnd/issues/203)
+
+- [x] Prototipo local del Paso del Cuervo con laderas, repisas, senda y vegetación. [Comparativa y pruebas](docs/PASO-DEL-CUERVO.md).
+- [ ] Revisar el acabado del Paso y medirlo en móvil y sin gráfica dedicada antes de generalizarlo a otros mapas.
+
 ## Privacidad de la ficha · 31-dic-2026
 
 - [x] La ficha solo la abren su dueño, el DM actual y los compañeros de campaña; para los demás no existe. El DM no recibe las notas. Un compañero ve cifras, equipo en uso, conjuros y rasgos, pero no la mochila, las notas, las secciones propias, el trasfondo ni el alineamiento. Desplegado el 1-ene-2027.
