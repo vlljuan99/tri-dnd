@@ -130,6 +130,9 @@ for (const [width, height] of [[1280, 800], [390, 844]]) {
       const { context, page } = await open(browser);
       const dialog = page.getByRole('dialog');
       const heading = (name) => page.getByRole('heading', { name, exact: true });
+      // El foco entra en el diálogo un fotograma después de abrirse: una tecla
+      // anterior se pierde o acaba en «Cancelar».
+      const cancelFocused = () => expect(dialog.getByRole('button', { name: 'Cancelar' })).toBeFocused();
       const button = (name) => page.getByRole('button', { name, exact: true }).first();
       try {
         await page.goto('/compendio');
@@ -165,12 +168,14 @@ for (const [width, height] of [[1280, 800], [390, 844]]) {
         await page.keyboard.press('Escape');
         await expect(button('Borrar')).toBeFocused();
         await button('Borrar').press('Enter');
+        await cancelFocused();
         await dialog.getByRole('button', { name: 'Borrar' }).press('Enter');
         await expect(heading('Biblioteca del DM')).toBeFocused();
 
         await page.goto('/campanas');
         const card = page.getByRole('listitem').filter({ hasText: 'Mesa ficticia' });
         await card.getByRole('button', { name: 'Borrar' }).press('Enter');
+        await expect(dialog.getByRole('textbox')).toBeFocused();
         await page.keyboard.type('Mesa ficticia');
         await page.keyboard.press('Enter');
         await expect(card).toHaveCount(0);
@@ -183,6 +188,7 @@ for (const [width, height] of [[1280, 800], [390, 844]]) {
         await page.keyboard.press('Escape');
         await expect(button('Retirar personaje')).toBeFocused();
         await button('Retirar personaje').press('Enter');
+        await cancelFocused();
         await dialog.getByRole('button', { name: 'Eliminar' }).press('Enter');
         await expect(button('Kael')).toHaveCount(0);
         await expect(heading('Salón de héroes')).toBeFocused();
