@@ -2,11 +2,11 @@
 
 ## Privacidad de la ficha · 31-dic-2026
 
-- [x] La ficha solo la abren su dueño, el DM actual y los compañeros de campaña; para los demás no existe. El DM no recibe las notas. Un compañero ve cifras, equipo en uso, conjuros y rasgos, pero no la mochila, las notas, las secciones propias, el trasfondo ni el alineamiento. Sin desplegar.
+- [x] La ficha solo la abren su dueño, el DM actual y los compañeros de campaña; para los demás no existe. El DM no recibe las notas. Un compañero ve cifras, equipo en uso, conjuros y rasgos, pero no la mochila, las notas, las secciones propias, el trasfondo ni el alineamiento. Desplegado el 1-ene-2027.
 
 ## Crear y estrenar un héroe · hito 02 · 30-dic-2026
 
-Terminado en código, sin desplegar. Falta [#76](https://github.com/vlljuan99/tri-dnd/issues/76), la [prueba con una persona principiante](docs/PRUEBA-PRINCIPIANTE.md), que mantiene abierta la épica [#19](https://github.com/vlljuan99/tri-dnd/issues/19).
+Desplegado el 1-ene-2027 (`b21fb9f`). Falta [#76](https://github.com/vlljuan99/tri-dnd/issues/76), la [prueba con una persona principiante](docs/PRUEBA-PRINCIPIANTE.md), que mantiene abierta la épica [#19](https://github.com/vlljuan99/tri-dnd/issues/19).
 
 - [x] Creador ([#19](https://github.com/vlljuan99/tri-dnd/issues/19)): ayuda por estilo de juego, comparación de dos personajes, aviso y deshacer al cambiar de especie, clase o equipo, y explicación de cada cifra ([#53](https://github.com/vlljuan99/tri-dnd/issues/53)–[#57](https://github.com/vlljuan99/tri-dnd/issues/57)).
 - [x] Reglas de origen: habilidades, idiomas y trasfondo sin duplicados ([#59](https://github.com/vlljuan99/tri-dnd/issues/59)), conjuros propuestos por intención ([#60](https://github.com/vlljuan99/tri-dnd/issues/60)) y estilo de combate validado por clase y nivel ([#63](https://github.com/vlljuan99/tri-dnd/issues/63)). Solo Defensa cambia una cifra; los demás estilos los aplica la mesa y la ficha lo dice.
