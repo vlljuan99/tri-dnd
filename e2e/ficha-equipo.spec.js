@@ -42,6 +42,8 @@ for (const [device, viewport] of [['escritorio', { width: 1280, height: 800 }], 
       const page = await context.newPage();
       await page.goto(`/personajes/${heroId}?seccion=equipo`);
       const compare = page.getByRole('button', { name: 'Comparar Mazo' });
+      await expect(compare).toBeVisible();
+      await page.waitForLoadState('networkidle'); // lo que carga tarde empuja la página
       await compare.scrollIntoViewIfNeeded();
       await compare.focus();
       const scroll = () => page.evaluate(() => Math.round(window.scrollY));
@@ -110,11 +112,27 @@ test('las combinaciones favoritas anticipan el cambio y avisan de lo perdido', a
   const { context, db, heroId, inventory, worn, close } = await setup(browser, { width: 390, height: 844 });
   try {
     const page = await context.newPage();
+    // Con la red lenta, la lista vacía del principio llega después de guardar.
+    let arrive;
+    const late = new Promise((resolve) => { arrive = resolve; });
+    await page.route('**/favoritos', async (route) => {
+      const response = await route.fetch();
+      await late;
+      await route.fulfill({ response });
+    });
+    const empty = page.waitForResponse('**/favoritos');
+    const asked = page.waitForRequest('**/favoritos');
     await page.goto(`/personajes/${heroId}?seccion=equipo`);
+    await asked;
     await page.getByLabel('Combinación nueva').fill('Guardia');
     await page.keyboard.press('Enter');
     const guard = page.getByRole('button', { name: 'Equipar combinación Guardia' });
     await expect(guard).toContainText('puesta');
+    arrive();
+    await (await empty).finished();
+    await page.waitForTimeout(300);
+    await expect(guard).toContainText('puesta');
+    await page.unroute('**/favoritos');
     await page.getByRole('button', { name: 'Equipar Mazo: Mano principal' }).click();
     await expect.poll(worn).toEqual({ 'mano-principal': 'mazo' });
 

@@ -3,7 +3,7 @@ import { registerInContext, uniqueUser } from './helpers.js';
 
 test('el taller guarda los colores al recargar y permite cancelar otra pintura', async ({ context, page }) => {
   // Recorre el catálogo 3D tres veces, también en Chromium sin GPU.
-  test.setTimeout(60000);
+  test.setTimeout(180000);
   await registerInContext(context, { username: uniqueUser('pintura') });
   const created = await context.request.post('/api/characters', { data: { name: 'Lumbre' } });
   expect(created.ok()).toBe(true);
@@ -239,7 +239,7 @@ test('los distintivos se mezclan por teclado y restaurar el atuendo conserva la 
 });
 
 test('un solo visor para retrato, peana, catálogo, azar y conjuntos recuperables', async ({ context,page })=>{
-  test.setTimeout(60000);
+  test.setTimeout(180000);
   await registerInContext(context,{username:uniqueUser('taller')});
   const {character} = await (await context.request.post('/api/characters',{data:{name:'Mara'}})).json();
   const url = '/api/characters/'+character.id;

@@ -31,6 +31,12 @@ async function hero(browser, { campaign = true } = {}) {
   return { db, dm, context, campaignId, heroId, close, hp: () => db.prepare('SELECT hp_current, hp_temp FROM characters WHERE id=?').get(heroId) };
 }
 
+// Al llegar la tipografía la cabecera pasa a dos líneas: un toque a la vez cae fuera
+const openSheet = async (page, url) => {
+  await page.goto(url);
+  await page.waitForLoadState('networkidle');
+};
+
 const fits = (page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
 
 test('a 390 px los mandos quedan junto al pulgar, con favoritos propios y acceso a la ficha completa', async ({ browser }) => {
@@ -39,7 +45,7 @@ test('a 390 px los mandos quedan junto al pulgar, con favoritos propios y acceso
   try {
     db.prepare("INSERT INTO combatants (campaign_id,character_id,kind,name,initiative,conditions) VALUES (?,?,'pj','Brena',10,'[\"envenenado\"]')").run(campaignId, heroId);
     const page = await context.newPage();
-    await page.goto(`/personajes/${heroId}`);
+    await openSheet(page, `/personajes/${heroId}`);
     await page.getByRole('button', { name: 'Ficha de bolsillo' }).tap();
     await expect(page.getByRole('list', { name: 'Condiciones' })).toContainText('Envenenado');
     await expect(page.getByRole('list', { name: 'Acciones favoritas' })).toContainText('Espada larga');
@@ -98,7 +104,7 @@ test('con zoom y al girar el móvil sigue el mismo personaje con sus PG', async 
   const { context, heroId, hp, close } = await hero(browser);
   try {
     const page = await context.newPage();
-    await page.goto(`/personajes/${heroId}?vista=bolsillo`);
+    await openSheet(page, `/personajes/${heroId}?vista=bolsillo`);
     // El daño se lleva antes los temporales.
     await page.getByRole('button', { name: 'Quitar 5 PG' }).tap();
     await expect.poll(hp).toEqual({ hp_current: 18, hp_temp: 0 });
@@ -133,9 +139,9 @@ for (const campaign of [true, false]) {
     const { context, heroId, hp, close } = await hero(browser, { campaign });
     try {
       const pocket = await context.newPage();
-      await pocket.goto(`/personajes/${heroId}?vista=bolsillo`);
+      await openSheet(pocket, `/personajes/${heroId}?vista=bolsillo`);
       const full = await context.newPage();
-      await full.goto(`/personajes/${heroId}`);
+      await openSheet(full, `/personajes/${heroId}`);
       await expect(full.getByLabel('Puntos de golpe actuales')).toHaveValue('20');
       await pocket.getByRole('button', { name: 'Quitar 5 PG' }).click();
       await expect(full.getByLabel('Puntos de golpe actuales')).toHaveValue('18');

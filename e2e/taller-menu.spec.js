@@ -54,6 +54,8 @@ test('con teclado: el borrador vuelve a su paso, y el foco no se pierde al avanz
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/taller\/reparto/);
   await expect(steps.getByRole('link', { name: /Reparto/ })).toBeFocused();
+  // La dirección cambia antes que la pantalla, y solo se recuerda un paso ya mostrado
+  await expect(steps.getByRole('link', { name: /Reparto/ })).toHaveAttribute('aria-current', 'page');
 
   // Menú principal y vuelta: sigue en Reparto
   await page.getByRole('link', { name: 'Menú principal' }).focus();
