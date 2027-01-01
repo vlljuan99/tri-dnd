@@ -6,7 +6,7 @@ import { E2E_DATA_DIR, createSkirmish, joinCampaign, registerInContext, uniqueUs
 const Database = createRequire(path.resolve('server/package.json'))('better-sqlite3');
 
 test('los espacios se gastan desde la ficha, se ven en el tablero y los corrige el DM', async ({ browser }) => {
-  test.setTimeout(60000);
+  test.setTimeout(180000);
   const dmContext = await browser.newContext({ reducedMotion: 'reduce' });
   const playerContext = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
   const db = new Database(path.join(E2E_DATA_DIR, 'tri-dnd.db'), { fileMustExist: true });

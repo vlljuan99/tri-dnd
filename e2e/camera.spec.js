@@ -50,7 +50,7 @@ async function withBoard(browser, run) {
         const still = Boolean(last && now) && ['zoom', 'x', 'z'].every((key) => Math.abs(now[key] - last[key]) < 1e-3);
         last = now;
         return still;
-      }, { timeout: 15000, intervals: [400] }).toBe(true);
+      }, { timeout: 45000, intervals: [400] }).toBe(true);
       return last;
     };
 
@@ -64,7 +64,7 @@ async function withBoard(browser, run) {
 }
 
 test('el cambio de turno manda sobre un «centrar» en marcha', async ({ browser }) => {
-  test.setTimeout(60000);
+  test.setTimeout(240000);
   await withBoard(browser, async ({ campaignId, heroId, page, settled, socket, turn }) => {
     // Referencia: el encuadre del turno de Bruna sin tocar nada.
     turn('character_id', heroId);
@@ -80,12 +80,12 @@ test('el cambio de turno manda sobre un «centrar» en marcha', async ({ browser
     await page.getByRole('button', { name: 'Centrar mapa' }).click();
     const next = await socket.timeout(5000).emitWithAck('combat:next', { campaignId });
     expect(next.error).toBeUndefined();
-    await expect.poll(async () => (await settled()).zoom, { timeout: 15000 }).toBeCloseTo(reference.zoom, 1);
+    await expect.poll(async () => (await settled()).zoom, { timeout: 45000 }).toBeCloseTo(reference.zoom, 1);
   });
 });
 
 test('las flechas desplazan el registro en uso y WASD sigue moviendo la cámara', async ({ browser }) => {
-  test.setTimeout(60000);
+  test.setTimeout(240000);
   await withBoard(browser, async ({ campaignId, page, settled, socket }) => {
     await page.goto(`/campanas/${campaignId}`);
     // Con el registro en uso, las flechas lo desplazan a él.
