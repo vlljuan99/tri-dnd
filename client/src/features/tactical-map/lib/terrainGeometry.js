@@ -43,7 +43,7 @@ function tintedCell(buffers, mask, room, gridSize, stone, col, row, y, dark) {
       const a = buffers.positions.length / 3;
       buffers.positions.push(x * gridSize, y, z * gridSize);
       buffers.normals.push(0, 1, 0);
-      buffers.colors.push(...room.tint(u, v, stone));
+      buffers.colors.push(...room.tint(u, v, stone, col, row));
       mask.push(dark);
       if (stone) buffers.uvs.push(x / 4, -z / 4);
       else buffers.uvs.push(u / room.width, 1 - v / room.height);

@@ -347,6 +347,7 @@ export default function MapFloor({ map, pending, elevation }) {
   // las mallas del paisaje hasta que cambien las capas que las definen.
   const shape = useMemo(() => map.landscape === 'desfiladero' && JSON.stringify(map.rooms?.map(room => [
     room.width, room.height, room.revealed, room.disabledCells, room.elevationCells, room.nightCells,
+    room.obstacleCells, room.paintedCells,
   ])), [map.rooms, map.landscape]);
   const ravine = useMemo(() => ravineProfile(map), [shape, map.gridSize, map.terrainStyle]);
   // Compatibilidad con mapas sin salas (datos de prueba): un solo rectángulo
