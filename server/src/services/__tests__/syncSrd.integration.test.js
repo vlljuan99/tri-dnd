@@ -33,6 +33,8 @@ test('sync-srd termina bien sin rule-sections y reindexa aunque falle una descar
     { index: 'combat', name: 'Combat', children: [{ index: 'cover', name: 'Cover' }] },
     { index: 'cover', name: 'Cover', desc: 'Walls and trees.', parent: { index: 'combat', name: 'Combat' }, children: [] },
   ];
+  const fire = { damage_type: { index: 'fire', name: 'Fire' }, damage_at_slot_level: { 3: '8d6' } };
+  catalog.spells = [{ index: 'fireball', name: 'Fireball', level: 3, damage: [fire] }, { index: 'light', name: 'Light', level: 0, damage: [] }];
   const api = await startFakeApi(catalog);
   const server = await startTestServer();
   const db = new Database(path.join(server.dataDir, 'tri-dnd.db'));
@@ -61,6 +63,11 @@ test('sync-srd termina bien sin rule-sections y reindexa aunque falle una descar
     assert.ok(status.lastSync);
     assert.deepEqual(retired(), ['perdida']);
     assert.deepEqual(await search('trees'), ['rules/cover']);
+
+    // El daño llega como lista y se guarda con la forma que lee la mesa.
+    const damageOf = (idx) => JSON.parse(db.prepare("SELECT data FROM srd_entries WHERE category = 'spells' AND idx = ?").pluck().get(idx)).damage;
+    assert.deepEqual(damageOf('fireball'), fire);
+    assert.equal(damageOf('light'), undefined);
 
     const { body: combat } = await get('/api/srd/rules/combat');
     assert.deepEqual(combat.meta.sections, ['cover']);

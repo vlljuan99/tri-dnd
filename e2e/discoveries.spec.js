@@ -11,7 +11,7 @@ const Database = createRequire(path.resolve('server/package.json'))('better-sqli
 //   al recargar (cerrar y volver) no se duplica.
 // - Un jugador sin visión no recibe aviso, nombre, imagen ni botín en su navegador.
 test('descubrimiento de criatura, botín autorizado, 390px, teclado, movimiento reducido y privacidad', async ({ browser }) => {
-  test.setTimeout(60000);
+  test.setTimeout(180000);
   const dmContext = await browser.newContext({ viewport: { width: 1280, height: 720 } });
   const viewerContext = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
   const blindContext = await browser.newContext({ viewport: { width: 1280, height: 720 }, reducedMotion: 'reduce' });

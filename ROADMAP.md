@@ -1,5 +1,20 @@
 # Hoja de ruta de TriDnD
 
+## Privacidad de la ficha · 31-dic-2026
+
+- [x] La ficha solo la abren su dueño, el DM actual y los compañeros de campaña; para los demás no existe. El DM no recibe las notas. Un compañero ve cifras, equipo en uso, conjuros y rasgos, pero no la mochila, las notas, las secciones propias, el trasfondo ni el alineamiento. Desplegado el 1-ene-2027.
+
+## Crear y estrenar un héroe · hito 02 · 30-dic-2026
+
+Desplegado el 1-ene-2027 (`b21fb9f`). Falta [#76](https://github.com/vlljuan99/tri-dnd/issues/76), la [prueba con una persona principiante](docs/PRUEBA-PRINCIPIANTE.md), que mantiene abierta la épica [#19](https://github.com/vlljuan99/tri-dnd/issues/19).
+
+- [x] Creador ([#19](https://github.com/vlljuan99/tri-dnd/issues/19)): ayuda por estilo de juego, comparación de dos personajes, aviso y deshacer al cambiar de especie, clase o equipo, y explicación de cada cifra ([#53](https://github.com/vlljuan99/tri-dnd/issues/53)–[#57](https://github.com/vlljuan99/tri-dnd/issues/57)).
+- [x] Reglas de origen: habilidades, idiomas y trasfondo sin duplicados ([#59](https://github.com/vlljuan99/tri-dnd/issues/59)), conjuros propuestos por intención ([#60](https://github.com/vlljuan99/tri-dnd/issues/60)) y estilo de combate validado por clase y nivel ([#63](https://github.com/vlljuan99/tri-dnd/issues/63)). Solo Defensa cambia una cifra; los demás estilos los aplica la mesa y la ficha lo dice.
+- [x] Ensayo ([#20](https://github.com/vlljuan99/tri-dnd/issues/20)): «Probar un turno» en el puente con una copia que no toca la ficha ni la campaña; ataque, áreas, concentración e inscripción investigable, y presentación voluntaria del héroe al grupo ([#64](https://github.com/vlljuan99/tri-dnd/issues/64)–[#67](https://github.com/vlljuan99/tri-dnd/issues/67)).
+- [x] Ficha ([#22](https://github.com/vlljuan99/tri-dnd/issues/22)): ficha de bolsillo ([#78](https://github.com/vlljuan99/tri-dnd/issues/78)), inventario con comparación ([#79](https://github.com/vlljuan99/tri-dnd/issues/79)) y combinaciones de equipo ([#80](https://github.com/vlljuan99/tri-dnd/issues/80)). **Equipar en un turno ahora cuesta**: la primera arma que se saca o se guarda es gratis, la segunda y el escudo gastan la acción, y la armadura no se cambia en combate por turnos.
+- [x] Privacidad: respuestas de interpretación privadas también para el DM ([#61](https://github.com/vlljuan99/tri-dnd/issues/61)) y hoja de grupo en la que nada se comparte por defecto ([#82](https://github.com/vlljuan99/tri-dnd/issues/82)). Los compañeros dejan de ver las competencias que no se compartan; el DM las conserva.
+- [x] Menús y mesa: menú del juego en el Taller ([#77](https://github.com/vlljuan99/tri-dnd/issues/77)), ayuda del turno que se puede ocultar ([#81](https://github.com/vlljuan99/tri-dnd/issues/81)) y [auditoría de teclado](docs/AUDITORIA-TECLADO.md) ([#83](https://github.com/vlljuan99/tri-dnd/issues/83)).
+
 ## Primera sesión · [#187](https://github.com/vlljuan99/tri-dnd/issues/187)
 
 - [x] CAM1 a CAM5: eventos solo en sitios donde saltan, totales de salas reservados al DM, miembros en vivo, autoguardado del paso de Lore y turno anunciado solo con sesión y enemigos.

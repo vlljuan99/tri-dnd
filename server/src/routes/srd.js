@@ -8,6 +8,7 @@ import { extensionForMimeType } from '../utils/uploads.js';
 import { generateAvatarImage } from '../services/avatarImageGeneration.js';
 import { notifyCampaignMap } from '../services/liveMap.js';
 import { attackNameEs } from '../rules/attackNames.js';
+import { normalizeSpell } from '../rules/spellDamage.js';
 import { buildMeta, RETIRED_SRD_CATEGORIES, SRD_CATEGORIES, SRD_CATEGORY_KEYS } from '../services/srdShape.js';
 import { searchSrdRows } from '../services/srdSearch.js';
 import {
@@ -20,8 +21,10 @@ import {
 } from '../services/customLibrary.js';
 import { campaignDmForMember, visibleCustomOwnerIds } from '../services/customLibraryAccess.js';
 import { resolveCombatProficiencies } from '../services/classProficiencies.js';
-import { raceProficiencyChoices } from '../services/raceProficiencies.js';
+import { raceFixedProficiencies, raceProficiencyChoices } from '../services/raceProficiencies.js';
+import { fightingStyleSlots } from '../services/fightingStyles.js';
 import { classLevel, classProgression } from '../services/classProgression.js';
+import { classResources } from '../rules/classFeatures.js';
 
 export const srdRouter = Router();
 srdRouter.use(requireAuth);
@@ -164,7 +167,8 @@ function serializeVisibleCustomEntry(row, category, viewerUserId, options = {}) 
 }
 
 function toEntry(row, { full = false } = {}) {
-  const data = JSON.parse(row.data);
+  const stored = JSON.parse(row.data);
+  const data = row.category === 'spells' ? normalizeSpell(stored) : stored;
   const entry = {
     category: row.category,
     index: row.idx,
@@ -499,6 +503,22 @@ srdRouter.get('/classes/:index/niveles', (req, res) => {
   res.json({ levels });
 });
 
+// Usos de los recursos de una clase a un nivel, sin personaje de por medio: los
+// enseña el asistente al comparar. `car` es el Carisma, el único que influye.
+srdRouter.get('/classes/:index/recursos', (req, res) => {
+  const level = Number(req.query.nivel ?? 1);
+  const cha = Number(req.query.car ?? 10);
+  if (!Number.isInteger(level) || level < 1 || level > 20) {
+    return res.status(400).json({ error: 'El nivel debe estar entre 1 y 20' });
+  }
+  if (!Number.isInteger(cha) || cha < 1 || cha > 30) {
+    return res.status(400).json({ error: 'El Carisma debe estar entre 1 y 30' });
+  }
+  const resources = classResources(req.params.index, level, {}, { cha })
+    .map(({ key, label, max, unlimited, rest }) => ({ key, label, max, unlimited, rest }));
+  res.json({ resources });
+});
+
 // Detalle de una entrada, con datos completos del SRD o de la biblioteca propia
 srdRouter.get('/:category/:idx', (req, res) => {
   const { idx } = req.params;
@@ -526,9 +546,11 @@ srdRouter.get('/:category/:idx', (req, res) => {
     const { weaponProficiencies, armorProficiencies } = resolveCombatProficiencies(entry.data.proficiencies);
     entry.data.weapon_proficiencies_resolved = weaponProficiencies;
     entry.data.armor_proficiencies_resolved = armorProficiencies;
+    entry.data.fighting_styles_resolved = fightingStyleSlots(idx);
   }
   if (category === 'races' && entry.data) {
     entry.data.proficiency_choices_resolved = raceProficiencyChoices(entry.data);
+    entry.data.fixed_proficiencies_resolved = raceFixedProficiencies(entry.data);
   }
   res.json(entry);
 });

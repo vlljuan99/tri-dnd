@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api.js';
 import HeroHall, { FigureBoundary, supportsFigure } from '../features/hero-hall/HeroHall.jsx';
 import ConfirmationDialog from '../components/ConfirmationDialog.jsx';
+import { SECTION_TITLE, recoverFocus } from '../lib/focus.js';
 import { srdCampaignPath } from '../lib/srdCampaign.js';
 
 const PrimordialGallery = lazy(() => import('../features/hero-hall/PrimordialGallery.jsx'));
@@ -128,6 +129,7 @@ export default function CharactersPage() {
     } finally {
       setDeleting(false);
       setRemoving(null);
+      recoverFocus();
     }
   }
 
@@ -205,7 +207,7 @@ export default function CharactersPage() {
   return (
     <div className="hero-hall">
       <div className="hero-heading">
-        <h2 className="font-display font-semibold">Salón de héroes</h2>
+        <h2 {...SECTION_TITLE} className="font-display font-semibold">Salón de héroes</h2>
         <div className="hero-modes">
           <button aria-pressed={!dmView} onClick={() => setDmView(false)}>Aventureros</button>
           <button aria-pressed={dmView} onClick={() => setDmView(true)}>PNJ y enemigos</button>

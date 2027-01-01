@@ -17,11 +17,12 @@ const API_PORT = process.env.E2E_PORT ? WEB_PORT + 1 : 4000;
 
 export default defineConfig({
   testDir: './e2e',
-  timeout: 30_000,
-  expect: { timeout: 7_000 },
+  timeout: process.env.CI ? 90_000 : 30_000,
+  // Los equipos de GitHub dibujan el tablero 3D sin tarjeta gráfica
+  expect: { timeout: process.env.CI ? 20_000 : 7_000 },
   fullyParallel: false,
   workers: 1,
-  reporter: process.env.CI ? [['github'], ['html', { open: 'never' }]] : [['list']],
+  reporter: process.env.CI ? [['list'], ['github'], ['html', { open: 'never' }]] : [['list']],
   use: {
     baseURL: APP_URL,
     trace: 'on-first-retry',

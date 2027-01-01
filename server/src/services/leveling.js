@@ -103,7 +103,7 @@ export function levelUpState(character) {
   };
 }
 
-const FIELDS = ['hpMethod', 'abilityIncreases', 'subclass', 'spells', 'forget'];
+const FIELDS = ['hpMethod', 'abilityIncreases', 'subclass', 'fightingStyle', 'spells', 'forget'];
 
 /** Guarda decisiones a medias. La ficha no cambia. */
 export function saveLevelDraft(characterId, patch) {
@@ -144,7 +144,7 @@ export function rollLevelHitPoints(characterId, toLevel) {
   })();
 }
 
-export const LEVEL_FIELDS = ['level', 'hp_max', 'hp_current', 'abilities', 'spells', 'subclass', 'wizard_data'];
+export const LEVEL_FIELDS = ['level', 'hp_max', 'hp_current', 'abilities', 'spells', 'subclass', 'wizard_data', 'ac'];
 
 /** Escribe en la ficha el resultado de un plan. */
 export function writeLevelled(next) {
@@ -153,12 +153,13 @@ export function writeLevelled(next) {
 }
 
 /** Lo que el histórico guarda de un plan. */
-export function decisionsOf({ clean, hp, learned, forgotten }) {
+export function decisionsOf({ clean, hp, learned, forgotten, fightingStyle }) {
   return {
     hpMethod: hp.method,
     hpRoll: hp.method === 'tirada' ? hp.roll : null,
     abilityIncreases: clean.abilityIncreases,
     subclass: clean.subclass,
+    fightingStyle: fightingStyle && { index: fightingStyle.index, name: fightingStyle.name },
     spells: learned.map(({ index, name }) => ({ index, name })),
     forgotten,
   };
@@ -220,6 +221,7 @@ export function levelupDecisions(row) {
     hpRoll: row.hp_roll,
     abilityIncreases: JSON.parse(row.ability_increases || '{}'),
     subclass: null,
+    fightingStyle: null,
     spells: [],
     forgotten: null,
     ...JSON.parse(row.decisions || '{}'),

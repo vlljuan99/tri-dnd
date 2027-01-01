@@ -24,6 +24,8 @@ import SpellBookFilters from '../components/SpellBookFilters.jsx';
 import SpellCast from '../components/SpellCast.jsx';
 import ClassResources from '../components/ClassResources.jsx';
 import SpellSlots from '../components/SpellSlots.jsx';
+import FightingStylePanel from '../components/FightingStyle.jsx';
+import { defenseStyleBonus, fightingStyleSlots } from '../lib/fightingStyles.js';
 import SrdPicker from '../components/SrdPicker.jsx';
 import { knownSpell } from '../lib/spellChoices.js';
 import RollCard from '../components/RollCard.jsx';
@@ -34,9 +36,14 @@ import SheetTutorial from '../components/SheetTutorial.jsx';
 import { canStartSheetTutorial, TUTORIAL_SEEN_KEY } from '../lib/sheetTutorial.js';
 import CharacterAvatarPanel from '../components/CharacterAvatarPanel.jsx';
 import CustomSections from '../components/CustomSections.jsx';
+import GroupSheet from '../components/sharing/GroupSheet.jsx';
+import GroupSheetSettings from '../components/sharing/GroupSheetSettings.jsx';
+import InterpretationQuestions from '../components/sharing/InterpretationQuestions.jsx';
+import SharedPresentation from '../components/sharing/SharedPresentation.jsx';
 import LevelUpDialog from '../components/LevelUpDialog.jsx';
 import LevelJourney from '../components/level-up/LevelJourney.jsx';
 import { resolveCharacterReturn } from '../lib/characterReturn.js';
+import HeroIntroEntry, { JustFinishedIntro } from '../features/training/HeroIntroEntry.jsx';
 import { srdCampaignPath } from '../lib/srdCampaign.js';
 import {
   applyRacialBonuses,
@@ -44,11 +51,14 @@ import {
   raceAutomaticSkills,
   racialAbilityBonuses,
 } from '../lib/wizard.js';
-import { computeArmorClass, equipItem, inventoryItemFromEntry } from '../lib/equipment.js';
+import OriginBreakdown from '../components/OriginBreakdown.jsx';
+import { origins, raceGroups } from '../lib/origins.js';
+import { computeArmorClass, inventoryItemFromEntry } from '../lib/equipment.js';
 import { itemFinish, itemIcon, resolveSheetTab } from '../lib/sheetView.js';
 import HeroPanel from '../components/sheet/HeroPanel.jsx';
 import AbilityRow from '../components/sheet/AbilityRow.jsx';
 import EquipmentPanel from '../components/sheet/EquipmentPanel.jsx';
+import PocketSheet from '../components/sheet/PocketSheet.jsx';
 import { SheetPanel, SheetTabs } from '../components/sheet/SheetTabs.jsx';
 import { HudIcon } from '../features/tactical-map/icons/HudIcon.jsx';
 import { NightScene } from '../features/main-menu/GameArt.jsx';
@@ -134,7 +144,7 @@ function NumberField({ label, value, onChange, min = 0, max = 999, disabled, mon
 
 export default function CharacterSheetPage() {
   const { id } = useParams();
-  const { char, editable, saveState, error, patch, leveling, rest, reload, flush, canAdjustSlots, setResources } = useCharacter(id);
+  const { char, editable, saveState, error, patch, leveling, rest, reload, flush, canAdjustSlots, setResources, applyEquipment } = useCharacter(id);
   const [slotReason, setSlotReason] = useState('');
   const [slotNotice, setSlotNotice] = useState('');
   const [classes, setClasses] = useState([]);
@@ -163,10 +173,21 @@ export default function CharacterSheetPage() {
   const [tutorialOpen, setTutorialOpen] = useState(false);
   // La sección va en la URL para que recargar o compartir la ficha la conserve.
   const tab = resolveSheetTab(searchParams.get('seccion'));
+  const pocket = searchParams.get('vista') === 'bolsillo';
+
+  function togglePocket() {
+    setSearchParams((current) => {
+      const params = new URLSearchParams(current);
+      if (pocket) params.delete('vista');
+      else params.set('vista', 'bolsillo');
+      return params;
+    }, { replace: true });
+  }
 
   function openTab(next) {
     setSearchParams((current) => {
       const params = new URLSearchParams(current);
+      params.delete('vista');
       params.set('seccion', next);
       return params;
     }, { replace: true });
@@ -340,7 +361,10 @@ export default function CharacterSheetPage() {
     return <div className="character-sheet min-h-full bg-night-950 p-6 text-bone/60">Cargando ficha…</div>;
   }
 
-  const automaticRaceSkills = raceAutomaticSkills(raceDetail);
+  // El servidor dice si llegan todas las competencias (su dueño y el DM). De un
+  // compañero solo se enseña lo que comparte, aunque se deduzca de su raza.
+  const seesProficiencies = editable || char.all_proficiencies;
+  const automaticRaceSkills = seesProficiencies ? raceAutomaticSkills(raceDetail) : [];
   const effectiveSkills = mergeAutomaticSkills(
     char.skill_proficiencies,
     char.wizard_data.appliedRaceSkillProficiencies ?? [],
@@ -388,6 +412,9 @@ export default function CharacterSheetPage() {
     const detail = raceIndex ? raceDetails[raceIndex] : null;
     const previousAutomatic = char.wizard_data.appliedRaceSkillProficiencies ?? [];
     const nextAutomatic = raceAutomaticSkills(detail);
+    // Lo elegido por la especie anterior se va con ella.
+    const { raceSkills } = origins(char);
+    const oldTools = raceGroups(raceDetail).flatMap(({ options }) => options.filter(({ skill }) => !skill).map(({ name }) => name));
     const raceAbilityChoice = raceIndex === char.race_index
       ? char.wizard_data.raceAbilityChoice ?? []
       : [];
@@ -395,16 +422,19 @@ export default function CharacterSheetPage() {
       race_index: raceIndex,
       speed: detail?.speed ?? 30,
       skill_proficiencies: mergeAutomaticSkills(
-        char.skill_proficiencies,
+        char.skill_proficiencies.filter((key) => !raceSkills.includes(key)),
         previousAutomatic,
         nextAutomatic
       ),
+      other_proficiencies: char.other_proficiencies.filter((name) => !oldTools.includes(name)),
       ...(baseAbilities
         ? { abilities: applyRacialBonuses(baseAbilities, detail, raceAbilityChoice) }
         : {}),
       wizard_data: {
         ...char.wizard_data,
         raceAbilityChoice,
+        raceLanguageChoice: null,
+        raceProficiencyChoice: {},
         appliedRaceSkillProficiencies: nextAutomatic,
       },
     });
@@ -468,10 +498,6 @@ export default function CharacterSheetPage() {
 
   function updateItem(itemId, fields) {
     patch({ inventory: char.inventory.map((i) => (i.id === itemId ? { ...i, ...fields } : i)) });
-  }
-
-  function setItemSlot(itemId, slot) {
-    patch({ inventory: equipItem(char.inventory, itemId, slot) });
   }
 
   function addCustomProficiency() {
@@ -544,7 +570,8 @@ export default function CharacterSheetPage() {
           ← {returnTarget?.label ?? 'Personajes'}
         </Link>
         <div className="flex items-center gap-3">
-          <button type="button" onClick={() => setTutorialOpen(true)}>Ayuda</button>
+          <button type="button" onClick={togglePocket}>{pocket ? 'Ficha completa' : 'Ficha de bolsillo'}</button>
+          {!pocket && <button type="button" onClick={() => setTutorialOpen(true)}>Ayuda</button>}
           <span role="status" className={`text-sm ${saveState === 'error' ? 'text-blood' : 'text-bone/65'}`}>
             {editable ? saveLabels[saveState] : 'Solo lectura'}
           </span>
@@ -565,7 +592,16 @@ export default function CharacterSheetPage() {
         </div>
       )}
 
-      <div className="sheet-layout">
+      <JustFinishedIntro char={char} editable={editable} classDetail={classDetail} loading={!compendiumSettled} flush={flush} />
+
+      {pocket && (
+        <PocketSheet
+          char={char} rulesChar={rulesChar} armorClass={derivedAc} editable={editable} armorPenalty={armorPenalty}
+          lastRoll={lastRoll} patch={patch} flush={flush} reload={reload} setResources={setResources}
+          onRoll={onRoll} onCheck={rollCheck} onOpenGear={() => openTab('equipo')}
+        />
+      )}
+      <div className="sheet-layout" hidden={pocket}>
         <HeroPanel
           char={char}
           title={heroTitle}
@@ -597,7 +633,7 @@ export default function CharacterSheetPage() {
               Fuerza o Destreza, y no puedes lanzar conjuros mientras la lleves.
             </p>
           )}
-          {lastRoll && (
+          {lastRoll && !pocket && (
             <div className="sheet-roll"><RollCard roll={lastRoll} /></div>
           )}
 
@@ -697,7 +733,8 @@ export default function CharacterSheetPage() {
           </SheetPanel>
 
           <SheetPanel id="habilidades" active={tab}>
-            <Card title="Habilidades">
+            {!seesProficiencies && <Card title="Hoja de grupo"><SharedPresentation presentation={char.presentation} only="traits" /></Card>}
+            {seesProficiencies && <Card title="Habilidades">
               <ul className="sheet-checks">
                 {SKILLS.map((sk) => {
                   const bonus = skillBonus(rulesChar, sk);
@@ -737,11 +774,11 @@ export default function CharacterSheetPage() {
                   );
                 })}
               </ul>
-            </Card>
-            {(char.other_proficiencies.length > 0 || !ro) && (
+            </Card>}
+            {seesProficiencies && (char.other_proficiencies.length > 0 || !ro) && (
               <Card title="Otras competencias">
                 {char.other_proficiencies.length === 0 && (
-                  <p className="text-sm text-bone/50">Sin herramientas, idiomas u otras competencias registradas.</p>
+                  <p className="text-sm text-bone/50">Aquí van las herramientas elegidas y lo que añadas a mano.</p>
                 )}
                 <div className="flex flex-wrap gap-1.5">
                   {char.other_proficiencies.map((p) => (
@@ -769,6 +806,12 @@ export default function CharacterSheetPage() {
                     </button>
                   </div>
                 )}
+              </Card>
+            )}
+
+            {editable && char.kind !== 'boss' && (
+              <Card title="De dónde salen">
+                <OriginBreakdown char={char} raceDetail={raceDetail} classDetail={classDetail} />
               </Card>
             )}
 
@@ -804,6 +847,13 @@ export default function CharacterSheetPage() {
                 </p>
               </Card>
             )}
+            {editable && char.kind === 'pj' && (
+              <Card title="Hoja de grupo">
+                <GroupSheetSettings characterId={id} flush={flush}
+                  version={JSON.stringify([char.campaign_id, char.race_index, char.skill_proficiencies, char.other_proficiencies])} />
+                {char.campaign_id && <><h3 className="sheet-subtitle">Tus compañeros</h3><GroupSheet campaignId={char.campaign_id} exceptId={id} /></>}
+              </Card>
+            )}
           </SheetPanel>
 
           <SheetPanel id="equipo" active={tab}>
@@ -823,9 +873,11 @@ export default function CharacterSheetPage() {
               }
             >
               <EquipmentPanel
-                inventory={char.inventory}
+                char={char}
                 readOnly={ro}
-                onEquip={setItemSlot}
+                privateBackpack={!seesProficiencies}
+                beforeEquip={flush}
+                onEquipped={applyEquipment}
                 onUpdate={updateItem}
                 onRemove={(itemId) => patch({ inventory: char.inventory.filter((item) => item.id !== itemId) })}
               />
@@ -936,6 +988,11 @@ export default function CharacterSheetPage() {
           </SheetPanel>
 
           <SheetPanel id="historia" active={tab}>
+            {char.kind !== 'boss' && fightingStyleSlots(char, classDetail).length > 0 && (
+              <Card title="Estilo de combate">
+                <FightingStylePanel char={char} classDetail={classDetail} readOnly={ro} patch={patch} />
+              </Card>
+            )}
             <div className="grid gap-4 sm:grid-cols-2">
               <Card title="Rasgos y aptitudes">
                 {customFeatures.length > 0 && (
@@ -956,21 +1013,30 @@ export default function CharacterSheetPage() {
                   disabled={ro}
                   onChange={(e) => patch({ features: e.target.value })}
                   rows={6}
-                  placeholder="Furia, Estilo de combate, Don de la suerte…"
+                  placeholder={ro ? 'Sin rasgos escritos.' : 'Furia, Don de la suerte… Tu grupo puede leerlos.'}
                   className={`${inputClass} w-full text-sm`}
                 />
               </Card>
-              <Card title="Notas">
+              {/* El servidor solo manda las notas a su dueño */}
+              {editable && <Card title="Notas">
                 <textarea
                   value={char.notes}
                   disabled={ro}
                   onChange={(e) => patch({ notes: e.target.value })}
                   rows={6}
-                  placeholder="Trasfondo, aliados, deudas pendientes…"
+                  placeholder="Secretos, aliados, planes… Solo tú puedes leerlas."
                   className={`${inputClass} w-full text-sm`}
                 />
-              </Card>
+              </Card>}
             </div>
+
+            {char.kind === 'pj' && (
+              <Card title="Interpretación">
+                {ro ? <SharedPresentation presentation={char.presentation} only="answers" />
+                  : <InterpretationQuestions characterId={id} version={char.campaign_id} flush={flush} />}
+                {editable && char.status === 'complete' && <HeroIntroEntry char={char} classDetail={classDetail} loading={!compendiumSettled} flush={flush} />}
+              </Card>
+            )}
 
             {/* Secciones propias del jugador (Fase 21) */}
             <CustomSections
@@ -1063,6 +1129,7 @@ export default function CharacterSheetPage() {
                     <span className="rounded-sm border border-bone/10 bg-night-950 px-2 py-1.5 text-center font-mono text-bone">
                       {derivedAc}
                     </span>
+                    {char.ac_override == null && defenseStyleBonus(char) > 0 && <span className="text-[0.65rem] text-bone/60">Incluye +1 de Defensa.</span>}
                     {!ro && (
                       <label className="flex items-center gap-1 text-[0.65rem] text-bone/50">
                         <input

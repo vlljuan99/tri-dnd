@@ -1,34 +1,22 @@
-import { useEffect, useState } from 'react';
 import { ABILITIES, SKILLS } from '../../lib/dnd.js';
-import { api } from '../../api.js';
-import { srdCampaignPath } from '../../lib/srdCampaign.js';
 import { parseProficiencyChoices, classAutoProficiencies } from '../../lib/wizard.js';
+import { composeOrigins, origins, validateOrigins } from '../../lib/origins.js';
+import { useCompendiumNames } from './CreatorSelection.jsx';
+import { BackgroundChoice, RaceProficiencies, skillSource } from './OriginChoices.jsx';
 import HelpBlock from './HelpBlock.jsx';
 import StatTooltip from '../StatTooltip.jsx';
 
-export default function StepCompetencias({ char, patch, classDetail, errors, onPreview }) {
+export default function StepCompetencias({ char, patch, classDetail, raceDetail, errors, onPreview }) {
   const { skillChoice, otherChoices } = classDetail ? parseProficiencyChoices(classDetail) : {};
   const autoProf = classDetail ? classAutoProficiencies(classDetail) : [];
   const wd = char.wizard_data;
-  const raceSkills = wd.appliedRaceSkillProficiencies ?? [];
-  const chosenSkills = char.skill_proficiencies.filter((key) => !raceSkills.includes(key));
+  const { raceFixed: raceSkills, classSkills: chosenSkills, background, raceTools, extras } = origins(char);
 
   // El `data` de la clase trae los nombres de sus competencias en inglés; el
   // compendio ya los tiene traducidos, así que se piden y se sustituyen. Si
   // una no está traducida todavía, se queda el nombre del SRD.
-  const [profNames, setProfNames] = useState({});
-  useEffect(() => {
-    let cancelled = false;
-    api(srdCampaignPath('proficiencies', char.campaign_id))
-      .then(({ results }) => {
-        if (!cancelled) setProfNames(Object.fromEntries(results.map((entry) => [entry.index, entry.name])));
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [char.campaign_id]);
-  const profName = (entry) => profNames[entry.index] ?? entry.name;
+  const names = useCompendiumNames('proficiencies', char.campaign_id);
+  const profName = (entry) => names[entry.index]?.name ?? entry.name;
 
   // Parche que produciría marcar o desmarcar una habilidad; null si el cupo
   // de la clase ya está completo. Sirve tanto para aplicar como para anticipar.
@@ -38,7 +26,7 @@ export default function StepCompetencias({ char, patch, classDetail, errors, onP
     if (current.includes(key)) next = current.filter((k) => k !== key);
     else if (current.length < (skillChoice?.choose ?? 0)) next = [...current, key];
     else return null;
-    return { skill_proficiencies: [...new Set([...next, ...raceSkills])] };
+    return composeOrigins(char, { classSkills: next });
   }
 
   function toggleSkill(key) {
@@ -63,7 +51,7 @@ export default function StepCompetencias({ char, patch, classDetail, errors, onP
     const nextChoices = { ...currentChoices, [group.groupKey]: nextKeys };
     const allNames = (otherChoices ?? []).flatMap((g) =>
       (nextChoices[g.groupKey] ?? [])
-        .map((k) => profNames[k] ?? g.options.find((o) => o.key === k)?.name)
+        .map((k) => names[k]?.name ?? g.options.find((o) => o.key === k)?.name)
         .filter(Boolean)
     );
     patch({ wizard_data: { ...wd, otherProficiencyChoices: nextChoices }, other_proficiencies: allNames });
@@ -118,6 +106,8 @@ export default function StepCompetencias({ char, patch, classDetail, errors, onP
         </div>
       )}
 
+      <RaceProficiencies char={char} patch={patch} raceDetail={raceDetail} names={names} error={errors.race} />
+
       {skillChoice && (
         <div>
           <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
@@ -130,8 +120,11 @@ export default function StepCompetencias({ char, patch, classDetail, errors, onP
           </div>
           <div className="grid gap-1.5 sm:grid-cols-2" role="group" aria-label="Habilidades de tu clase" aria-describedby={errors.skills ? 'wizard-skills-error' : undefined}>
             {skillChoice.options.map((o) => {
-              const automatic = raceSkills.includes(o.key);
               const checked = chosenSkills.includes(o.key);
+              // La que trae el trasfondo sí se puede elegir: entonces cambia la suya.
+              const own = Boolean(background?.fixed?.includes(o.key) && background.skills.includes(o.key));
+              const source = checked ? null : skillSource(char, o.key);
+              const automatic = Boolean(source) && !own;
               const disabled = automatic || (!checked && skillsLeft <= 0);
               const skill = SKILLS.find((entry) => entry.index === o.key);
               const abilityShort = ABILITIES.find((ability) => ability.key === skill?.ability)?.short;
@@ -145,7 +138,7 @@ export default function StepCompetencias({ char, patch, classDetail, errors, onP
                 >
                   <input type="checkbox" checked={checked || automatic} disabled={disabled} onChange={() => toggleSkill(o.key)}
                     onFocus={() => !disabled && previewSkill(o)} onBlur={() => onPreview?.(null)} className="accent-gold" />
-                  <span className="min-w-0 flex-1">{o.name}{automatic ? <span className="text-bone/50"> · ya la concede tu especie</span> : ''}</span>
+                  <span className="min-w-0 flex-1">{o.name}{source && <span className="text-bone/60">{own ? ' · la da tu trasfondo; si la eliges, cambiarás esa' : ` · ya la concede tu ${source}`}</span>}</span>
                   {abilityShort && <span className="shrink-0 font-mono text-[10px] text-bone/45">{abilityShort}</span>}
                 </label>
               );
@@ -170,7 +163,8 @@ export default function StepCompetencias({ char, patch, classDetail, errors, onP
             <div className="grid gap-1.5 sm:grid-cols-2">
               {group.options.map((o) => {
                 const checked = chosen.includes(o.key);
-                const disabled = !checked && left <= 0;
+                const already = raceTools.includes(o.key) ? 'especie' : extras.includes(o.key) ? 'trasfondo' : null;
+                const disabled = !checked && (left <= 0 || Boolean(already));
                 return (
                   <label
                     key={o.key}
@@ -179,7 +173,7 @@ export default function StepCompetencias({ char, patch, classDetail, errors, onP
                     } ${disabled ? 'opacity-40' : 'cursor-pointer hover:border-gold/50'}`}
                   >
                     <input type="checkbox" checked={checked} disabled={disabled} onChange={() => toggleOther(group, o.key)} className="accent-gold" />
-                    {profNames[o.key] ?? o.name}
+                    <span>{names[o.key]?.name ?? o.name}{already && !checked && <span className="text-bone/60"> · ya la da tu {already}</span>}</span>
                   </label>
                 );
               })}
@@ -188,6 +182,8 @@ export default function StepCompetencias({ char, patch, classDetail, errors, onP
           </div>
         );
       })}
+
+      <BackgroundChoice char={char} patch={patch} raceDetail={raceDetail} classDetail={classDetail} names={names} error={errors.background} />
 
       <HelpBlock title="¿Qué es el bonificador de competencia?">
         Un número que crece con tu nivel (empieza en +2) y se suma en salvaciones, habilidades y
@@ -198,12 +194,11 @@ export default function StepCompetencias({ char, patch, classDetail, errors, onP
   );
 }
 
-export function validateCompetencias(char, classDetail) {
-  const errors = {};
-  if (!classDetail) return errors;
+export function validateCompetencias(char, classDetail, raceDetail = null) {
+  if (!classDetail) return {};
+  const errors = validateOrigins(char, raceDetail);
   const { skillChoice, otherChoices } = parseProficiencyChoices(classDetail);
-  const raceSkills = char.wizard_data.appliedRaceSkillProficiencies ?? [];
-  const chosenCount = char.skill_proficiencies.filter((key) => !raceSkills.includes(key)).length;
+  const chosenCount = origins(char).classSkills.length;
   if (skillChoice && chosenCount < skillChoice.choose) {
     const left = skillChoice.choose - chosenCount;
     errors.skills = left === 1

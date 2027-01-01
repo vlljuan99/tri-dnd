@@ -209,7 +209,7 @@ export default function CustomSections({ sections, ro, onChange }) {
 
       {!ro && (
         <div className="flex flex-wrap items-center gap-2 rounded-md border border-dashed border-gold/20 p-3">
-          <span className="text-sm text-bone/50">Añadir sección propia:</span>
+          <span className="text-sm text-bone/50">Añadir sección propia (tus compañeros no la ven):</span>
           <button onClick={() => addSection('texto')} className="rounded-sm border border-bone/25 px-3 py-1 text-sm text-bone/80 hover:border-gold hover:text-gold">
             Texto
           </button>

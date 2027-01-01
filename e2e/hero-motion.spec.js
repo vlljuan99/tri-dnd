@@ -53,7 +53,9 @@ test('la demostración del Salón se interrumpe por teclado y respeta movimiento
 });
 
 test('la mesa recupera la figura tras una caída y no repite la transición al reconectar',async ({page,context})=>{
-  test.setTimeout(60000);
+  test.setTimeout(240000);
+  // La caída dura un segundo, pero un equipo sin tarjeta gráfica la pinta con mucho retraso.
+  const slow={timeout:45000};
   const pose=await observeFigure(page);
   await registerInContext(context,{username:uniqueUser('revive')});
   const {id}=await createSkirmish(context);
@@ -70,7 +72,7 @@ test('la mesa recupera la figura tras una caída y no repite la transición al r
     transport=ws;
   });
   await page.goto('/campanas/'+id);
-  await expect.poll(pose,{timeout:18000}).not.toBeNull();
+  await expect.poll(pose,slow).not.toBeNull();
   await expect.poll(()=>Boolean(transport)).toBe(true);
   // Solo el navegador de esta prueba recibe los estados sintéticos. Al
   // reconectar, el servidor devuelve su estado inicial, con el PJ en pie.
@@ -78,16 +80,16 @@ test('la mesa recupera la figura tras una caída y no repite la transición al r
     active:false,round:0,turnId:null,combatants:[{id:1,characterId:1,kind:'pj',name:'Mara',hpCurrent,hpMax:10,conditions:[]}],
   }]));
   health(0);
-  await expect.poll(pose).toBeNull();
+  await expect.poll(pose,slow).toBeNull();
   health(10);
-  await expect.poll(async()=>(await pose())?.knee).toBe(0);
+  await expect.poll(async()=>(await pose())?.knee,slow).toBe(0);
   const before=await pose();
   health(0);
-  await expect.poll(pose).toBeNull();
+  await expect.poll(pose,slow).toBeNull();
   const original=transport;
   await original.close();
-  await expect.poll(()=>transport!==original,{timeout:15000}).toBe(true);
-  await expect.poll(pose,{timeout:15000}).not.toBeNull();
+  await expect.poll(()=>transport!==original,slow).toBe(true);
+  await expect.poll(pose,slow).not.toBeNull();
   const after=await pose();
   expect(after.id).not.toBe(before.id);
   expect(after.knee).toBe(0);

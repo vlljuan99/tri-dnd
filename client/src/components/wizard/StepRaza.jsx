@@ -2,6 +2,8 @@ import { ABILITIES, DAMAGE_TYPE_NAMES, SKILLS } from '../../lib/dnd.js';
 import StatTooltip from '../StatTooltip.jsx';
 import { CreatorCard, CreatorDetail, CreatorFeatures, CompendiumNames, useCompendiumNames } from './CreatorSelection.jsx';
 import HelpBlock from './HelpBlock.jsx';
+import { raceGroups } from '../../lib/origins.js';
+import { planIdentityChange } from '../../lib/wizardChanges.js';
 
 const SIZE_NAMES = { Tiny: 'Diminuto', Small: 'Pequeño', Medium: 'Mediano', Large: 'Grande', Huge: 'Enorme', Gargantuan: 'Gigantesco' };
 
@@ -26,30 +28,22 @@ function raceTags(detail) {
   return tags;
 }
 
-export default function StepRaza({ char, patch, races, raceDetails, errors, onPreview }) {
+export default function StepRaza({ char, patch, races, classDetails, raceDetails, errors, onPreview, onChange }) {
   const detail = char.race_index ? raceDetails[char.race_index] : null;
   const entry = races.find((race) => race.index === char.race_index);
   const wizardData = char.wizard_data;
   const choice = wizardData.raceAbilityChoice ?? [];
   const languageNames = useCompendiumNames('languages', char.campaign_id);
 
-  function raceFields(index) {
-    return {
-      race_index: index,
-      speed: raceDetails[index]?.speed ?? 30,
-      wizard_data: { ...wizardData, raceAbilityChoice: [], raceLanguageChoice: null },
-    };
-  }
-
   function selectRace(index) {
     onPreview?.(null);
     if (index === char.race_index) return;
-    patch(raceFields(index));
+    onChange({ change: { race_index: index } });
   }
 
   function previewRace(index) {
     if (!index || index === char.race_index) return onPreview?.(null);
-    onPreview?.({ label: races.find((race) => race.index === index)?.name ?? index, fields: raceFields(index) });
+    onPreview?.({ label: races.find((race) => race.index === index)?.name ?? index, fields: planIdentityChange({ char, change: { race_index: index }, classDetails, raceDetails }).fields });
   }
 
   function nextChoice(key) {
@@ -157,6 +151,8 @@ export default function StepRaza({ char, patch, races, raceDetails, errors, onPr
               <span className={`text-xs ${languageError ? 'text-red-300' : 'text-bone/45'}`}>{languageError ?? 'Tu especie sabe un idioma más de tu elección.'}</span>
             </label>
           )}
+
+          {raceGroups(detail).length > 0 && <p className="text-sm text-bone/70">También te deja elegir {raceGroups(detail).map(({ choose, options }) => `${choose} ${options[0].skill ? (choose === 1 ? 'habilidad' : 'habilidades') : (choose === 1 ? 'herramienta' : 'herramientas')}`).join(' y ')}: lo harás en Competencias.</p>}
 
           <CreatorFeatures category="races" index={char.race_index} detail={detail} campaignId={char.campaign_id} />
         </CreatorDetail>

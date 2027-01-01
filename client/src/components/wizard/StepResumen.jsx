@@ -1,4 +1,4 @@
-import { ABILITIES, SKILLS, abilityModifier, formatModifier, estimateHitPoints, proficiencyBonus, CLASS_NAMES } from '../../lib/dnd.js';
+import { ABILITIES, abilityModifier, formatModifier, estimateHitPoints, proficiencyBonus, CLASS_NAMES } from '../../lib/dnd.js';
 import { computeArmorClass, SLOT_LABELS } from '../../lib/equipment.js';
 import { validateIdentidad } from './StepIdentidad.jsx';
 import { validateClase } from './StepClase.jsx';
@@ -8,7 +8,10 @@ import { validateCompetencias } from './StepCompetencias.jsx';
 import { validateEquipo } from './StepEquipo.jsx';
 import { validateConjuros } from './StepConjuros.jsx';
 import HelpBlock from './HelpBlock.jsx';
+import OriginBreakdown from '../OriginBreakdown.jsx';
+import { defenseStyleBonus, fightingStyleSlots } from '../../lib/fightingStyles.js';
 import StatTooltip from '../StatTooltip.jsx';
+import TrainingEntry from '../../features/training/TrainingEntry.jsx';
 
 export function collectWarnings(char, classDetail, raceDetail = null, spellLimits = null) {
   const warnings = [];
@@ -16,7 +19,7 @@ export function collectWarnings(char, classDetail, raceDetail = null, spellLimit
     validateRaza(char, raceDetail),
     validateClase(char, classDetail),
     validateCaracteristicas(char),
-    validateCompetencias(char, classDetail),
+    validateCompetencias(char, classDetail, raceDetail),
     validateConjuros(char, spellLimits),
     validateIdentidad(char),
   ];
@@ -29,12 +32,13 @@ export function collectWarnings(char, classDetail, raceDetail = null, spellLimit
   if (classDetail?.spellcasting && char.class_index?.startsWith('custom:')) {
     warnings.push('Tu clase lanza hechizos: elige los trucos y hechizos desde la ficha.');
   }
+  if (classDetail && !char.wizard_data.background?.index) warnings.push('No has elegido trasfondo: te daría dos habilidades y dos idiomas o herramientas más.');
   const dup = char.skill_proficiencies.filter((v, i, arr) => arr.indexOf(v) !== i);
   if (dup.length > 0) warnings.push('Hay competencias duplicadas en las habilidades elegidas.');
   return warnings;
 }
 
-export default function StepResumen({ char, classDetail, raceDetail, classDisplayName, raceName, campaigns, onFinish, finishing, finishError, spellLimits }) {
+export default function StepResumen({ char, classDetail, raceDetail, classDisplayName, raceName, campaigns, onFinish, finishing, finishError, spellLimits, spellLevelRow, spellEntries, spellsLoading, choicesLoading }) {
   const warnings = collectWarnings(char, classDetail, raceDetail, spellLimits);
   // Solo bloquean el paso final las advertencias que vienen de datos
   // obligatorios incompletos (identidad, clase, raza, características,
@@ -43,7 +47,7 @@ export default function StepResumen({ char, classDetail, raceDetail, classDispla
     validateRaza(char, raceDetail),
     validateClase(char, classDetail),
     validateCaracteristicas(char),
-    validateCompetencias(char, classDetail),
+    validateCompetencias(char, classDetail, raceDetail),
     validateEquipo(char, classDetail),
     validateConjuros(char, spellLimits),
     validateIdentidad(char),
@@ -96,7 +100,7 @@ export default function StepResumen({ char, classDetail, raceDetail, classDispla
         Puntos de golpe = dado de golpe de {classDisplayName ?? CLASS_NAMES[char.class_index] ?? 'tu clase'} + modificador
         de Constitución ({formatModifier(conMod)}), y un poco más por cada nivel adicional. Clase de
         armadura = 10 + modificador de Destreza ({formatModifier(dexMod)}) sin armadura, o la que
-        marque la armadura equipada en el paso de Equipo.
+        marque la armadura equipada en el paso de Equipo.{defenseStyleBonus(char) > 0 && ' Incluye +1 de tu estilo Defensa.'}
       </HelpBlock>
 
       {char.inventory.length > 0 && (
@@ -114,24 +118,17 @@ export default function StepResumen({ char, classDetail, raceDetail, classDispla
         </div>
       )}
 
-      {char.skill_proficiencies.length > 0 && (
-        <div>
-          <p className="mb-1 text-xs uppercase tracking-wider text-bone/50">Habilidades</p>
-          {/* En la ficha se guarda el índice del SRD ('athletics'); aquí se
-              enseña el nombre en español, como en el paso de competencias. */}
-          <p className="text-sm text-bone/70">
-            {char.skill_proficiencies
-              .map((index) => SKILLS.find((skill) => skill.index === index)?.name ?? index)
-              .join(', ')}
-          </p>
+      <div>
+        <p className="mb-1 text-xs uppercase tracking-wider text-bone/50">De dónde sale cada competencia</p>
+        <OriginBreakdown char={char} raceDetail={raceDetail} classDetail={classDetail} />
+      </div>
+
+      {fightingStyleSlots(char, classDetail).filter(({ chosen }) => chosen).map(({ feature, chosen }) => (
+        <div key={feature}>
+          <p className="mb-1 text-xs uppercase tracking-wider text-bone/50">Estilo de combate</p>
+          <p className="text-sm text-bone/70">{chosen.name} · {chosen.automatic ? 'lo calcula la app' : 'lo aplica la mesa'}</p>
         </div>
-      )}
-      {char.other_proficiencies.length > 0 && (
-        <div>
-          <p className="mb-1 text-xs uppercase tracking-wider text-bone/50">Otras competencias</p>
-          <p className="text-sm text-bone/70">{char.other_proficiencies.join(', ')}</p>
-        </div>
-      )}
+      ))}
 
       {char.spells?.known?.length > 0 && (
         <div>
@@ -150,6 +147,9 @@ export default function StepResumen({ char, classDetail, raceDetail, classDispla
           </ul>
         </div>
       )}
+
+      <TrainingEntry char={char} classDetail={classDetail} levelRow={spellLevelRow} spellEntries={spellEntries} spellLimits={spellLimits}
+        loading={choicesLoading || spellsLoading} />
 
       {finishError && <p className="text-sm text-blood">{finishError}</p>}
 

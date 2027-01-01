@@ -20,15 +20,7 @@ function parseJson(value, fallback) {
 // tocar los sitios que ya importan estas dos funciones desde aquí.
 export { abilityModifier, proficiencyBonus } from '../rules/abilities.js';
 import { abilityModifier, proficiencyBonus } from '../rules/abilities.js';
-
-/**
- * CD de la salvación al recibir daño concentrando: 10, o la mitad del daño
- * recibido si es mayor. El daño se redondea hacia abajo (38 → CD 19, 39 → 19).
- */
-export function concentrationDC(damage) {
-  const dealt = Number.isFinite(damage) ? Math.floor(damage) : 0;
-  return Math.max(10, Math.floor(dealt / 2));
-}
+export { concentrationDC, resolveConcentrationSave } from '../../../shared/turnRules.mjs';
 
 /**
  * Lanzar otro conjuro de concentración termina el anterior, así que se pide
@@ -65,15 +57,4 @@ export function buildConcentrationSaveRoll({ actorName, bonus, spell, random = M
     total: kept + modifier,
     natural: kept,
   };
-}
-
-/**
- * Resuelve la salvación. Un 1 natural siempre falla y un 20 natural siempre
- * pasa (regla de mesa habitual para salvaciones; el SRD no lo impone, pero es
- * lo que espera cualquiera que se siente a jugar).
- */
-export function resolveConcentrationSave({ total, natural, dc }) {
-  if (natural === 1) return { held: false, reason: 'pifia' };
-  if (natural === 20) return { held: true, reason: 'critico' };
-  return { held: total >= dc, reason: 'normal' };
 }

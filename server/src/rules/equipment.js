@@ -3,12 +3,63 @@
 // equipada. Autoridad del servidor — el espejo del cliente vive en
 // client/src/lib/equipment.js y debe dar los mismos resultados.
 import { abilityModifier } from './abilities.js';
+import { defenseStyleBonus } from './fightingStyles.js';
 
 const SLOTS = new Set(['mano-principal', 'mano-secundaria', 'armadura', 'escudo']);
 const ARMOR_CATEGORIES = new Set(['Light', 'Medium', 'Heavy', 'Shield']);
 
 function isTwoHanded(weapon) {
   return Boolean(weapon?.properties?.includes('two-handed'));
+}
+
+/** Slots válidos para un objeto. Espejo de client/src/lib/equipment.js. */
+function availableSlotsFor(item) {
+  if (item.armor?.category === 'Shield') return ['escudo'];
+  if (item.armor) return ['armadura'];
+  if (item.weapon) return isTwoHanded(item.weapon) ? ['mano-principal'] : ['mano-principal', 'mano-secundaria'];
+  return [];
+}
+
+/**
+ * Inventario con el objeto en `slot` (null = mochila). Lo que estorbe en esa
+ * mano o en la contraria vuelve a la mochila. Devuelve null si no cabe ahí.
+ */
+export function equipItem(inventory, itemId, slot) {
+  const item = inventory.find((i) => i.id === itemId);
+  if (!item || (slot != null && !availableSlotsFor(item).includes(slot))) return null;
+  const freed = new Set(slot ? [slot] : []);
+  if (slot === 'mano-principal' && isTwoHanded(item.weapon)) freed.add('mano-secundaria').add('escudo');
+  if (slot === 'mano-secundaria') freed.add('escudo');
+  if (slot === 'escudo') freed.add('mano-secundaria');
+  const offHand = slot === 'mano-secundaria' || slot === 'escudo';
+  return inventory.map((i) => {
+    if (i.id === itemId) return { ...i, slot };
+    const blocksOffHand = offHand && i.slot === 'mano-principal' && isTwoHanded(i.weapon);
+    return freed.has(i.slot) || blocksOffHand ? { ...i, slot: null } : i;
+  });
+}
+
+/**
+ * Qué cambia de sitio entre dos inventarios, contado como lo cobra el turno.
+ * Un arma que desaparece se ha soltado, y soltar es gratis.
+ */
+export function equipmentChange(before, after) {
+  const change = { armor: false, shields: 0, weapons: 0, equipped: [], stowed: [] };
+  const previous = new Map(before.map((item) => [item.id, item]));
+  const next = new Map(after.map((item) => [item.id, item]));
+  for (const id of new Set([...previous.keys(), ...next.keys()])) {
+    const from = previous.get(id)?.slot ?? null;
+    const to = next.get(id)?.slot ?? null;
+    if (from === to) continue;
+    const slots = [from, to];
+    if (slots.includes('armadura')) change.armor = true;
+    else if (slots.includes('escudo')) change.shields += 1;
+    else if (next.has(id)) change.weapons += 1;
+    const { name } = next.get(id) ?? previous.get(id);
+    if (to) change.equipped.push({ name, slot: to });
+    else change.stowed.push({ name });
+  }
+  return change;
 }
 
 function validWeapon(weapon) {
@@ -117,7 +168,7 @@ export function inventoryItemFromEntry(entry, qty = 1) {
 
 /**
  * CA derivada: armadura equipada (+ tope de DES según su categoría) y escudo
- * equipado. `ac_override` (no NULL) fuerza un valor manual para lo que las
+ * equipado, y +1 del estilo de combate Defensa. `ac_override` (no NULL) fuerza un valor manual para lo que las
  * reglas todavía no cubren y tiene siempre la última palabra.
  */
 export function computeArmorClass(character) {
@@ -140,5 +191,5 @@ export function computeArmorClass(character) {
       : 0;
   }
   const shieldBonus = shieldItem && Number.isFinite(shieldItem.armor.base) ? shieldItem.armor.base : 0;
-  return Math.max(0, Math.min(40, base + dexBonus + shieldBonus));
+  return Math.max(0, Math.min(40, base + dexBonus + shieldBonus + defenseStyleBonus(character)));
 }

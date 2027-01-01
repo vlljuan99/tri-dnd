@@ -11,7 +11,7 @@ for (const view of [
   { name: 'escritorio', width: 1280, height: 720, wing: [416, 162], head: [639, 381] },
   { name: 'móvil', width: 390, height: 844 },
 ]) test(`el duelo permite apuntar a una zona visible sin revelar PG · ${view.name}`, async ({ context, page }) => {
-  test.setTimeout(60000);
+  test.setTimeout(240000); // sin tarjeta gráfica, el tablero del dragón va muy lento
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const username = uniqueUser('cazador');
   await registerInContext(context, { username });
@@ -63,7 +63,7 @@ for (const view of [
 });
 
 test('el DM gira, mueve y ataca con el Primordial desde el tablero', async ({ browser }) => {
-  test.setTimeout(180000);
+  test.setTimeout(240000);
   const dmContext = await browser.newContext({ viewport: { width: 1280, height: 720 }, reducedMotion: 'reduce' });
   const playerContext = await browser.newContext();
   const db = new Database(path.join(E2E_DATA_DIR, 'tri-dnd.db'), { fileMustExist: true });

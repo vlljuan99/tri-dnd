@@ -1,4 +1,5 @@
 import { isBoardHealing } from '../rules/healing.js';
+import { normalizeSpell } from '../rules/spellDamage.js';
 // Catálogo completo de recursos que publica la API SRD 2014. Esta lista es la
 // única fuente de verdad del servidor: la usan tanto la sincronización como
 // las rutas de lectura para que una categoría descargada nunca quede oculta.
@@ -195,16 +196,19 @@ export function buildMeta(category, data = {}) {
     case 'skills':
       return { abilityScore: referenceIndex(data.ability_score) };
     case 'spells':
+      data = normalizeSpell(data);
       return {
         level: data.level ?? null,
         school: referenceIndex(data.school),
         concentration: Boolean(data.concentration),
         ritual: Boolean(data.ritual),
         attackType: data.attack_type ?? null,
-        hasDamage: Boolean(data.damage),
+        // La API actual da una lista, vacía si el conjuro no hace daño.
+        hasDamage: Array.isArray(data.damage) ? data.damage.length > 0 : Boolean(data.damage),
         heals: isBoardHealing(data),
         dc: referenceIndex(data.dc?.dc_type),
         range: data.range ?? null,
+        components: Array.isArray(data.components) ? data.components : [],
         area: data.area ?? data.area_of_effect ?? null,
         castingTime: data.casting_time ?? null,
         classes: referenceIndexes(data.classes),

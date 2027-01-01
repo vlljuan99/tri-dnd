@@ -1,9 +1,11 @@
 // Conjuros de una ficha: definición, característica y tirada. Lo comparten el
 // tablero (sockets.js) y la ficha (routes/characters.js).
 import { db } from '../db.js';
+import { normalizeSpell } from '../rules/spellDamage.js';
 import { abilityModifier, proficiencyBonus } from './concentration.js';
 import { isRaging } from './rage.js';
 import { spellDamageParts } from './spellAreas.js';
+import { castingNotation } from '../../../shared/turnRules.mjs';
 
 const SPELLCASTING_FALLBACK = {
   bard: 'cha', cleric: 'wis', druid: 'wis', paladin: 'cha', ranger: 'wis',
@@ -41,7 +43,7 @@ export function spellDataForCharacter(character, spellIndex) {
       .get(spellIndex);
   }
   if (!row) return { error: 'No se encuentra la definición del conjuro' };
-  const data = jsonValue(row.data, null);
+  const data = normalizeSpell(jsonValue(row.data, null));
   if (Number(data?.level) > 0 && !(spellbook.prepared ?? []).includes(spellIndex)) {
     return { error: 'Ese conjuro no está preparado' };
   }
@@ -83,7 +85,7 @@ export function spellProfile(character) {
 export function withCastingModifier(notation, character) {
   const abilities = jsonValue(character.abilities, {});
   const modifier = abilityModifier(abilities[spellcastingAbilityFor(character)] ?? 10);
-  return String(notation).replace(/\+\s*MOD\b/i, modifier >= 0 ? `+ ${modifier}` : `- ${Math.abs(modifier)}`);
+  return castingNotation(notation, modifier);
 }
 
 /** Lanzamiento de la ficha cuyo ataque y daño aún se pueden tirar, o null. */

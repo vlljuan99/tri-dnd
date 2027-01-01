@@ -162,6 +162,7 @@ export default function CompendiumPage() {
 
   async function openDetail(entry) {
     const key = `${entry.category}:${entry.index}`;
+    if (openingIndex) return;
     setOpeningIndex(key);
     setError('');
     setShareNotice('');
@@ -331,7 +332,7 @@ export default function CompendiumPage() {
         </section>
       </details>
 
-      {error && <p className="mt-4 text-blood">{error}</p>}
+      {error && <p role="alert" className="mt-4 text-blood">{error}</p>}
 
       {loading ? (
         <p className="py-12 text-center text-ink/45">Buscando…</p>
@@ -347,7 +348,8 @@ export default function CompendiumPage() {
                 <li key={key}>
                   <button
                     onClick={() => openDetail(entry)}
-                    disabled={openingIndex === key}
+                    // Sin `disabled`: perdería el foco al que se vuelve al cerrar
+                    aria-busy={openingIndex === key}
                     className="h-full w-full rounded-sm border border-ink/15 bg-parchment-50 p-4 text-left transition hover:border-ember/50 hover:shadow-sm disabled:opacity-60"
                   >
                     <span className="flex flex-col-reverse items-start gap-1">

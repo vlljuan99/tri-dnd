@@ -8,9 +8,14 @@ import {
   useParams,
 } from 'react-router-dom';
 import { api } from '../../../api.js';
+import ConfirmationDialog from '../../../components/ConfirmationDialog.jsx';
+import { moveFocus } from '../../../components/SectionNav.jsx';
+import { SceneFade } from '../../main-menu/GameArt.jsx';
+import TallerMenu from '../components/TallerMenu.jsx';
 import RehearsalDialog from '../components/RehearsalDialog.jsx';
 import { useTallerProgress } from '../hooks/useTallerProgress.js';
 import { campaignTypeOf, stepsForCampaign } from '../steps.js';
+import '../taller.css';
 
 // El Taller de campaña: el único lugar de preparación del DM. La barra
 // lateral con los pasos numerados y su estado no desaparece nunca; cada paso
@@ -60,6 +65,8 @@ export default function TallerLayout() {
   const navigate = useNavigate();
   const [rehearsing, setRehearsing] = useState(false);
   const [guideError, setGuideError] = useState('');
+  // Destino al que se quería ir cuando algo no se pudo guardar
+  const [blockedExit, setBlockedExit] = useState(null);
 
   const guardedNavigation = useCallback(
     (event, destination) => {
@@ -76,9 +83,11 @@ export default function TallerLayout() {
       event.preventDefault();
       void progress.prepareNavigation().then((canLeave) => {
         if (canLeave) navigate(destination);
+        // Entre pasos basta el aviso del propio paso. Fuera del Taller, que decida quien escribe.
+        else if (!destination.startsWith(`/campanas/${campaignId}/taller`)) setBlockedExit(destination);
       });
     },
-    [navigate, progress.prepareNavigation]
+    [campaignId, navigate, progress.prepareNavigation]
   );
 
   if (error) {
@@ -163,52 +172,58 @@ export default function TallerLayout() {
   );
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-night-950 text-bone lg:flex-row">
+    <SceneFade className="taller flex h-full min-h-0 flex-col text-bone lg:flex-row">
       {/* Barra lateral (en pantallas estrechas, franja superior con todos los pasos a la vista) */}
-      <aside className="flex shrink-0 flex-col border-b border-gold/20 bg-night-900/70 lg:w-64 lg:border-b-0 lg:border-r">
-        <div className="border-b border-gold/15 px-4 py-2 lg:py-3">
-          <p className="hidden font-mono text-[0.6rem] uppercase tracking-[0.22em] text-gold/60 lg:block">
-            Taller · {isCampaign ? 'Campaña' : 'Escaramuza'}
-          </p>
-          <h1 className="truncate font-display text-lg tracking-wide text-gold" title={campaign.name}>
-            {campaign.name}
-          </h1>
-          {readiness.ready ? (
-            <p className="mt-1 text-[0.68rem] leading-snug text-sage">
-              ✓ Primera sesión lista: {readiness.start ? `el grupo empieza en «${readiness.start.name}».` : 'tablero activo y grupo preparado.'}
+      <aside className="taller-rail flex shrink-0 flex-col border-b lg:w-64 lg:border-b-0 lg:border-r">
+        <div className="taller-head border-b px-4 py-2">
+          <TallerMenu onNavigate={guardedNavigation} />
+          <div className="taller-title">
+            <p className="hidden font-mono text-[0.6rem] uppercase tracking-[0.22em] text-gold/60 lg:block">
+              Taller · {isCampaign ? 'Campaña' : 'Escaramuza'}
             </p>
-          ) : (
-            <p className="mt-1 text-[0.68rem] leading-snug text-bone/55">
-              Para la primera sesión:{' '}
-              {readiness.missing.map((requirement, index) => (
-                <span key={requirement.id}>
-                  {index > 0 && ' · '}
-                  <Link
-                    to={`/campanas/${campaignId}/taller/${requirement.id}`}
-                    onClick={(event) =>
-                      guardedNavigation(
-                        event,
-                        `/campanas/${campaignId}/taller/${requirement.id}`
-                      )
-                    }
-                    className="text-gold/80 underline decoration-gold/30 underline-offset-2 hover:text-gold"
-                  >
-                    {requirement.label}
-                  </Link>
-                </span>
-              ))}
-              .
+            <h1 className="truncate font-display text-lg tracking-wide text-gold" title={campaign.name}>
+              {campaign.name}
+            </h1>
+          </div>
+          <div className="taller-ready">
+            {readiness.ready ? (
+              <p className="mt-1 text-[0.68rem] leading-snug text-sage">
+                ✓ Primera sesión lista: {readiness.start ? `el grupo empieza en «${readiness.start.name}».` : 'tablero activo y grupo preparado.'}
+              </p>
+            ) : (
+              <p className="mt-1 text-[0.68rem] leading-snug text-bone/55">
+                Para la primera sesión:{' '}
+                {readiness.missing.map((requirement, index) => (
+                  <span key={requirement.id}>
+                    {index > 0 && ' · '}
+                    <Link
+                      to={`/campanas/${campaignId}/taller/${requirement.id}`}
+                      onClick={(event) =>
+                        guardedNavigation(
+                          event,
+                          `/campanas/${campaignId}/taller/${requirement.id}`
+                        )
+                      }
+                      className="text-gold/80 underline decoration-gold/30 underline-offset-2 hover:text-gold"
+                    >
+                      {requirement.label}
+                    </Link>
+                  </span>
+                ))}
+                .
+              </p>
+            )}
+            <p className="hidden text-[0.7rem] text-bone/45 lg:block">
+              {doneCount} de {steps.length} pasos completos
+              {startedCount > 0 ? ` · ${startedCount} en marcha` : ''}
             </p>
-          )}
-          <p className="hidden text-[0.7rem] text-bone/45 lg:block">
-            {doneCount} de {steps.length} pasos completos
-            {startedCount > 0 ? ` · ${startedCount} en marcha` : ''}
-          </p>
+          </div>
         </div>
 
         <nav
           aria-label="Pasos del taller"
-          className="grid grid-cols-3 gap-1 px-2 py-1.5 md:flex lg:flex-1 lg:flex-col lg:overflow-y-auto lg:py-2"
+          onKeyDown={moveFocus}
+          className="taller-steps grid grid-cols-3 gap-1 px-2 py-1.5 md:flex lg:flex-1 lg:flex-col lg:overflow-y-auto lg:py-2"
         >
           {steps.map((step, index) => (
             <Fragment key={step.id}>
@@ -257,10 +272,22 @@ export default function TallerLayout() {
       </aside>
 
       {/* Panel del paso activo */}
-      <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+      <main id="taller-paso" tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <Outlet context={progress} />
       </main>
 
+      <ConfirmationDialog
+        open={Boolean(blockedExit)}
+        tone="warning"
+        eyebrow="Cambios sin guardar"
+        title="¿Salir del taller?"
+        description="Lo último que has escrito está sin guardar. Quédate para ver el motivo y resolverlo."
+        detail="Si sales ahora, puedes perderlo."
+        cancelLabel="Seguir aquí"
+        confirmLabel="Salir sin guardar"
+        onCancel={() => setBlockedExit(null)}
+        onConfirm={() => navigate(blockedExit)}
+      />
       {rehearsing && <RehearsalDialog campaign={campaign} onClose={() => setRehearsing(false)} />}
 
       {/* Acceso a la mesa en móvil */}
@@ -287,6 +314,6 @@ export default function TallerLayout() {
           Abrir la mesa →
         </Link>
       </div>
-    </div>
+    </SceneFade>
   );
 }

@@ -1,8 +1,12 @@
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { api } from '../../api.js';
 import { HudIcon } from '../../features/tactical-map/icons/HudIcon.jsx';
 import { DAMAGE_TYPE_NAMES } from '../../lib/dnd.js';
 import { availableSlotsFor, SLOT_LABELS } from '../../lib/equipment.js';
 import { backpack, equipmentSlots, itemFinish, itemIcon } from '../../lib/sheetView.js';
+import { useRoom } from '../../store/socket.js';
+import EquipDialog from './EquipDialog.jsx';
+import LoadoutFavorites from './LoadoutFavorites.jsx';
 
 const SLOT_ICON = { 'mano-principal': 'melee', 'mano-secundaria': 'desarmado', armadura: 'armadura', escudo: 'esquivar' };
 const FINISHES = [
@@ -56,25 +60,59 @@ function Quantity({ item, readOnly, onUpdate }) {
   );
 }
 
-export default function EquipmentPanel({ inventory, readOnly, onEquip, onUpdate, onRemove }) {
+export default function EquipmentPanel({ char, readOnly, beforeEquip, onEquipped, onUpdate, onRemove, privateBackpack = false }) {
+  const { inventory } = char;
   const root = useRef(null);
   const moved = useRef(null);
   const stored = backpack(inventory);
+  const [request, setRequest] = useState(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  // En combate cambiar de equipo cuesta: se enseña antes de gastarlo.
+  const inCombat = useRoom((s) => s.campaignId === char.campaign_id && s.combat.active
+    && s.combat.combatants.some((entry) => entry.characterId === char.id));
 
-  // El objeto cambia de sitio en el DOM al equiparlo: el foco lo acompaña.
-  useEffect(() => {
-    if (!moved.current) return;
-    root.current?.querySelector(`[data-item="${CSS.escape(moved.current)}"]`)?.focus();
+  // El objeto cambia de sitio en el DOM al equiparlo: el foco lo acompaña y la
+  // página solo se mueve si hace falta para verlo.
+  useLayoutEffect(() => {
+    if (!moved.current) return undefined;
+    const id = moved.current;
     moved.current = null;
+    const frame = requestAnimationFrame(() => {
+      const target = root.current?.querySelector(`[data-item="${CSS.escape(id)}"]`);
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: 'nearest' });
+    });
+    return () => cancelAnimationFrame(frame);
   }, [inventory]);
 
-  function equip(item, slot) {
-    moved.current = item.id;
-    onEquip(item.id, slot);
+  function done(character, itemId) {
+    moved.current = itemId;
+    setRequest(null);
+    setError('');
+    onEquipped(character);
+  }
+
+  async function equip(item, slot) {
+    setError('');
+    if (inCombat) return setRequest({ item, slot });
+    if (busy) return undefined;
+    setBusy(true);
+    try {
+      await beforeEquip?.();
+      const { character } = await api(`/characters/${char.id}/equipo`, { method: 'POST', body: { itemId: item.id, slot } });
+      done(character, item.id);
+    } catch (e) {
+      setError(e.message || 'No se pudo equipar.');
+    } finally {
+      setBusy(false);
+    }
+    return undefined;
   }
 
   return (
     <div ref={root} className="sheet-gear">
+      {error && <p role="alert" className="interior-error sheet-gear-error">{error}</p>}
       <ul className="sheet-slots" aria-label="Equipo en uso">
         {equipmentSlots(inventory).map(({ slot, label, item, takenBy }) => (
           <li key={slot} className={item ? 'is-filled' : ''} data-item={item?.id} tabIndex={item ? -1 : undefined}>
@@ -97,7 +135,8 @@ export default function EquipmentPanel({ inventory, readOnly, onEquip, onUpdate,
       </ul>
 
       <h3 className="sheet-subtitle">Mochila</h3>
-      {stored.length === 0 && <p className="sheet-empty">{inventory.length ? 'Lo llevas todo puesto.' : 'Inventario vacío.'}</p>}
+      {privateBackpack && <p className="sheet-empty">Solo la ven su jugador y el DM.</p>}
+      {!privateBackpack && stored.length === 0 && <p className="sheet-empty">{inventory.length ? 'Lo llevas todo puesto.' : 'Inventario vacío.'}</p>}
       <ul className="sheet-backpack" aria-label="Mochila">
         {stored.map((item) => {
           const slots = availableSlotsFor(item);
@@ -112,6 +151,9 @@ export default function EquipmentPanel({ inventory, readOnly, onEquip, onUpdate,
               <Quantity item={item} readOnly={readOnly} onUpdate={onUpdate} />
               {!readOnly && (
                 <div className="sheet-item-actions">
+                  {slots.length > 0 && (
+                    <button type="button" className="sheet-action" onClick={() => setRequest({ item })} aria-label={`Comparar ${item.name}`}>Comparar</button>
+                  )}
                   {slots.map((slot) => (
                     <button key={slot} type="button" className="sheet-action" onClick={() => equip(item, slot)}
                       aria-label={`Equipar ${item.name}: ${SLOT_LABELS[slot]}`}>
@@ -125,6 +167,12 @@ export default function EquipmentPanel({ inventory, readOnly, onEquip, onUpdate,
           );
         })}
       </ul>
+      {!readOnly && (
+        <LoadoutFavorites characterId={char.id} inventory={inventory} beforeSave={beforeEquip} onApply={(favorite) => setRequest({ favorite })} />
+      )}
+      {request && (
+        <EquipDialog char={char} request={request} beforeEquip={beforeEquip} onDone={done} onClose={() => setRequest(null)} />
+      )}
     </div>
   );
 }

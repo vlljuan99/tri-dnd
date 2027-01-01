@@ -24,6 +24,7 @@ export default function EventosStep({ progress }) {
         campaignData={progress.eventos}
         refreshCampaignData={() => progress.refreshResource('eventos')}
         allowWorldLocations={isNarrative}
+        registerGuard={progress.registerLeaveGuard}
       />
     </StepShell>
   );

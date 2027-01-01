@@ -2,6 +2,7 @@
 // para pintar y anticipar en la ficha y el asistente. El servidor revalida
 // siempre — ver la nota de arquitectura en CLAUDE.md/AGENTS.md.
 import { abilityModifier } from './dnd.js';
+import { defenseStyleBonus } from './fightingStyles.js';
 
 export const HAND_SLOTS = ['mano-principal', 'mano-secundaria'];
 
@@ -102,7 +103,7 @@ export function inventoryItemFromEntry(entry, qty = 1) {
   };
 }
 
-/** CA derivada de la armadura/escudo equipados + DES (mismo cálculo que el servidor). */
+/** CA derivada de la armadura/escudo equipados + DES + estilo Defensa (mismo cálculo que el servidor). */
 export function computeArmorClass(character) {
   if (Number.isInteger(character.ac_override)) {
     return Math.max(0, Math.min(40, character.ac_override));
@@ -123,5 +124,5 @@ export function computeArmorClass(character) {
       : 0;
   }
   const shieldBonus = shieldItem && Number.isFinite(shieldItem.armor.base) ? shieldItem.armor.base : 0;
-  return Math.max(0, Math.min(40, base + dexBonus + shieldBonus));
+  return Math.max(0, Math.min(40, base + dexBonus + shieldBonus + defenseStyleBonus(character)));
 }

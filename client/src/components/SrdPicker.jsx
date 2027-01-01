@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
-import { motion } from 'framer-motion';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
+import Modal from './level-up/Modal.jsx';
+import './sheet/interior.css';
 
 /**
  * Modal de búsqueda sobre el compendio SRD sincronizado.
@@ -10,6 +11,8 @@ export default function SrdPicker({ title, category, filters = {}, onPick, onClo
   const [q, setQ] = useState('');
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(true);
+  const search = useRef(null);
+  useEffect(() => { search.current?.focus(); }, []);
 
   useEffect(() => {
     const timer = setTimeout(async () => {
@@ -29,27 +32,20 @@ export default function SrdPicker({ title, category, filters = {}, onPick, onClo
   }, [q, category, JSON.stringify(filters)]);
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 sm:items-center"
-      onClick={onClose}
-    >
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="flex max-h-[80vh] w-full max-w-lg flex-col rounded-t-lg border border-gold/25 bg-night-900 p-4 text-bone sm:rounded-lg"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <Modal label={title} className="interior-modal" onClose={onClose} dismissable>
+      <div className="flex min-h-0 flex-1 flex-col p-4 text-bone">
         <div className="mb-3 flex items-center justify-between">
           <h2 className="font-display text-lg tracking-wide text-gold">{title}</h2>
-          <button onClick={onClose} aria-label="Cerrar" className="px-2 text-bone/60 hover:text-bone">
+          <button onClick={onClose} aria-label="Cerrar" className="interior-close">
             ✕
           </button>
         </div>
         <input
-          autoFocus
+          ref={search}
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder="Buscar…"
+          aria-label="Buscar en el compendio"
           className="mb-3 w-full rounded-sm border border-bone/20 bg-night-950 px-3 py-2 text-bone placeholder:text-bone/40 focus:border-gold focus:outline-none"
         />
         <div className="min-h-32 flex-1 overflow-y-auto">
@@ -82,7 +78,7 @@ export default function SrdPicker({ title, category, filters = {}, onPick, onClo
             </ul>
           )}
         </div>
-      </motion.div>
-    </div>
+      </div>
+    </Modal>
   );
 }

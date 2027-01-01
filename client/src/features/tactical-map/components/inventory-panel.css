@@ -1,0 +1,18 @@
+/* Inventario de la mesa con el estilo de la ficha. */
+.hud-inventory { width: 26rem; border-color: #bf975f; background: linear-gradient(#14212bf7, #0a141cf7); line-height: 1.3; overscroll-behavior: contain; }
+.hud-inventory:focus { outline: none; }
+.hud-inventory :is(button, input):focus-visible { outline: 2px solid #ffd78a; outline-offset: 1px; }
+.hud-inventory h3 { margin: .8rem 0 .35rem; font: 600 .9rem var(--font-display); color: #edcc90; }
+.hud-inventory-close { flex: none; width: 44px; height: 44px; margin: -.4rem -.4rem -.4rem 0; color: #cbbfa9; }
+.hud-gear { display: grid; gap: .35rem; }
+.hud-gear li { display: flex; align-items: center; gap: .6rem; min-width: 0; min-height: 48px; padding: .25rem .5rem; border: 1px solid #c99d5c40; background: #0f1c26b3; }
+.hud-gear li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; color: #fff1d9; }
+.hud-gear small { display: block; font-size: .8rem; color: #d9b67f; }
+.hud-gear button { min-height: 40px; padding: 0 .7rem; font: 600 .82rem var(--font-display); color: #ffe4a8; border: 1px solid #c49256; background: #60441c66; }
+.hud-gear button:hover { background: #803221; }
+.hud-gear-icon { flex: none; display: grid; place-items: center; width: 2.1rem; height: 2.1rem; color: #f0c98a; border: 1px solid #a87a43; background: #0b151e; }
+.hud-gear-icon svg { width: 1.3rem; height: 1.3rem; }
+.hud-gear-icon.is-magica { color: #dfc8ff; border-color: #a78bfa; }
+.hud-gear-icon.is-plateada { color: #edf4f8; border-color: #c4d2da; }
+.hud-gear-icon.is-adamantina { color: #b8efdc; border-color: #5fb59a; }
+.hud-inventory .sheet-action { padding: 0 .7rem; color: #ffe4a8; border: 1px solid #c49256; background: #60441c66; }

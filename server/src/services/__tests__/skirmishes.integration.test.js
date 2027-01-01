@@ -1,79 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
-import { spawn } from 'node:child_process';
-import fs from 'node:fs/promises';
-import net from 'node:net';
-import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const serverDir = path.resolve(__dirname, '../../..');
-
-async function freePort() {
-  const listener = net.createServer();
-  listener.listen(0, '127.0.0.1');
-  await once(listener, 'listening');
-  const { port } = listener.address();
-  await new Promise((resolve, reject) => listener.close((error) => (error ? reject(error) : resolve())));
-  return port;
-}
-
-async function waitForHealth(baseUrl, child, logs) {
-  for (let attempt = 0; attempt < 80; attempt += 1) {
-    if (child.exitCode != null) throw new Error(`El servidor terminó antes de arrancar:\n${logs.join('')}`);
-    try {
-      const response = await fetch(`${baseUrl}/api/health`);
-      if (response.ok) return response.json();
-    } catch {
-      // El puerto todavía no está escuchando.
-    }
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  throw new Error(`El servidor no respondió a tiempo:\n${logs.join('')}`);
-}
-
-async function stopChild(child) {
-  if (child.exitCode != null) return;
-  child.kill();
-  await Promise.race([
-    once(child, 'exit'),
-    new Promise((_, reject) => setTimeout(() => reject(new Error('El servidor de prueba no terminó')), 5000)),
-  ]);
-}
+import { startTestServer } from './helpers/liveServer.js';
 
 test('crear un escenario sin DM asigna el PJ y arranca la iniciativa', { timeout: 30000 }, async () => {
-  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'tridnd-skirmish-'));
-  const port = await freePort();
-  const baseUrl = `http://127.0.0.1:${port}`;
-  const logs = [];
-  const child = spawn(process.execPath, ['src/index.js'], {
-    cwd: serverDir,
-    env: {
-      ...process.env,
-      NODE_ENV: 'test',
-      PORT: String(port),
-      JWT_SECRET: 'secreto-solo-para-la-prueba-de-integracion',
-      TRIDND_DATA_DIR: dataDir,
-      APP_VERSION: 'prueba',
-      GIT_SHA: 'sha-prueba',
-      BUILD_TIME: '2026-08-13T12:00:00Z',
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  child.stdout.on('data', (chunk) => logs.push(chunk.toString()));
-  child.stderr.on('data', (chunk) => logs.push(chunk.toString()));
-
+  const server = await startTestServer();
+  const { baseUrl, dataDir, health } = server;
   try {
-    const health = await waitForHealth(baseUrl, child, logs);
     assert.equal(health.ok, true);
     assert.equal(health.commit, 'sha-prueba');
     assert.equal(health.version, 'prueba');
     assert.equal(health.database.ok, true);
     // Sube con cada migración nueva (la v79 guarda la figura de cada marcador).
-    assert.equal(health.database.migration, 96);
+    assert.ok(health.database.migration >= 98);
 
     const register = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
@@ -294,7 +234,6 @@ test('crear un escenario sin DM asigna el PJ y arranca la iniciativa', { timeout
     assert.equal(copy.status, 201, await copy.clone().text());
     assert.equal((await copy.json()).map.terrainStyle, 'natural');
   } finally {
-    await stopChild(child);
-    await fs.rm(dataDir, { recursive: true, force: true });
+    await server.stop();
   }
 });

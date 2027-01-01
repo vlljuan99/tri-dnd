@@ -9,9 +9,10 @@ import { extensionForMimeType } from '../utils/uploads.js';
 import { generateAvatarImage } from '../services/avatarImageGeneration.js';
 import { notifyCampaignLevel, notifyCampaignMap, notifyCampaignMembers, notifyCharacter, notifyCombat, notifyCombatVisual, postSystemMessage } from '../services/liveMap.js';
 import { concentrationConflict } from '../services/concentration.js';
-import { replaceConcentration, resetDeathSaves, startDeathSaves } from '../services/turnEconomy.js';
+import { replaceConcentration, resetDeathSaves, startDeathSaves, trySpendEquip } from '../services/turnEconomy.js';
 import { DEATH_STATES } from '../services/combatLifecycle.js';
-import { computeArmorClass, validateInventory } from '../rules/equipment.js';
+import { computeArmorClass, equipmentChange, validateInventory } from '../rules/equipment.js';
+import { registerFavoriteRoutes } from './characterFavorites.js';
 import { wearingUnproficientArmor } from '../rules/proficiency.js';
 import { lastCast, spellDataForCharacter, spellFacts, spellRoll } from '../services/characterSpells.js';
 import { adjustSlots, castNarration, chooseSlot, rememberCast, slotState, spendSlot } from '../services/spellSlots.js';
@@ -26,12 +27,17 @@ import { progressionFor, saveProgressionPlan } from '../services/levelPlans.js';
 import { constitutionModifier, startingHitPoints } from '../rules/leveling.js';
 import { classLevel } from '../services/classProgression.js';
 import { spellChoiceLimits } from '../rules/spellChoices.js';
+import { chosenStyles } from '../rules/fightingStyles.js';
+import { fightingStyleError } from '../services/fightingStyles.js';
+import { originProficiencyError } from '../services/originProficiencies.js';
 import { healingSpellIndexes } from '../services/healing.js';
 import { resourcesFor } from '../services/classResources.js';
 import { rageActive, rageBonus } from '../services/rage.js';
 import { rollInspiration, useClassResource } from '../services/useClassResource.js';
 import { unarmedStrike, wearsArmor } from '../rules/classFeatures.js';
 import { restStateFor, spendHitDice } from '../services/rest.js';
+import { canReadSheet, ownPresentation, presentationChanged, publicPresentation, redactSheet, savePresentation } from '../services/presentation.js';
+import { introductionState, shareIntroduction } from '../services/heroIntroduction.js';
 
 export const charactersRouter = Router();
 charactersRouter.use(requireAuth);
@@ -88,7 +94,7 @@ function serialize(row, viewerId) {
   c.raging = rageActive(row);
   c.rage_bonus = rageBonus(row);
   if (c.unarmed.flat != null) c.unarmed.flat += c.rage_bonus;
-  return c;
+  return viewerId === row.user_id ? c : redactSheet(c, row, viewerId);
 }
 
 function getOwned(req, res) {
@@ -160,15 +166,11 @@ charactersRouter.post('/', (req, res) => {
   res.status(201).json({ character: serialize(row, req.user.id) });
 });
 
-// Lectura: cualquier usuario autenticado (las fichas de compañeros se ven en solo lectura)
+// Lectura: su dueño, el DM y los compañeros de campaña, cada uno con lo suyo
+// (`redactSheet`). Para los demás la ficha no existe: un 403 confirmaría el id.
 charactersRouter.get('/:id', (req, res) => {
   const row = db.prepare('SELECT * FROM characters WHERE id = ?').get(req.params.id);
-  if (!row) return res.status(404).json({ error: 'Personaje no encontrado' });
-  // Las fichas de enemigos/PNJ contienen CA, PG y notas privadas del DM. A
-  // diferencia de un PJ compañero, nunca se sirven a otro usuario.
-  if (row.kind === 'boss' && row.user_id !== req.user.id) {
-    return res.status(404).json({ error: 'Personaje no encontrado' });
-  }
+  if (!row || !canReadSheet(row, req.user.id)) return res.status(404).json({ error: 'Personaje no encontrado' });
   // La ficha viaja con su estado de nivel (Fase D): hasta dónde ha concedido
   // la campaña, qué ganaría al subir y qué subidas lleva. Solo su dueño lo
   // necesita — a un compañero no le hace falta el detalle.
@@ -188,6 +190,38 @@ charactersRouter.get('/:id', (req, res) => {
     // Estado de descanso (Fase F): dados de golpe disponibles y su dado.
     rest: own && row.kind === 'pj' ? restStateFor(row) : null,
   });
+});
+
+// Preguntas de interpretación y qué comparte el personaje (issues #61 y #82).
+// Solo para su dueño: los demás reciben lo elegido en la ficha y en la hoja de grupo.
+charactersRouter.get('/:id/presentacion', (req, res) => {
+  const row = ownedPj(req, res);
+  if (row) res.json(ownPresentation(row));
+});
+
+charactersRouter.put('/:id/presentacion', (req, res) => {
+  const row = ownedPj(req, res);
+  if (!row) return;
+  const before = publicPresentation(row);
+  const { error } = savePresentation(row, req.body);
+  if (error) return res.status(400).json({ error });
+  if (row.campaign_id && presentationChanged(before, publicPresentation(row))) notifyCampaignMembers(row.campaign_id);
+  res.json(ownPresentation(row));
+});
+
+// Presentar al héroe en el registro de su campaña (issue #67). El contenido lo
+// compone el servidor: lo que mande el cliente no se lee.
+charactersRouter.get('/:id/presentacion/mesa', (req, res) => {
+  const row = ownedPj(req, res);
+  if (row) res.json(introductionState(row));
+});
+
+charactersRouter.post('/:id/presentacion/mesa', (req, res) => {
+  const row = ownedPj(req, res);
+  if (!row) return;
+  const { error } = shareIntroduction(row);
+  if (error) return res.status(409).json({ error });
+  res.json(introductionState(row));
 });
 
 // Gastar dados de golpe para curarse (Fase F). Es la mitad del descanso corto
@@ -533,17 +567,24 @@ function startingSpellsError(character) {
   if (!limits) return 'Tu clase no lanza conjuros a este nivel';
   const definition = db.prepare("SELECT name_es, name_en, data FROM srd_entries WHERE category = 'spells' AND idx = ?");
   const counts = { trucos: 0, conjuros: 0 };
+  const chosen = new Map();
   for (const { index } of known) {
     const entry = definition.get(index);
     if (!entry) return 'Hay un conjuro que no está en el compendio';
     const { level, classes } = JSON.parse(entry.data);
     const name = entry.name_es || entry.name_en;
     if (!classes?.some((option) => option.index === character.class_index)) return `${name} no está en la lista de tu clase`;
+    if (chosen.has(index)) return `${name} está elegido dos veces`;
+    chosen.set(index, level);
     if (level > limits.maxLevel) return `${name} es de un nivel que todavía no alcanzas`;
     counts[level ? 'conjuros' : 'trucos'] += 1;
   }
   if (counts.trucos > limits.cantrips) return `Tu clase elige ${limits.cantrips} trucos a este nivel`;
   if (counts.conjuros > limits.spells) return `Tu clase elige ${limits.spells} conjuros a este nivel`;
+  if (limits.mode === 'libro') {
+    const prepared = new Set((parse(character.spells).prepared ?? []).filter((index) => chosen.get(index) > 0));
+    if (prepared.size > limits.prepared) return `Puedes preparar ${limits.prepared} conjuros a este nivel`;
+  }
   return null;
 }
 
@@ -616,6 +657,18 @@ charactersRouter.put('/:id', (req, res) => {
   if (plainUpdates.status === 'complete' && row.status !== 'complete' && row.kind !== 'boss') {
     const spellError = startingSpellsError({ ...row, ...plainUpdates });
     if (spellError) return res.status(400).json({ error: spellError });
+    const originError = originProficiencyError({ ...row, ...plainUpdates });
+    if (originError) return res.status(400).json({ error: originError });
+  }
+
+  // Estilo de combate: se valida al terminar la ficha y, ya terminada, cuando
+  // cambia. Uno antiguo que dejó de valer no impide guardar lo demás.
+  if (row.kind !== 'boss') {
+    const next = { ...row, ...plainUpdates };
+    const finishing = next.status === 'complete' && row.status !== 'complete';
+    const changed = String(chosenStyles(next)) !== String(chosenStyles(row));
+    const styleError = finishing || (changed && next.status === 'complete') ? fightingStyleError(next) : null;
+    if (styleError) return res.status(400).json({ error: styleError });
   }
 
   // Competencia de armas/armaduras derivada (Fase B): la concede la clase, no
@@ -680,8 +733,10 @@ charactersRouter.put('/:id', (req, res) => {
 
   // CA derivada (Fase A): cualquier cambio que pueda afectarla se recalcula
   // en el servidor, nunca se confía en lo que mande el cliente.
-  if (row.kind !== 'boss' && ['inventory', 'abilities', 'ac_override'].some((k) => k in plainUpdates)) {
+  if (row.kind !== 'boss' && ['inventory', 'abilities', 'ac_override', 'class_index', 'wizard_data'].some((k) => k in plainUpdates)) {
     const computedAc = computeArmorClass({
+      ...row,
+      ...plainUpdates,
       abilities: plainUpdates.abilities ?? JSON.parse(row.abilities),
       inventory: plainUpdates.inventory ?? JSON.parse(row.inventory),
       ac_override: 'ac_override' in plainUpdates ? plainUpdates.ac_override : row.ac_override,
@@ -691,6 +746,13 @@ charactersRouter.put('/:id', (req, res) => {
     values.push(computedAc);
   }
 
+  // Equipar en pleno combate cuesta lo mismo por aquí que por /equipo.
+  if (row.kind === 'pj' && plainUpdates.inventory) {
+    const spent = trySpendEquip(row.campaign_id, row.id, equipmentChange(JSON.parse(row.inventory), plainUpdates.inventory));
+    if (!spent.ok) return res.status(409).json({ error: spent.error });
+  }
+
+  const shownBefore = publicPresentation(row);
   // En el Salón se confirman juntos el aspecto y los conjuntos de esta edición.
   db.transaction(() => {
     if (favorites !== undefined) {
@@ -703,9 +765,12 @@ charactersRouter.put('/:id', (req, res) => {
   const updated = db.prepare('SELECT * FROM characters WHERE id = ?').get(row.id);
 
   // La mesa y el Taller ven llegar al personaje sin recargar
-  if (updated.campaign_id && (updated.campaign_id !== row.campaign_id || updated.status !== row.status)) {
+  if (updated.campaign_id && (updated.campaign_id !== row.campaign_id || updated.status !== row.status
+    || presentationChanged(shownBefore, publicPresentation(updated)))) {
     notifyCampaignMembers(updated.campaign_id);
   }
+  // Y lo ven irse: lo que compartía desaparece de la hoja de grupo.
+  if (row.campaign_id && updated.campaign_id !== row.campaign_id) notifyCampaignMembers(row.campaign_id);
 
   if ('hp_current' in plainUpdates && updated.campaign_id) {
     const combatant = db
@@ -738,13 +803,18 @@ charactersRouter.put('/:id', (req, res) => {
   if (updated.campaign_id && updated.ac !== row.ac) {
     notifyCombat(updated.campaign_id);
   }
+  // Los PG temporales no mueven el mapa: avisa a las otras pestañas de la ficha.
+  if ('hp_temp' in plainUpdates && updated.campaign_id) notifyCharacter(updated.campaign_id, updated.id);
   res.json({ character: serialize(updated, req.user.id) });
 });
+
+registerFavoriteRoutes(charactersRouter, { getOwned, serialize });
 
 charactersRouter.delete('/:id', (req, res) => {
   const row = getOwned(req, res);
   if (!row) return;
   db.prepare('DELETE FROM characters WHERE id = ?').run(row.id);
+  if (row.campaign_id) notifyCampaignMembers(row.campaign_id);
   res.json({ ok: true });
 });
 

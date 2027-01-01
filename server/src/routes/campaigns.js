@@ -55,6 +55,7 @@ import { isInstallationAdmin } from '../services/admin.js';
 import { getTemplateData, saveTemplate, serializeTemplate, snapshotMap } from '../services/templates.js';
 import { addCastCreature, campaignCast, removeCastCreature } from '../services/campaignCast.js';
 import { campaignBestiary } from '../services/bestiary.js';
+import { groupSheet } from '../services/presentation.js';
 import { cleanEventFields, serializeEvent } from './events.js';
 import {
   narrativeImagesForCampaign,
@@ -543,6 +544,12 @@ campaignsRouter.get('/:id', (req, res) => {
     .filter((character) => membership.role === 'dm' || character.kind === 'pj');
 
   res.json({ campaign: serializeCampaign(row, membership.role, req.user.id), members, characters });
+});
+
+// Hoja de grupo (issue #82): lo que cada jugador ha decidido compartir.
+campaignsRouter.get('/:id/hoja-de-grupo', (req, res) => {
+  if (!getMembership(req.params.id, req.user.id)) return res.status(403).json({ error: 'No perteneces a esta campaña' });
+  res.json({ characters: groupSheet(req.params.id) });
 });
 
 campaignsRouter.get('/:id/bestiario', (req, res) => {

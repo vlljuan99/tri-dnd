@@ -1,9 +1,19 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import HudSlot, { useSlotKeys } from './HudSlot.jsx';
 import { usableItems } from '../domain/hud.js';
 import { api } from '../../../api.js';
 import { useRoom } from '../../../store/socket.js';
-import { availableSlotsFor, equipItem, SLOT_LABELS } from '../../../lib/equipment.js';
+import { availableSlotsFor } from '../../../lib/equipment.js';
+import EquipDialog from '../../../components/sheet/EquipDialog.jsx';
+import LoadoutFavorites from '../../../components/sheet/LoadoutFavorites.jsx';
+import { equipmentSlots, itemFinish, itemIcon } from '../../../lib/sheetView.js';
+import { HudIcon } from '../icons/HudIcon.jsx';
+import './inventory-panel.css';
+
+function GearIcon({ item }) {
+  const finish = itemFinish(item);
+  return <i className={`hud-gear-icon${finish ? ` is-${finish}` : ''}`}><HudIcon name={itemIcon(item)} /></i>;
+}
 
 /**
  * Panel de inventario del tablero (Fase 8.6), separado del panel de ataque:
@@ -13,8 +23,8 @@ import { availableSlotsFor, equipItem, SLOT_LABELS } from '../../../lib/equipmen
  *
  * Fase E: también se equipa desde aquí. Lo que se saquea de un cofre llega con
  * sus datos de arma o armadura, así que empuñarlo no debería obligar a salir
- * del tablero e ir a la ficha. El servidor revalida los slots y recalcula la
- * CA, como en cualquier otra escritura del inventario.
+ * del tablero e ir a la ficha. Usa los mismos diálogos que la ficha: comparan,
+ * dicen qué cuesta en el turno, y el servidor valida, cobra y recalcula la CA.
  */
 export default function InventoryPanel({ token, isOwner, isDm, control, onClose, onInventoryChange }) {
   const useItem = useRoom((s) => s.useItem);
@@ -41,7 +51,7 @@ export default function InventoryPanel({ token, isOwner, isDm, control, onClose,
   const canUse = isOwner || isDm;
   const keys = useSlotKeys();
   const items = canUse ? usableItems(char?.inventory) : [];
-  const equipment = (char?.inventory ?? []).filter((item) => !items.includes(item));
+  const equipment = (char?.inventory ?? []).filter((item) => !items.includes(item) && !item.slot);
   const [picked, setPicked] = useState(null);
   const selected = items.find((item) => item.id === picked);
 
@@ -66,33 +76,43 @@ export default function InventoryPanel({ token, isOwner, isDm, control, onClose,
     onInventoryChange?.();
   }
 
-  // Equipar/desequipar desde la mesa. Se manda el inventario recién leído del
-  // servidor con el cambio aplicado; si el servidor lo rechaza (slot ocupado,
-  // arma a dos manos…) se enseña su error y no se toca el estado local.
-  async function changeSlot(item, slot) {
-    if (!isOwner || busy) return;
-    setBusy(item.id);
-    setError('');
-    try {
-      const { character } = await api(`/characters/${token.characterId}`);
-      const inventory = equipItem(character.inventory, item.id, slot || null);
-      const updated = await api(`/characters/${token.characterId}`, { method: 'PUT', body: { inventory } });
-      setChar(updated.character);
-      onInventoryChange?.();
-    } catch (e) {
-      setError(e.message || 'No se pudo equipar.');
-    } finally {
-      setBusy(null);
-    }
+  const [request, setRequest] = useState(null); // lo que se está a punto de equipar
+  function equipped(character, itemId) {
+    setRequest(null);
+    setChar(character);
+    moved.current = itemId;
+    onInventoryChange?.();
   }
 
+  // El foco entra en el panel al abrirlo y vuelve a su botón al cerrarlo.
+  const panel = useRef(null);
+  const moved = useRef(null);
+  // La fila del objeto equipado cambia de lista: el foco va con ella.
+  useEffect(() => {
+    if (!moved.current) return;
+    const row = panel.current?.querySelector(`[data-item="${CSS.escape(moved.current)}"]`);
+    moved.current = null;
+    row?.focus({ preventScroll: true });
+    row?.scrollIntoView({ block: 'nearest' });
+  }, [char]);
+  const [opener] = useState(() => document.activeElement);
+  const attach = useCallback((node) => { panel.current = node; keys.current = node; }, [keys]);
+  useEffect(() => {
+    panel.current?.focus({ preventScroll: true });
+    return () => {
+      requestAnimationFrame(() => {
+        if (document.activeElement === document.body && opener?.isConnected) opener.focus({ preventScroll: true });
+      });
+    };
+  }, [opener]);
+
   return (
-    <div ref={keys} className="hud-context hud-panel absolute left-1/2 z-20 w-[22rem] max-w-[calc(100%-1.5rem)] -translate-x-1/2 rounded-sm border border-gold/30 bg-night-900/95 p-3 text-bone shadow-2xl backdrop-blur">
+    <div ref={attach} role="dialog" aria-label={`Inventario de ${token.name}`} tabIndex={-1} className="hud-inventory hud-context hud-panel absolute left-1/2 z-20 w-[22rem] max-w-[calc(100%-1.5rem)] -translate-x-1/2 rounded-sm border border-gold/30 bg-night-900/95 p-3 text-bone shadow-2xl backdrop-blur">
       <div className="mb-2 flex items-center justify-between gap-2">
         <p className="min-w-0 truncate font-display text-sm tracking-wide text-gold">
           Inventario de {token.name}
         </p>
-        <button onClick={onClose} aria-label="Cerrar inventario" className="px-1 text-bone/60 hover:text-bone">
+        <button onClick={onClose} aria-label="Cerrar inventario" className="hud-inventory-close">
           ✕
         </button>
       </div>
@@ -124,42 +144,43 @@ export default function InventoryPanel({ token, isOwner, isDm, control, onClose,
           )}
         </div>
       )}
-      {equipment.length > 0 && (
-        <div className="space-y-1.5">
-          {equipment.map((item) => (
-            <div
-              key={item.id}
-              className="flex items-center justify-between gap-2 rounded-sm border border-bone/10 bg-night-950/60 px-2 py-1.5 text-sm"
-            >
-              <span className="min-w-0 truncate">
-                {item.name}
-                <span className="ml-1.5 font-mono text-xs text-bone/50">×{item.qty}</span>
-                {item.weapon && <span className="ml-1.5 text-xs text-bone/40">(arma)</span>}
-                {item.slot && (
-                  <span className="ml-1.5 text-xs text-gold/70">{SLOT_LABELS[item.slot]}</span>
+      {char && (
+        <>
+          <h3>En uso</h3>
+          <ul className="hud-gear" aria-label="Equipo en uso">
+            {equipmentSlots(char.inventory).map(({ slot, label, item, takenBy }) => (
+              <li key={slot} data-item={item?.id} tabIndex={item ? -1 : undefined}>
+                {item && <GearIcon item={item} />}
+                <span><small>{label}</small>{item?.name ?? (takenBy ? `Ocupada: ${takenBy.name}` : 'Vacía')}</span>
+                {item && isOwner && (
+                  <button type="button" onClick={() => setRequest({ item, slot: null })} aria-label={`Guardar ${item.name} en la mochila`}>Guardar</button>
                 )}
-              </span>
-              {isOwner && availableSlotsFor(item).length > 0 ? (
-                <select
-                  value={item.slot ?? ''}
-                  disabled={Boolean(busy)}
-                  onChange={(e) => changeSlot(item, e.target.value)}
-                  aria-label={`Dónde llevas ${item.name}`}
-                  className="shrink-0 rounded-sm border border-bone/20 bg-night-950 px-1.5 py-0.5 text-xs text-bone/80 disabled:opacity-40"
-                >
-                  <option value="">Mochila</option>
-                  {availableSlotsFor(item).map((slot) => (
-                    <option key={slot} value={slot}>
-                      {SLOT_LABELS[slot]}
-                    </option>
-                  ))}
-                </select>
-              ) : item.weapon ? (
-                <span className="shrink-0 text-xs text-bone/40">ataca desde tu token</span>
-              ) : null}
-            </div>
-          ))}
-        </div>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {equipment.length > 0 && (
+        <>
+          <h3>Mochila</h3>
+          <ul className="hud-gear" aria-label="Mochila">
+            {equipment.map((item) => (
+              <li key={item.id} data-item={item.id} tabIndex={-1}>
+                <GearIcon item={item} />
+                <span>{item.name}{item.qty > 1 && <small>×{item.qty}</small>}</span>
+                {isOwner && availableSlotsFor(item).length > 0 && (
+                  <button type="button" onClick={() => setRequest({ item })} aria-label={`Comparar y equipar ${item.name}`}>Equipar…</button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {char && isOwner && (
+        <LoadoutFavorites characterId={char.id} inventory={char.inventory} onApply={(favorite) => setRequest({ favorite })} />
+      )}
+      {request && (
+        <EquipDialog char={char} request={request} onDone={equipped} onClose={() => setRequest(null)} />
       )}
 
       <p className="mt-2 text-xs text-bone/70">
