@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { db, runMigrations } from '../src/db.js';
+import { normalizeSpell } from '../src/rules/spellDamage.js';
 import { RETIRED_SRD_CATEGORIES, SRD_CATEGORY_KEYS } from '../src/services/srdShape.js';
 import { rebuildSrdFts } from '../src/services/srdSearch.js';
 import { classLevelRow } from '../src/services/classProgression.js';
@@ -97,7 +98,7 @@ async function syncCategory(category) {
       if (!data.index || !data.name) throw new Error(`Entrada sin índice o nombre en ${url}`);
       done++;
       if (done % 50 === 0) process.stdout.write('.');
-      return data;
+      return category === 'spells' ? normalizeSpell(data) : data;
     }
   );
 

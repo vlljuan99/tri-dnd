@@ -1,4 +1,5 @@
 import { db } from '../db.js';
+import { normalizeSpell } from '../rules/spellDamage.js';
 import { buildMeta } from './srdShape.js';
 
 // Biblioteca del DM (Fase 15): objetos y hechizos propios, por usuario. Se
@@ -29,7 +30,8 @@ export function customIdFromIndex(idx) {
 }
 
 export function serializeCustomEntry(row, category, { full = false, sharedFromDm = false } = {}) {
-  const data = JSON.parse(row.data || '{}');
+  const stored = JSON.parse(row.data || '{}');
+  const data = category === 'spells' ? normalizeSpell(stored) : stored;
   const entry = {
     category,
     index: `${CUSTOM_PREFIX}${row.id}`,
