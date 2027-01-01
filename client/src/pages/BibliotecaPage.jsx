@@ -683,6 +683,7 @@ function TemplatesSection({ q }) {
               </div>
               <button
                 onClick={() => rename(t)}
+                aria-label={`Renombrar ${t.name}`}
                 disabled={busy}
                 className="rounded-sm border border-ink/25 px-3 py-1 text-sm text-ink/70 hover:bg-ink/5 disabled:opacity-40"
               >
@@ -690,6 +691,7 @@ function TemplatesSection({ q }) {
               </button>
               <button
                 onClick={() => remove(t)}
+                aria-label={`Borrar ${t.name}`}
                 disabled={busy}
                 className="rounded-sm border border-ember/40 px-3 py-1 text-sm text-ember hover:bg-ember/10 disabled:opacity-40"
               >
@@ -907,12 +909,14 @@ export default function BibliotecaPage() {
               </div>
               <button
                 onClick={(event) => openForm(event, entry)}
+                aria-label={`Editar ${entry.name}`}
                 className="rounded-sm border border-ink/25 px-3 py-1 text-sm text-ink/70 hover:bg-ink/5"
               >
                 Editar
               </button>
               <button
                 onClick={() => remove(entry)}
+                aria-label={`Borrar ${entry.name}`}
                 disabled={busy}
                 className="rounded-sm border border-ember/40 px-3 py-1 text-sm text-ember hover:bg-ember/10 disabled:opacity-40"
               >

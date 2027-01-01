@@ -231,6 +231,7 @@ export default function EscenariosSection() {
                   <button
                     type="button"
                     onClick={() => removeTemplate(template)}
+                    aria-label={`Borrar ${template.name}`}
                     className="rounded-sm border border-ember/40 px-2 py-1.5 text-xs text-ember hover:bg-ember/10"
                   >
                     Borrar

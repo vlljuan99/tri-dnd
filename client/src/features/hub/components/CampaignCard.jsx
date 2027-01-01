@@ -96,6 +96,7 @@ export default function CampaignCard({ campaign, compact = false, onDelete, onLe
           <button
             type="button"
             onClick={() => onDelete(campaign)}
+            aria-label={`Borrar ${campaign.name}`}
             className="rounded-sm border border-ember/40 px-2 py-1.5 text-xs text-ember hover:bg-ember/10"
           >
             Borrar
@@ -106,6 +107,7 @@ export default function CampaignCard({ campaign, compact = false, onDelete, onLe
           <button
             type="button"
             onClick={() => onLeave(campaign)}
+            aria-label={`Abandonar ${campaign.name}`}
             className="rounded-sm border border-ink/25 px-2 py-1.5 text-xs text-ink/60 hover:border-ember/40 hover:text-ember"
           >
             Abandonar

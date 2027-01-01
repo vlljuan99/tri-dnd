@@ -77,7 +77,7 @@ const menu = ['Menú principal', 'Campañas', 'Personajes', 'Biblioteca', 'Compe
 const screens = [
   { id: 'campanas', url: '/campanas', ready: 'Tus campañas', focus: ['Crear o unirse', /Mesa ficticia/, /^Campañas/, /^Escaramuzas/, 'Escenarios', /^Donde juego/, 'Todas', 'Listas', /^En borrador/] },
   { id: 'salon', url: '/personajes', ready: 'Salón de héroes', focus: ['Aventureros', 'PNJ y enemigos', 'Brisa', 'Kael', 'Crear personaje'] },
-  { id: 'biblioteca', url: '/biblioteca', ready: 'Biblioteca del DM', focus: ['Objetos', 'Hechizos', 'Clases', 'Razas', 'Plantillas', 'Buscar en la biblioteca', '+ Crear', 'Editar', 'Borrar', 'Editar', 'Borrar'] },
+  { id: 'biblioteca', url: '/biblioteca', ready: 'Biblioteca del DM', focus: ['Objetos', 'Hechizos', 'Clases', 'Razas', 'Plantillas', 'Buscar en la biblioteca', '+ Crear', 'Editar Antorcha azul', 'Borrar Antorcha azul', 'Editar Brújula rota', 'Borrar Brújula rota'] },
   { id: 'compendio', url: '/compendio', ready: 'Compendio', focus: ['Buscar en el compendio', /^Categorías y filtros/, /^Chispa/, /^Escarcha/] },
   { id: 'sonido', url: '/configuracion/sonidos', ready: 'Sonido y ritmo', focus: [/^Volumen/, 'Silenciar', 'Música', 'Ambiente', 'Efectos y dados', /^Normal/, /^Tirar mis salvaciones/, /^Agitar el móvil/, /^Avisarme de mi turno/, /^Escuchar: /] },
 ];
@@ -160,22 +160,29 @@ for (const [width, height] of [[1280, 800], [390, 844]]) {
         await expect(page.getByLabel('Nombre', { exact: true })).toBeFocused();
         await button('Cancelar').press('Enter');
         await expect(button('+ Crear')).toBeFocused();
-        await button('Editar').press('Enter');
+        await button('Editar Antorcha azul').press('Enter');
         await expect(page.getByLabel('Nombre', { exact: true })).toBeFocused();
         await button('Cancelar').press('Enter');
-        await expect(button('Editar')).toBeFocused();
-        await button('Borrar').press('Enter');
+        await expect(button('Editar Antorcha azul')).toBeFocused();
+        await button('Borrar Antorcha azul').press('Enter');
         await page.keyboard.press('Escape');
-        await expect(button('Borrar')).toBeFocused();
-        await button('Borrar').press('Enter');
+        await expect(button('Borrar Antorcha azul')).toBeFocused();
+        await button('Borrar Antorcha azul').press('Enter');
         await cancelFocused();
         await dialog.getByRole('button', { name: 'Borrar' }).press('Enter');
         await expect(heading('Biblioteca del DM')).toBeFocused();
 
         await page.goto('/campanas');
         const card = page.getByRole('listitem').filter({ hasText: 'Mesa ficticia' });
-        await card.getByRole('button', { name: 'Borrar' }).press('Enter');
+        // Cada fila se distingue por su nombre, y el texto visible no cambia
+        const removals = page.getByRole('button', { name: /^Borrar ./ });
+        await expect(removals).toHaveCount(2);
+        expect(new Set(await removals.evaluateAll((all) => all.map((one) => one.getAttribute('aria-label')))).size).toBe(2);
+        await expect(removals).toHaveText(['Borrar', 'Borrar']);
+        await card.getByRole('button', { name: 'Borrar Mesa ficticia', exact: true }).press('Enter');
         await expect(dialog.getByRole('textbox')).toBeFocused();
+        expect(await focused(page)).toMatchObject({ visible: true, covered: false, ring: true });
+        if (out) await page.screenshot({ path: path.join(out, `confirmar-${width}-${reducedMotion}.png`) });
         await page.keyboard.type('Mesa ficticia');
         await page.keyboard.press('Enter');
         await expect(card).toHaveCount(0);

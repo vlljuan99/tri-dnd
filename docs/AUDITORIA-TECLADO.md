@@ -60,12 +60,11 @@ Mismo resultado en los cuatro casos (1280 y 390 px, con y sin movimiento reducid
 
 También se corrigió, tras leer el código: el punto «en vivo» de las campañas latía con movimiento reducido, las pestañas de la Biblioteca solo marcaban la activa con el color, los errores de Campañas, Biblioteca, Compendio y Sonido no se anunciaban y los botones «Escuchar» no decían qué sonido.
 
-## Pendiente
+## Corregido después
 
-| Defecto | Cómo verlo | Esperado |
-|---|---|---|
-| El campo de texto de las confirmaciones solo cambia el color del borde al recibir el foco | Campañas → Borrar en cualquier campaña → mirar el campo «Escribe … para confirmar» | Contorno de foco como en el resto de controles |
-| «Editar» y «Borrar» se llaman igual en todas las filas de Campañas y Biblioteca | Biblioteca con dos objetos → recorrer con Tab y lector de pantalla | El nombre accesible incluye el del elemento |
+- **Campo de las confirmaciones** ([#229](https://github.com/vlljuan99/tri-dnd/issues/229)): ya muestra el contorno de foco, como el resto de controles.
+- **Acciones de cada fila** ([#230](https://github.com/vlljuan99/tri-dnd/issues/230)): en Campañas, Escenarios y Biblioteca, «Editar», «Borrar», «Renombrar» y «Abandonar» incluyen el nombre del elemento para el lector de pantalla. El texto visible no cambia.
+- **Renombrar**: el nombre actual vuelve a quedar seleccionado al abrir el diálogo, así que escribir lo sustituye. Antes se añadía al final.
 
 ## Fuera de esta auditoría
 

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { matchesRequiredText } from '../lib/confirmations.js';
 
@@ -42,7 +42,8 @@ export default function ConfirmationDialog({
     };
   }, [open]);
 
-  useEffect(() => {
+  // Antes de pintar: el texto inicial tiene que estar en el campo al seleccionarlo
+  useLayoutEffect(() => {
     if (!open) return undefined;
     setTyped(field?.initial ?? '');
     const focusId = window.requestAnimationFrame(() => {
@@ -127,7 +128,7 @@ export default function ConfirmationDialog({
                 maxLength={field.maxLength ?? 120}
                 onChange={(event) => setTyped(event.target.value)}
                 autoComplete="off"
-                className="mt-1.5 w-full rounded-sm border border-ink/25 bg-parchment-50 px-3 py-2 text-ink focus:border-ember focus:outline-none"
+                className="mt-1.5 w-full rounded-sm border border-ink/25 bg-parchment-50 px-3 py-2 text-ink focus:border-ember"
               />
             </label>
           )}
@@ -141,7 +142,7 @@ export default function ConfirmationDialog({
                 onChange={(event) => setTyped(event.target.value)}
                 autoComplete="off"
                 spellCheck={false}
-                className="mt-1.5 w-full rounded-sm border border-ink/25 bg-parchment-50 px-3 py-2 text-ink focus:border-ember focus:outline-none"
+                className="mt-1.5 w-full rounded-sm border border-ink/25 bg-parchment-50 px-3 py-2 text-ink focus:border-ember"
               />
             </label>
           )}

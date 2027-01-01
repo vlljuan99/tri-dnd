@@ -22,7 +22,7 @@ test('Biblioteca: el foco da la vuelta dentro del diálogo y vuelve al botón', 
 
   await page.goto('/biblioteca');
   const dialog = page.getByRole('dialog');
-  const remove = page.getByRole('button', { name: 'Borrar', exact: true });
+  const remove = page.getByRole('button', { name: 'Borrar Farol de sal', exact: true });
   await remove.focus();
   await page.keyboard.press('Enter');
   const [cancel, accept] = [dialog.getByRole('button', { name: 'Cancelar' }), dialog.getByRole('button', { name: 'Borrar' })];
@@ -44,13 +44,13 @@ test('Biblioteca: el foco da la vuelta dentro del diálogo y vuelve al botón', 
   await expect(page.getByText('Farol de sal')).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Plantillas' }).click();
-  const rename = page.getByRole('button', { name: 'Renombrar' });
+  const rename = page.getByRole('button', { name: /^Renombrar ./ });
   await rename.click();
   await expect(dialog.getByLabel('Nombre')).toBeFocused();
   await page.keyboard.type('Costa norte');
   await page.keyboard.press('Enter');
   await expect(page.getByText('Costa norte')).toBeVisible();
-  await page.getByRole('button', { name: 'Borrar', exact: true }).click();
+  await page.getByRole('button', { name: 'Borrar Costa norte', exact: true }).click();
   await dialog.getByRole('button', { name: 'Borrar plantilla' }).click();
   await expect(page.getByText('Costa norte')).toHaveCount(0);
   noNative();
