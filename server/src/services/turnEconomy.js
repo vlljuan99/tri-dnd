@@ -164,7 +164,7 @@ export function resetCombatantResources(combatantId) {
   // y las salvaciones de muerte NO se tocan aquí (persisten entre turnos).
   db.prepare(
     `UPDATE combatants SET moved_squares = 0, action_used = 0, bonus_used = 0,
-     attacks_left = 0, loading_fired = 0, surged = 0, attacked = 0, flurry_left = 0,
+     attacks_left = 0, loading_fired = 0, object_used = 0, surged = 0, attacked = 0, flurry_left = 0,
      dashed = 0, stance = NULL, multiattack_state = '{}',
      legendary_points = legendary_points_max WHERE id = ?`
   ).run(combatantId);
@@ -234,7 +234,7 @@ export function activateTurnMode(campaignId, { rerollAll = true, deferPj = null 
   scaleDragonsForParty(campaignId);
   db.prepare(
     `UPDATE combatants SET moved_squares = 0, action_used = 0, bonus_used = 0,
-     attacks_left = 0, loading_fired = 0, surged = 0, attacked = 0, flurry_left = 0, rage_fed = 0,
+     attacks_left = 0, loading_fired = 0, object_used = 0, surged = 0, attacked = 0, flurry_left = 0, rage_fed = 0,
      dashed = 0, stance = NULL, reaction_used_round = NULL, death_save_round = NULL,
      multiattack_state = '{}', help_from_id = NULL WHERE campaign_id = ?`
   ).run(campaignId);
@@ -411,6 +411,33 @@ export function trySpendAction(campaignId, characterId) {
   if (check.combatant.action_used) return { ok: false, error: 'Ya has usado tu acción este turno' };
   db.prepare('UPDATE combatants SET action_used = 1 WHERE id = ?').run(check.combatant.id);
   return { ok: true };
+}
+
+// Cobra un cambio de equipo (SRD 5.1): cada arma que se saca o se guarda es una
+// interacción con un objeto, la primera del turno gratis y la siguiente con la
+// acción. Embrazar o soltar un escudo cuesta la acción, y una armadura lleva
+// minutos. Sin combate por turnos no hay nada que cobrar.
+export function trySpendEquip(campaignId, characterId, { armor, shields, weapons }, { dryRun = false } = {}) {
+  const free = { ok: true, cost: 'ninguno' };
+  if (!campaignId || (!armor && !shields && !weapons)) return free;
+  const table = db.prepare('SELECT combat_active FROM game_tables WHERE campaign_id = ?').get(campaignId);
+  if (!table?.combat_active) return free;
+  const check = checkTurn(campaignId, characterId);
+  if (!check.ok) return { ok: false, error: check.error };
+  if (!check.gated) return free;
+  const row = check.combatant;
+  if (conditionsPreventActions(row.conditions)) {
+    return { ok: false, error: 'Tus condiciones actuales te impiden realizar acciones' };
+  }
+  if (armor) return { ok: false, error: 'Ponerse o quitarse una armadura lleva minutos. No cabe en un turno.' };
+  const actions = shields + Math.max(0, weapons - (row.object_used ? 0 : 1));
+  if (actions && row.action_used) return { ok: false, error: 'Ese cambio gasta la acción y ya la has usado este turno.' };
+  if (actions > 1) return { ok: false, error: 'Ese cambio no cabe en un turno. Hazlo por partes.' };
+  if (!dryRun) {
+    db.prepare('UPDATE combatants SET action_used = ?, object_used = ? WHERE id = ?')
+      .run(actions ? 1 : row.action_used, weapons ? 1 : row.object_used, row.id);
+  }
+  return { ok: true, cost: actions ? 'accion' : 'gratis' };
 }
 
 // Gasta un ataque del turno. El primero gasta la acción y, con Ataque

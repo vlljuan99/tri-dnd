@@ -46,6 +46,7 @@ function Fila({ evento, estado, puedeEditar, onSubir, onRestaurar, ocupado }) {
 
       <button
         type="button"
+        aria-label={`Escuchar: ${evento.label}`}
         onClick={() => preview(evento.key)}
         className="rounded-sm border border-ink/25 px-3 py-1.5 text-sm text-ink/80 hover:border-ember hover:text-ember"
       >
@@ -170,6 +171,16 @@ export default function SoundSettingsPage() {
     }
   }
 
+  // Un grupo de radio es una sola parada de Tab; dentro se elige con las flechas
+  function elegirRitmo(event) {
+    const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];
+    if (!step) return;
+    event.preventDefault();
+    const index = (RITMOS.indexOf(ritmo) + step + RITMOS.length) % RITMOS.length;
+    setRitmo(RITMOS[index]);
+    event.currentTarget.children[index].focus();
+  }
+
   function cambiarAjustes(next) {
     setAjustes(setSettings(next));
   }
@@ -227,13 +238,14 @@ export default function SoundSettingsPage() {
           cual en la mesa elige el suyo. Si pides menos animación al sistema, el resultado sale
           directo.
         </p>
-        <div className="mt-3 grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Ritmo de los dados">
+        <div className="mt-3 grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Ritmo de los dados" onKeyDown={elegirRitmo}>
           {RITMOS.map((value) => (
             <button
               key={value}
               type="button"
               role="radio"
               aria-checked={ritmo === value}
+              tabIndex={ritmo === value ? 0 : -1}
               onClick={() => setRitmo(value)}
               className={`rounded-sm border px-3 py-2 text-left transition-colors ${
                 ritmo === value ? 'border-ember bg-ember/10 text-ink' : 'border-ink/15 text-ink/70 hover:border-ink/35'
@@ -296,11 +308,11 @@ export default function SoundSettingsPage() {
             </span>
           </span>
         </label>
-        {tiradasError && <p className="mt-2 text-xs text-ember">{tiradasError}</p>}
+        {tiradasError && <p role="alert" className="mt-2 text-xs text-ember">{tiradasError}</p>}
       </section>
 
       {error && (
-        <p className="mt-4 rounded-sm border border-ember/40 bg-ember/10 px-3 py-2 text-sm text-ember">
+        <p role="alert" className="mt-4 rounded-sm border border-ember/40 bg-ember/10 px-3 py-2 text-sm text-ember">
           {error}
         </p>
       )}

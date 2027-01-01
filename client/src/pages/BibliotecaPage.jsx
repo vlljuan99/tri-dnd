@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { useDialog } from '../hooks/useDialog.jsx';
 import {
@@ -19,6 +19,7 @@ import {
   emptySpellForm,
 } from '../lib/customLibrary.js';
 import { ABILITIES, SKILLS } from '../lib/dnd.js';
+import { SECTION_TITLE, recoverFocus } from '../lib/focus.js';
 import {
   HIT_DICE,
   SIZES,
@@ -621,6 +622,7 @@ function TemplatesSection({ q }) {
       setError(e.message);
     } finally {
       setBusy(false);
+      recoverFocus();
     }
   }
 
@@ -650,7 +652,7 @@ function TemplatesSection({ q }) {
   return (
     <>
       {dialog}
-      {error && <p className="mb-3 text-sm text-ember">{error}</p>}
+      {error && <p role="alert" className="mb-3 text-sm text-ember">{error}</p>}
       <p className="mb-4 text-sm text-ink/60">
         Salas, dungeons, ciudades y enemigos guardados desde los editores de mapas y de mundo. Se instancian
         desde allí en cualquier campaña; aquí puedes renombrarlas o borrarlas.
@@ -714,6 +716,21 @@ export default function BibliotecaPage() {
   const [editing, setEditing] = useState(null); // null | 'new' | entry
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const formRef = useRef(null);
+  const openerRef = useRef(null);
+
+  function openForm(event, entry) {
+    openerRef.current = event.currentTarget;
+    setEditing(entry);
+  }
+  function closeForm() {
+    setEditing(null);
+    recoverFocus(openerRef.current);
+  }
+  // El formulario se abre lejos del botón: el foco va a su primer campo
+  useEffect(() => {
+    if (editing) formRef.current?.querySelector('input')?.focus();
+  }, [editing]);
 
   const [damageTypes, setDamageTypes] = useState([]);
   const [properties, setProperties] = useState([]);
@@ -746,7 +763,7 @@ export default function BibliotecaPage() {
     try {
       if (editing === 'new') await createLibrary(tipo, { name, data });
       else await updateLibrary(tipo, editing.index.replace('custom:', ''), { name, data });
-      setEditing(null);
+      closeForm();
       reload();
     } catch (e) {
       setError(e.message);
@@ -770,6 +787,7 @@ export default function BibliotecaPage() {
       setError(e.message);
     } finally {
       setBusy(false);
+      recoverFocus();
     }
   }
 
@@ -787,7 +805,7 @@ export default function BibliotecaPage() {
   return (
     <div className="mx-auto max-w-3xl px-4 py-8">
       {dialog}
-      <h2 className="mb-1 font-display text-3xl font-semibold text-ink">Biblioteca del DM</h2>
+      <h2 {...SECTION_TITLE} className="mb-1 font-display text-3xl font-semibold text-ink">Biblioteca del DM</h2>
       <p className="mb-6 text-sm text-ink/60">
         Crea objetos, hechizos, clases y razas para tus campañas.
       </p>
@@ -797,6 +815,7 @@ export default function BibliotecaPage() {
           <button
             key={t.key}
             onClick={() => setTipo(t.key)}
+            aria-pressed={tipo === t.key}
             className={`rounded-sm border px-3 py-1.5 font-display text-sm ${
               tipo === t.key ? 'border-ember bg-ember/10 text-ember' : 'border-ink/20 text-ink/60 hover:border-ink/40'
             }`}
@@ -813,7 +832,7 @@ export default function BibliotecaPage() {
         />
         {tipo !== 'plantillas' && (
           <button
-            onClick={() => setEditing('new')}
+            onClick={(event) => openForm(event, 'new')}
             className="rounded-sm bg-ember px-3 py-1.5 font-display text-sm tracking-wide text-parchment-100 hover:bg-ember/90"
           >
             + Crear
@@ -823,10 +842,10 @@ export default function BibliotecaPage() {
 
       {tipo === 'plantillas' && <TemplatesSection q={q} />}
 
-      {tipo !== 'plantillas' && error && <p className="mb-3 text-sm text-ember">{error}</p>}
+      {tipo !== 'plantillas' && error && <p role="alert" className="mb-3 text-sm text-ember">{error}</p>}
 
       {editing && (
-        <div className="mb-5 rounded-md border border-ember/40 bg-parchment-100/70 p-4 shadow-sm">
+        <div ref={formRef} className="mb-5 rounded-md border border-ember/40 bg-parchment-100/70 p-4 shadow-sm">
           <h3 className="mb-3 font-display text-lg text-ink">
             {editing === 'new' ? NEW_LABEL[tipo] : `Editar ${editing.name}`}
           </h3>
@@ -837,7 +856,7 @@ export default function BibliotecaPage() {
               properties={properties}
               busy={busy}
               onSave={save}
-              onCancel={() => setEditing(null)}
+              onCancel={closeForm}
             />
           )}
           {tipo === 'hechizos' && (
@@ -847,7 +866,7 @@ export default function BibliotecaPage() {
               schools={schools}
               busy={busy}
               onSave={save}
-              onCancel={() => setEditing(null)}
+              onCancel={closeForm}
             />
           )}
           {tipo === 'clases' && (
@@ -855,7 +874,7 @@ export default function BibliotecaPage() {
               initial={editing === 'new' ? null : editing}
               busy={busy}
               onSave={save}
-              onCancel={() => setEditing(null)}
+              onCancel={closeForm}
             />
           )}
           {tipo === 'razas' && (
@@ -863,7 +882,7 @@ export default function BibliotecaPage() {
               initial={editing === 'new' ? null : editing}
               busy={busy}
               onSave={save}
-              onCancel={() => setEditing(null)}
+              onCancel={closeForm}
             />
           )}
         </div>
@@ -887,7 +906,7 @@ export default function BibliotecaPage() {
                 <p className="text-xs text-ink/60">{entrySummary(tipo, entry)}</p>
               </div>
               <button
-                onClick={() => setEditing(entry)}
+                onClick={(event) => openForm(event, entry)}
                 className="rounded-sm border border-ink/25 px-3 py-1 text-sm text-ink/70 hover:bg-ink/5"
               >
                 Editar

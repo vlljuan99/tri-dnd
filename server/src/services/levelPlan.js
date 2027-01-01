@@ -6,6 +6,9 @@ import { customIdFromIndex, isCustomIndex } from './customLibrary.js';
 import { classLevel, levelUpGains } from './classProgression.js';
 import { buildMeta } from './srdShape.js';
 import { spellChoiceLimits } from '../rules/spellChoices.js';
+import { chosenStyles } from '../rules/fightingStyles.js';
+import { computeArmorClass } from '../rules/equipment.js';
+import { openStyleSlots } from './fightingStyles.js';
 import {
   ABILITY_KEYS,
   ABILITY_POINTS,
@@ -77,7 +80,7 @@ const cleanName = (name) => (typeof name === 'string' ? name.trim().slice(0, 60)
 
 /**
  * Plan del nivel siguiente. `choices`: { hpMethod, abilityIncreases, subclass,
- * spells, forget }. Lo que no sea legal se aparta y se explica en `invalid`;
+ * fightingStyle, spells, forget }. Lo que no sea legal se aparta y se explica en `invalid`;
  * lo que falte por decidir sale en `missing`. `keepSpells` son los conjuros que
  * esa subida ya concedió, para repetirla sin quedarse corta.
  */
@@ -141,6 +144,25 @@ export function planLevel(character, choices = {}, { roll = null, options: wantO
   clean.subclass = subclass === own ? null : subclass;
   if (picksSubclass && !subclass) missing.push({ field: 'subclass', text: 'Elige tu subclase' });
 
+  // Estilo de combate, si este nivel lo concede y queda hueco. Quien ya lo
+  // apuntó desde la ficha no vuelve a elegir.
+  const styleSlots = openStyleSlots({ class_index: classIndex, level: toLevel, subclass });
+  const styles = chosenStyles({ wizard_data: wizardData })
+    .filter((index) => styleSlots.some(({ options }) => options.some((option) => option.index === index)));
+  const grantsStyle = styleSlots.some(({ level }) => level === toLevel);
+  const picksStyle = grantsStyle && styles.length < styleSlots.length;
+  const styleOptions = picksStyle ? styleSlots.at(-1).options.filter(({ index }) => !styles.includes(index)) : [];
+  let fightingStyle = null;
+  if (choices.fightingStyle) {
+    fightingStyle = styleOptions.find(({ index }) => index === choices.fightingStyle) ?? null;
+    if (!grantsStyle) invalid.push({ field: 'fightingStyle', text: 'Este nivel no concede estilo de combate' });
+    else if (picksStyle && !fightingStyle) {
+      invalid.push({ field: 'fightingStyle', text: styles.includes(choices.fightingStyle) ? 'Ya tienes ese estilo de combate' : 'Ese estilo de combate no está entre los de tu clase' });
+    }
+  }
+  clean.fightingStyle = fightingStyle?.index ?? null;
+  if (picksStyle && !fightingStyle) missing.push({ field: 'fightingStyle', text: 'Elige tu estilo de combate' });
+
   // Conjuros nuevos y, si la clase los aprende, el cambio de uno por otro.
   const levelRow = classLevel(classIndex, toLevel);
   let known = [...(spells.known ?? [])];
@@ -195,6 +217,9 @@ export function planLevel(character, choices = {}, { roll = null, options: wantO
   const improvements = { ...(wizardData.abilityImprovements ?? {}) };
   for (const [key, value] of Object.entries(increases)) improvements[key] = (improvements[key] ?? 0) + value;
 
+  const nextWizardData = { ...wizardData, abilityImprovements: improvements };
+  if (fightingStyle) nextWizardData.fightingStyles = [...styles, fightingStyle.index];
+
   const hp = nextHitPoints({ hpMax: character.hp_max, hpCurrent: character.hp_current }, gain);
   return {
     toLevel,
@@ -207,9 +232,11 @@ export function planLevel(character, choices = {}, { roll = null, options: wantO
     hp: { method: hpMethod, roll, fixed: hpFixed, rolled: hpRolled, gain, conModifier: conAfter, retro },
     forgotten,
     learned,
+    fightingStyle,
     options: wantOptions ? {
       abilityPoints: improves ? room : 0,
       subclasses: picksSubclass ? branch.options : [],
+      fightingStyles: styleOptions,
       spells: allowance ? { ...allowance, entries: pool } : null,
       forget: allowance?.canForget ? (spells.known ?? []).filter((spell) => Number(spell.level) > 0).map(({ index, name, level }) => ({ index, name, level })) : [],
     } : null,
@@ -222,7 +249,10 @@ export function planLevel(character, choices = {}, { roll = null, options: wantO
       hp_current: character.hp_max > 0 && character.hp_current <= 0 ? 0 : hp.hpCurrent,
       spells: JSON.stringify({ ...spells, known, prepared, ...(Object.keys(slots).length && { slots }) }),
       subclass: subclass ? JSON.stringify(subclass) : null,
-      wizard_data: JSON.stringify({ ...wizardData, abilityImprovements: improvements }),
+      wizard_data: JSON.stringify(nextWizardData),
+      ac: computeArmorClass({
+        ...character, level: toLevel, abilities: nextAbilities, inventory: json(character.inventory, []), wizard_data: nextWizardData,
+      }),
     },
   };
 }

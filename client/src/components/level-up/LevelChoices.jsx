@@ -82,6 +82,23 @@ export function SubclassChoice({ state, onChange }) {
   );
 }
 
+export function StyleChoice({ state, onChange }) {
+  return (
+    <fieldset className="level-choice">
+      <legend>Estilo de combate</legend>
+      <div className="level-options">
+        {state.options.fightingStyles.map((option) => (
+          <button key={option.index} type="button" aria-pressed={state.choices.fightingStyle === option.index} onClick={() => onChange({ fightingStyle: option.index })}>
+            <strong>{option.name}</strong>
+            <span>{option.effect}</span>
+            <small>{option.automatic ? '✓ Lo calcula la app' : 'Lo aplica la mesa'}</small>
+          </button>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
 export function SpellChoice({ state, onChange }) {
   const [filter, setFilter] = useState('');
   const { spells: rules, forget: forgettable } = state.options;

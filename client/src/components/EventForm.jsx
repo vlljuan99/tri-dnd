@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { TARGET_LABELS, resolveTarget, targetOptions } from '../lib/eventTargets.js';
 
 export const inputClass =
@@ -60,6 +60,7 @@ export default function EventForm({
   allowWorldLocations = true,
   targets = null,
   roomId = null,
+  registerGuard = null,
   onSave,
   onCancel,
 }) {
@@ -69,6 +70,22 @@ export default function EventForm({
       : { name: '', effect: '', description: '', triggerKind: roomId ? 'revelar' : 'manual', triggerEvery: 3, hidden: false }
   );
   const [target, setTarget] = useState({ type: 'campana', id: '' });
+  // Este formulario no se guarda solo: con algo escrito, salir lo avisa
+  const started = useRef(form);
+  const latest = useRef(form);
+  latest.current = form;
+  const warningRef = useRef(null);
+  const [pending, setPending] = useState(false);
+  useEffect(
+    () =>
+      registerGuard?.(() => {
+        const dirty = JSON.stringify(latest.current) !== JSON.stringify(started.current);
+        setPending(dirty);
+        if (dirty) requestAnimationFrame(() => warningRef.current?.scrollIntoView({ block: 'center' }));
+        return !dirty;
+      }),
+    [registerGuard]
+  );
   const set = (key, value) => setForm((current) => ({ ...current, [key]: value }));
 
   const asksWhere = !initial && !roomId;
@@ -128,6 +145,11 @@ export default function EventForm({
         <span className={labelClass}>Descripción (opcional)</span>
         <textarea className={`${inputClass} resize-y`} rows={2} maxLength={2000} value={form.description} onChange={(e) => set('description', e.target.value)} placeholder="Notas largas para ti" />
       </label>
+      {pending && (
+        <p ref={warningRef} role="alert" className="text-sm text-ochre">
+          Este evento está sin guardar. Guárdalo o cancélalo antes de salir.
+        </p>
+      )}
       <div className="flex gap-2">
         <button
           type="submit"

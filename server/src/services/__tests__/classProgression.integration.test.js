@@ -75,6 +75,14 @@ test('la progresión de clase se consulta por nivel y no ensucia el compendio', 
     const claseSinDatos = await apiFetch(server.baseUrl, cookie, 'GET', '/api/srd/classes/bard/niveles');
     assert.equal(claseSinDatos.status, 404);
 
+    // Los recursos iniciales salen de las mismas reglas que la ficha.
+    const recursos = await apiFetch(server.baseUrl, cookie, 'GET', '/api/srd/classes/bard/recursos?nivel=1&car=16');
+    assert.deepEqual(recursos.body.resources, [{ key: 'inspiracion', label: 'Inspiración bárdica', max: 3, unlimited: false, rest: 'largo' }]);
+    assert.deepEqual((await apiFetch(server.baseUrl, cookie, 'GET', '/api/srd/classes/custom:9/recursos')).body.resources, []);
+    for (const consulta of ['nivel=0', 'nivel=21', 'car=31', 'car=x']) {
+      assert.equal((await apiFetch(server.baseUrl, cookie, 'GET', `/api/srd/classes/bard/recursos?${consulta}`)).status, 400, consulta);
+    }
+
     // Lo que la fase promete no tocar: el compendio sigue teniendo sus mismas
     // categorías y el buscador no devuelve filas de progresión.
     const indice = await apiFetch(server.baseUrl, cookie, 'GET', '/api/srd/status');

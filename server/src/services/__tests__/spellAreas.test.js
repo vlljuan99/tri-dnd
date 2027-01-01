@@ -40,3 +40,27 @@ test('los conjuros de varios rayos crecen con el espacio o con el nivel', () => 
   assert.deepEqual([1, 5, 11, 17].map((level) => spellRays({ index: 'eldritch-blast' }, level)), [1, 2, 3, 4]);
   assert.equal(spellRays({ index: 'fire-bolt' }, 17), 1);
 });
+
+test('el daño en lista del SRD equivale al objeto antiguo y conserva los dos tipos', () => {
+  const fire = { damage_type: { index: 'fire' }, damage_at_slot_level: { 3: '8d6', 4: '9d6' } };
+  const cantrip = { damage_type: { index: 'fire' }, damage_at_character_level: { 1: '1d10', 5: '2d10' } };
+  for (const [level, damage] of [[3, fire], [0, cantrip]]) {
+    assert.deepEqual(spellDamageParts({ level, damage: [damage] }, 7, 4), spellDamageParts({ level, damage }, 7, 4));
+    assert.equal(spellDamageNotation({ level, damage: [damage] }, 7, 4), spellDamageNotation({ level, damage }, 7, 4));
+  }
+  const storm = { index: 'ice-storm', level: 4, damage: [
+    { damage_type: { index: 'bludgeoning' }, damage_at_slot_level: { 4: '2d8' } },
+    { damage_type: { index: 'cold' }, damage_at_slot_level: { 4: '4d6' } },
+  ] };
+  assert.deepEqual(spellDamageParts(storm, 9), [{ dice: '2d8', type: 'bludgeoning' }, { dice: '4d6', type: 'cold' }]);
+  assert.equal(spellDamageNotation(storm, 9), '2d8 + 4d6');
+  assert.deepEqual(spellDamageParts({ level: 1, damage: [] }, 9), []);
+  assert.equal(spellDamageNotation({ level: 1, damage: [] }, 9), null);
+});
+
+test('un objeto con tipos adicionales reparte cada dado a su tipo', () => {
+  const data = { index: 'nuevo', level: 1, damage: {
+    damage_type: { index: 'fire' }, extra_damage_types: [{ index: 'cold' }], damage_at_slot_level: { 1: '2d8 + 4d6' },
+  } };
+  assert.deepEqual(spellDamageParts(data, 1), [{ dice: '2d8', type: 'fire' }, { dice: '4d6', type: 'cold' }]);
+});

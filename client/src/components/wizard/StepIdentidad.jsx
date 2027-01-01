@@ -8,6 +8,7 @@ import { Studio, useGuideFocus } from '../../features/hero-hall/Studio.jsx';
 import { PaintControls } from '../../features/hero-hall/Workshop.jsx';
 import { appearance } from '../../features/hero-hall/appearance.js';
 import { starterPaint } from '../../features/hero-hall/wardrobe.js';
+import InterpretationQuestions from '../sharing/InterpretationQuestions.jsx';
 
 function MiniatureEditor({ char, patch }) {
   // La proyección visual del servidor corresponde a la última carga. El borrador
@@ -71,7 +72,12 @@ export default function StepIdentidad({ char, patch, errors }) {
         <input value={char.background ?? ''} onChange={(e) => patch({ background: e.target.value })} placeholder="Una antigua guardiana, un viajero sin hogar…" className={inputClass} />
         <span className="text-xs text-bone/50">Forma parte de tu historia; no concede competencias ni equipo.</span></label>
       <label className={labelClass}><span className={labelTextClass}>Notas iniciales (opcional)</span>
-        <textarea value={char.notes ?? ''} onChange={(e) => patch({ notes: e.target.value })} rows={4} placeholder="¿Qué busca? ¿A quién dejó atrás? ¿Por qué se unió al grupo?" className={`${inputClass} resize-y`} /></label>
+        <textarea value={char.notes ?? ''} onChange={(e) => patch({ notes: e.target.value })} rows={4} placeholder="Aspecto, costumbres, por qué se unió al grupo…" className={`${inputClass} resize-y`} />
+        <span className="text-xs text-bone/50">Tus compañeros pueden leerlas en tu ficha.</span></label>
+      <section aria-label="Preguntas de interpretación">
+        <h3 className="mb-2 font-display text-lg text-gold">Lo que mueve a tu héroe (opcional)</h3>
+        <InterpretationQuestions characterId={char.id} version={char.campaign_id} />
+      </section>
     </div>
   );
 }

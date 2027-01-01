@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
+import { SpellIntents, MagicComparison } from './SpellGuide.jsx';
 import { api } from '../../api.js';
-import { recommendedSpells, splitSpells, toggleSpell, validateSpellChoice } from '../../lib/spellChoices.js';
+import { spellRowFacts, splitSpells, toggleSpell, validateSpellChoice } from '../../lib/spellChoices.js';
 import { errorTextClass, inputClass } from './styles.js';
 
 export function validateConjuros(char, spellLimits) {
@@ -13,10 +14,11 @@ const MODE_HELP = {
   preparados: 'Estos son los que llevas preparados hoy. Tras un descanso largo puedes cambiarlos desde la ficha.',
 };
 
-function SpellRow({ entry, chosen, prepared, blocked, onToggle, onPrepare }) {
+function SpellRow({ entry, chosen, prepared, blocked, onToggle, onPrepare, prepareFull }) {
   const [text, setText] = useState(null);
   const [open, setOpen] = useState(false);
   const { meta = {} } = entry;
+  const facts = spellRowFacts(meta);
 
   async function toggleText() {
     setOpen(!open);
@@ -40,11 +42,12 @@ function SpellRow({ entry, chosen, prepared, blocked, onToggle, onPrepare }) {
             {(meta.hasDamage || meta.heals) && (
               <span className={`ml-2 text-xs ${meta.heals ? 'text-emerald-300' : 'text-red-300'}`}>{meta.heals ? 'Cura' : 'Daño'}</span>
             )}
+            {facts && <span className="block text-xs text-bone/60">{facts}</span>}
           </span>
         </label>
         {onPrepare && (
           <label className="flex min-h-11 items-center gap-1.5 text-xs text-bone/70">
-            <input type="checkbox" checked={prepared} onChange={onPrepare} className="accent-gold" /> Preparado
+            <input type="checkbox" checked={prepared} disabled={prepareFull && !prepared} onChange={onPrepare} aria-label={`Preparar ${entry.name}`} className="accent-gold" /> Preparado
           </label>
         )}
         <button type="button" onClick={toggleText} aria-expanded={open} aria-label={`Qué hace ${entry.name}`}
@@ -90,14 +93,14 @@ export default function StepConjuros({ char, patch, errors, spellLimits: limits,
   return (
     <div className="space-y-4">
       <p className="text-sm text-bone/70">{MODE_HELP[limits.mode]}</p>
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <SpellIntents char={char} patch={patch} entries={entries} limits={limits} />
+      <MagicComparison char={char} classDisplayName={classDisplayName} />
+      <div>
         <p aria-live="polite" className="text-sm text-gold">
           {[limits.cantrips > 0 && `Trucos ${cantrips.length} de ${limits.cantrips}`,
             limits.maxLevel > 0 && `Conjuros ${spells.length} de ${limits.spells}`,
             limits.mode === 'libro' && `Preparados ${prepared.size} de ${limits.prepared}`].filter(Boolean).join(' · ')}
         </p>
-        <button type="button" onClick={() => patch({ spells: { ...char.spells, ...recommendedSpells({ classIndex: char.class_index, entries, limits }) } })}
-          className="rounded border border-gold/40 px-3 py-2 text-sm text-gold hover:bg-gold/10">Usar selección recomendada</button>
       </div>
       {Object.values(errors).map((message) => <p key={message} role="alert" className={errorTextClass}>{message}</p>)}
       <div className="flex flex-wrap gap-2" role="group" aria-label="Nivel del conjuro">
@@ -110,10 +113,11 @@ export default function StepConjuros({ char, patch, errors, spellLimits: limits,
         <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar conjuro" aria-label="Buscar conjuro"
           className={`${inputClass} min-w-0 flex-1 basis-40 text-sm`} />
       </div>
+      <p className="text-xs text-bone/60">Componentes: V, hablar; S, gesticular; M, un material. Solo puedes mantener una concentración a la vez.</p>
       <ul className="space-y-1.5">
         {visible.map((entry) => (
           <SpellRow key={entry.index} entry={entry} chosen={chosen.has(entry.index)} prepared={prepared.has(entry.index)}
-            blocked={full && !chosen.has(entry.index)}
+            blocked={full && !chosen.has(entry.index)} prepareFull={prepared.size >= limits.prepared}
             onToggle={() => patch({ spells: toggleSpell(char.spells, entry, limits) })}
             onPrepare={limits.mode === 'libro' && tab > 0 && chosen.has(entry.index) ? () => togglePrepared(entry.index) : null} />
         ))}

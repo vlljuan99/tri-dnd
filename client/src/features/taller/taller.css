@@ -1,0 +1,32 @@
+/* El Taller con los materiales del Salón: carril nocturno, latón y selección granate. */
+.taller { background:#0b1118; }
+.taller :focus-visible { outline:2px solid #ffd78a; outline-offset:2px; }
+.taller main:focus { outline:none; }
+.taller-rail { background:linear-gradient(#0a131c,#070e15); border-color:#dcb06a55; }
+.taller-head { display:flex; flex-wrap:wrap; align-items:center; column-gap:.6rem; border-color:#dcb06a33; }
+.taller-title { flex:1 0 100%; min-width:0; }
+.taller-menu { display:contents; }
+.taller-crest { width:74px; flex:none; }
+.taller-crest .game-crest { display:block; width:100%; height:auto; }
+.taller-toggle { display:none; }
+.taller-sections { display:flex; flex:1; justify-content:space-between; }
+.taller-sections a { display:grid; place-items:center; width:27px; height:36px; color:#d3a66a; border-radius:2px; }
+.taller-sections a svg { width:20px; height:20px; }
+.taller-sections a:is(:hover,:focus-visible) { color:#fff3cc; background:#e4ad4924; }
+.taller-sections a > span { display:none; }
+.taller-steps [aria-current] {
+  color:#ffe4a8; border-radius:0; border-color:transparent;
+  border-image:linear-gradient(90deg,transparent,#d09b53,transparent) 1;
+  background:linear-gradient(90deg,#8b341d66,#8b341dc9 30%,#6f281797 72%,transparent);
+}
+@media (max-width:1023px) {
+  .taller-crest { order:1; padding-block:6px; }
+  .taller-title { order:2; flex:1 1 0; }
+  .taller-toggle { order:3; display:block; min-width:52px; min-height:36px; border:1px solid #c4925688; border-radius:2px; color:#ffe0a6; font:600 13px var(--font-display); }
+  .taller-ready { order:4; flex-basis:100%; }
+  .taller-sections { order:5; flex:1 0 100%; margin-top:.35rem; border-top:1px solid #dcb06a33; }
+  .taller-sections[data-open=false] { display:none; }
+  .taller-sections a { flex:1; width:auto; height:auto; min-height:48px; gap:2px; padding-block:6px; color:#e6d9c6; font:600 11px var(--font-display); }
+  .taller-sections a svg { color:#d3a66a; }
+  .taller-sections a > span { display:block; }
+}

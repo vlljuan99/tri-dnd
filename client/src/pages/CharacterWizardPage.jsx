@@ -3,8 +3,10 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { motion, useReducedMotion } from 'framer-motion';
 import { api } from '../api.js';
 import { useDialog } from '../hooks/useDialog.jsx';
-import { applyRacialBonuses, mergeAutomaticSkills, raceAutomaticSkills, restoreWizardDraft, randomBuild, parseStartingEquipment } from '../lib/wizard.js';
+import { applyRacialBonuses, restoreWizardDraft, randomBuild, parseStartingEquipment } from '../lib/wizard.js';
 import { deriveWizardPreview, wizardPreviewDeltas, previewCharacter, buildWizardEquipment } from '../lib/wizardPreview.js';
+import { reconcileOrigins } from '../lib/origins.js';
+import { useCompendiumNames } from '../components/wizard/CreatorSelection.jsx';
 import { resolveCharacterReturn } from '../lib/characterReturn.js';
 import { srdCampaignPath } from '../lib/srdCampaign.js';
 import { uploadCharacterAvatar } from '../lib/characterAvatar.js';
@@ -22,6 +24,9 @@ import StepConjuros, { validateConjuros } from '../components/wizard/StepConjuro
 import { recommendedSpells, spellChoiceLimits } from '../lib/spellChoices.js';
 import StepResumen from '../components/wizard/StepResumen.jsx';
 import StepCampana from '../components/wizard/StepCampana.jsx';
+import ChangePreview from '../components/wizard/ChangePreview.jsx';
+import CharacterComparison from '../components/wizard/CharacterComparison.jsx';
+import { useDraftChange } from '../components/wizard/useDraftChange.js';
 import { Crest, NightScene, Sigil } from '../features/main-menu/GameArt.jsx';
 import '../components/sheet/sheet.css';
 import '../components/wizard/wizard.css';
@@ -40,7 +45,7 @@ const STEPS = [
     id: 'competencias',
     label: 'Competencias',
     Component: StepCompetencias,
-    validate: (char, ctx) => validateCompetencias(char, ctx.classDetail),
+    validate: (char, ctx) => validateCompetencias(char, ctx.classDetail, ctx.raceDetail),
   },
   {
     id: 'equipo',
@@ -94,8 +99,13 @@ export default function CharacterWizardPage() {
   const [randomNotice, setRandomNotice] = useState('');
   const [choicesLoading, setChoicesLoading] = useState(true);
   const [spellChoices, setSpellChoices] = useState(NO_SPELLS);
+  const [comparison, setComparison] = useState({ open: false, sides: null });
 
   const pendingRef = useRef({});
+  // Lo último del borrador, aunque React aún no lo haya pintado. Los ajustes
+  // automáticos parten de aquí: con una copia vieja desharían el último clic.
+  const latestRef = useRef(null);
+  latestRef.current = char;
   const timerRef = useRef(null);
   const stepHeadingRef = useRef(null);
   const stepRef = useRef(null);
@@ -197,6 +207,7 @@ export default function CharacterWizardPage() {
 
   const patch = useCallback(
     (fields) => {
+      if (latestRef.current) latestRef.current = { ...latestRef.current, ...fields };
       setChar((c) => (c ? { ...c, ...fields } : c));
       setStepErrors({});
       if ('campaign_id' in fields) setChoicesLoading(true);
@@ -217,6 +228,8 @@ export default function CharacterWizardPage() {
     clearTimeout(timerRef.current);
     return flush();
   }
+
+  const draftChange = useDraftChange({ char, patch, save: flushNow, classes, races, classDetails, raceDetails, step, loadMagic: loadSpellChoices });
 
   // Guarda cualquier cambio pendiente si el usuario cierra o abandona la pestaña
   useEffect(() => {
@@ -311,6 +324,8 @@ export default function CharacterWizardPage() {
     const base = char?.wizard_data?.baseAbilities;
     if (!char || !base) return;
     const raceDetail = char.race_index ? raceDetails[char.race_index] : null;
+    // Sin el detalle todavía no se sabe: no se guardan sin sus bonificadores.
+    if (char.race_index && !raceDetail) return;
     const computed = raceDetail
       ? applyRacialBonuses(base, raceDetail, char.wizard_data.raceAbilityChoice ?? [])
       : base;
@@ -319,21 +334,16 @@ export default function CharacterWizardPage() {
     }
   }, [char?.wizard_data?.baseAbilities, char?.wizard_data?.raceAbilityChoice, char?.race_index, raceDetails, patch]);
 
+  // Habilidades, idiomas y herramientas: lo automático de la especie y nada repetido
+  const proficiencyNames = useCompendiumNames('proficiencies', char?.campaign_id);
   useEffect(() => {
-    if (!char?.race_index) return;
-    const detail = raceDetails[char.race_index];
-    if (!detail) return;
-    const previous = char.wizard_data.appliedRaceSkillProficiencies ?? [];
-    const next = raceAutomaticSkills(detail);
-    const merged = mergeAutomaticSkills(char.skill_proficiencies, previous, next);
-    if (JSON.stringify(merged) === JSON.stringify(char.skill_proficiencies) && JSON.stringify(previous) === JSON.stringify(next)) {
-      return;
-    }
-    patch({
-      skill_proficiencies: merged,
-      wizard_data: { ...char.wizard_data, appliedRaceSkillProficiencies: next },
+    const current = latestRef.current;
+    if (!current) return;
+    const fields = reconcileOrigins(current, {
+      raceDetail: raceDetails[current.race_index], classDetail: classDetails[current.class_index], names: proficiencyNames,
     });
-  }, [char?.race_index, char?.skill_proficiencies, char?.wizard_data, raceDetails, patch]);
+    if (fields) patch(fields);
+  }, [char, raceDetails, classDetails, proficiencyNames, patch]);
 
   const classDetail = char?.class_index ? classDetails[char.class_index] ?? null : null;
   const raceDetail = char?.race_index ? raceDetails[char.race_index] ?? null : null;
@@ -463,7 +473,7 @@ export default function CharacterWizardPage() {
         }
       }
       localStorage.removeItem('tridnd_sheet_tutorial_seen');
-      navigate(returnTarget?.to ?? `/personajes/${id}?tutorial=1`);
+      navigate(returnTarget?.to ?? `/personajes/${id}?tutorial=1`, { state: { justFinished: true } });
     } catch (e) {
       setFinishError(e.message);
     } finally {
@@ -500,6 +510,7 @@ export default function CharacterWizardPage() {
         if (limits) Object.assign(fields.spells, recommendedSpells({ classIndex: fields.class_index, entries: spellEntries, limits }));
       }
       patch(fields);
+      draftChange.forgetUndo();
       setPreview(null);
       setMaxStepReached((value) => Math.max(value, STEPS.length - 2));
       setRandomNotice('Personaje generado. Revisa tus elecciones y completa su identidad.');
@@ -565,14 +576,19 @@ export default function CharacterWizardPage() {
             </div>
             {randomError && <p role="alert" className="mb-4 text-sm text-red-300">{randomError}</p>}
             {randomNotice && <p role="status" className="mb-4 text-base text-gold">{randomNotice}</p>}
+            {draftChange.undo && <p role="status" className="wizard-undo">Has cambiado a {draftChange.undo.label}.
+              <button type="button" onClick={draftChange.undoLast} className="wizard-action">Deshacer</button></p>}
+            {['raza', 'clase'].includes(STEPS[step].id) && <button type="button" onClick={() => setComparison((value) => ({ ...value, open: true }))}
+              disabled={choicesLoading || randomBusy || !classes.length || !races.length} className="wizard-action wizard-compare-open">Comparar dos personajes</button>}
             <motion.div key={STEPS[step].id} initial={reducedMotion ? false : { opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}
               transition={{ duration: reducedMotion ? 0 : 0.22 }} ref={stepRef} className="wizard-step" data-step={STEPS[step].id}>
               <fieldset disabled={randomBusy || finishing} className="min-w-0 border-0 p-0">
                 <Component char={char} patch={patch} errors={stepErrors} classes={classes} classDetails={classDetails}
                   classDetail={classDetail} classDisplayName={classDisplayName} races={races} raceDetails={raceDetails}
                   raceDetail={raceDetail} raceName={raceName} campaigns={campaigns} onFinish={finish}
-                  spellLimits={spellLimits} spellEntries={spellChoices.entries} spellsLoading={spellsLoading}
-                  finishing={finishing} finishError={finishError} onPreview={setPreview} />
+                  spellLimits={spellLimits} spellLevelRow={spellLimits ? spellChoices.levelRow : null} spellEntries={spellChoices.entries} spellsLoading={spellsLoading} choicesLoading={choicesLoading}
+                  finishing={finishing} finishError={finishError} onPreview={setPreview}
+                  onChange={draftChange.request} onCompare={(sides) => setComparison({ open: true, sides })} />
               </fieldset>
             </motion.div>
             <div className="wizard-actions">
@@ -597,6 +613,12 @@ export default function CharacterWizardPage() {
             : <button onClick={finish} disabled={finishing || randomBusy} className="wizard-action is-primary">{finishing ? 'Finalizando…' : 'Finalizar personaje'}</button>}
         </div>
       </div>
+      {comparison.open && <CharacterComparison char={char} classes={classes} races={races} classDetails={classDetails} raceDetails={raceDetails}
+        sides={comparison.sides} onSides={(sides) => setComparison((value) => ({ ...value, sides }))}
+        onClose={() => setComparison((value) => ({ ...value, open: false }))}
+        onTry={(change) => { setComparison((value) => ({ ...value, open: false })); draftChange.request({ change, review: true }); }} />}
+      {draftChange.candidate && <ChangePreview char={char} candidate={draftChange.candidate} context={{ classDetails, raceDetails }}
+        onApply={draftChange.apply} onCancel={draftChange.cancel} />}
       {previewOpen && <div className="fixed inset-0 z-40 flex items-end bg-black/70 lg:hidden" onClick={() => { setPreviewOpen(false); previewButtonRef.current?.focus(); }}>
         <section ref={previewDrawerRef} id="wizard-preview-drawer" role="dialog" aria-modal="true" aria-label="Vista previa del personaje" onClick={(e) => e.stopPropagation()}
           className="max-h-[85dvh] w-full overflow-y-auto overscroll-contain border-t border-gold/60 bg-night-900 p-4">

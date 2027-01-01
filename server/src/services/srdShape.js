@@ -203,10 +203,12 @@ export function buildMeta(category, data = {}) {
         concentration: Boolean(data.concentration),
         ritual: Boolean(data.ritual),
         attackType: data.attack_type ?? null,
-        hasDamage: Boolean(data.damage),
+        // La API actual da una lista, vacía si el conjuro no hace daño.
+        hasDamage: Array.isArray(data.damage) ? data.damage.length > 0 : Boolean(data.damage),
         heals: isBoardHealing(data),
         dc: referenceIndex(data.dc?.dc_type),
         range: data.range ?? null,
+        components: Array.isArray(data.components) ? data.components : [],
         area: data.area ?? data.area_of_effect ?? null,
         castingTime: data.casting_time ?? null,
         classes: referenceIndexes(data.classes),

@@ -224,6 +224,10 @@
 .tactical-journal-tabs > button[aria-pressed='true'] { border-color: #b9a177; color: #e4d1ab; background: linear-gradient(0deg, #b9a17714, transparent); }
 .tactical-journal-log { scrollbar-width: thin; scrollbar-color: #a48f6450 transparent; }
 .tactical-journal-event { border-block: 1px solid #ac99781c; padding: 10px 6px; color: #b7aa8e; font-size: 10px; letter-spacing: 0.045em; line-height: 1.7; }
+.tactical-journal-introduction { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 6px 12px; align-items: center; margin-block: 6px; padding: 10px; border: 1px solid #d2a35a66; background: #d2a35a14; }
+.tactical-journal-introduction img { width: 56px; height: 56px; object-fit: cover; object-position: center 12%; border: 1px solid #d2a35a; }
+.tactical-journal-introduction h3 { color: #f0c98a; font: 600 16px var(--font-display); overflow-wrap: anywhere; }
+.tactical-journal-introduction > :is(dl, p) { grid-column: 1 / -1; }
 .off-turn-notice { position: absolute; inset-inline: 0; top: 11.5rem; z-index: 21; display: flex; align-items: center; gap: 12px; width: fit-content; max-width: calc(100% - 32px); margin-inline: auto; padding: 6px 6px 6px 14px; border: 1px solid #d2a35a80; border-radius: 4px; background: #0b1010ee; color: #e8dfcc; font-size: 13px; box-shadow: 0 10px 24px #0008; }
 .off-turn-notice strong { margin-right: 8px; color: #f0c98a; font-weight: 600; }
 .off-turn-notice button { min-width: 44px; min-height: 36px; padding-inline: 10px; border: 1px solid #d2a35a66; border-radius: 3px; color: #f0dfb4; }

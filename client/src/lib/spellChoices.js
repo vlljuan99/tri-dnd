@@ -2,6 +2,8 @@
 // de server/src/rules/spellChoices.js: aquí sirve para pintar y anticipar; el
 // servidor revalida al terminar la ficha.
 
+import { spellFactsText } from './spellFilters.js';
+
 const PREPARES = { cleric: 'wis', druid: 'wis', paladin: 'cha', wizard: 'int' };
 
 const modifier = (score) => Math.floor(((score ?? 10) - 10) / 2);
@@ -103,9 +105,39 @@ const RECOMMENDED = {
   wizard: ['fire-bolt', 'light', 'mage-hand', 'ray-of-frost', 'magic-missile', 'shield', 'mage-armor', 'sleep', 'burning-hands', 'thunderwave', 'scorching-ray', 'misty-step', 'fireball', 'shatter', 'counterspell', 'hold-person', 'fly', 'detect-magic'],
 };
 
-/** Entradas ordenadas: primero lo recomendado, luego lo que cure o dañe. */
-export function rankSpells(classIndex, entries) {
-  const order = RECOMMENDED[classIndex] ?? [];
+/**
+ * Propuestas por intención: qué quieres hacer con tu magia. Cada lista vale para
+ * todas las clases; lo que la tuya no tenga se salta y el resto se completa con
+ * lo recomendado.
+ */
+export const SPELL_INTENTS = [
+  { id: 'equilibrio', label: 'Un poco de todo', help: 'La opción más sencilla para empezar.', order: [] },
+  { id: 'atacar', label: 'Hacer daño', help: 'Ataques y explosiones.', order: [
+    'fire-bolt', 'eldritch-blast', 'sacred-flame', 'produce-flame', 'vicious-mockery', 'ray-of-frost', 'shocking-grasp', 'chill-touch', 'acid-splash', 'poison-spray',
+    'magic-missile', 'guiding-bolt', 'burning-hands', 'thunderwave', 'inflict-wounds', 'hellish-rebuke', 'hunters-mark', 'divine-favor',
+    'scorching-ray', 'spiritual-weapon', 'shatter', 'moonbeam', 'flaming-sphere', 'branding-smite', 'heat-metal', 'spirit-guardians', 'fireball', 'lightning-bolt', 'call-lightning',
+  ] },
+  { id: 'proteger', label: 'Curar y proteger', help: 'Mantener en pie al grupo, o a ti.', order: [
+    'spare-the-dying', 'guidance', 'resistance', 'mending', 'light',
+    'cure-wounds', 'healing-word', 'shield', 'mage-armor', 'bless', 'shield-of-faith', 'sanctuary', 'heroism', 'protection-from-evil-and-good', 'false-life', 'feather-fall', 'alarm', 'goodberry',
+    'aid', 'lesser-restoration', 'prayer-of-healing', 'mirror-image', 'mass-healing-word', 'revivify', 'counterspell', 'dispel-magic',
+  ] },
+  { id: 'controlar', label: 'Controlar', help: 'Dormir, frenar o confundir al enemigo.', order: [
+    'minor-illusion', 'mage-hand', 'ray-of-frost', 'thaumaturgy', 'dancing-lights', 'prestidigitation',
+    'sleep', 'hideous-laughter', 'charm-person', 'command', 'bane', 'entangle', 'faerie-fire', 'grease', 'color-spray', 'fog-cloud', 'silent-image', 'animal-friendship',
+    'hold-person', 'web', 'suggestion', 'silence', 'blindness-deafness', 'spike-growth', 'hypnotic-pattern', 'slow', 'fear', 'bestow-curse',
+  ] },
+  { id: 'explorar', label: 'Explorar', help: 'Investigar, hablar y salir de apuros.', order: [
+    'light', 'mage-hand', 'guidance', 'message', 'prestidigitation', 'thaumaturgy', 'mending', 'druidcraft',
+    'detect-magic', 'comprehend-languages', 'disguise-self', 'identify', 'find-familiar', 'unseen-servant', 'feather-fall', 'speak-with-animals', 'longstrider', 'detect-poison-and-disease', 'purify-food-and-drink', 'create-or-destroy-water', 'detect-evil-and-good', 'expeditious-retreat', 'jump',
+    'invisibility', 'misty-step', 'pass-without-trace', 'knock', 'locate-object', 'augury', 'zone-of-truth', 'fly', 'clairvoyance', 'tongues', 'water-breathing',
+  ] },
+];
+
+/** Entradas ordenadas: la intención, lo recomendado y luego lo que cure o dañe. */
+export function rankSpells(classIndex, entries, intent = null) {
+  const wanted = SPELL_INTENTS.find(({ id }) => id === intent)?.order ?? [];
+  const order = [...new Set([...wanted, ...(RECOMMENDED[classIndex] ?? [])])];
   const rank = (entry) => {
     const position = order.indexOf(entry.index);
     return position >= 0 ? position : entry.meta?.hasDamage || entry.meta?.heals ? 100 : 200;
@@ -115,8 +147,38 @@ export function rankSpells(classIndex, entries) {
     .sort((a, b) => rank(a) - rank(b) || (a.meta?.level ?? 0) - (b.meta?.level ?? 0) || a.name.localeCompare(b.name));
 }
 
-/** Selección completa y editable a partir de lo recomendado. */
-export function recommendedSpells({ classIndex, entries, limits }) {
-  return rankSpells(classIndex, entries)
+/** Selección completa y editable a partir de una intención. */
+export function recommendedSpells({ classIndex, entries, limits, intent = null }) {
+  return rankSpells(classIndex, entries, intent)
     .reduce((spells, entry) => toggleSpell(spells, entry, limits), { known: [], prepared: [] });
+}
+
+/** Intenciones cuya propuesta es justo lo elegido; ninguna si la has cambiado. */
+export function matchingIntents({ classIndex, entries, limits, spells }) {
+  const key = (value) => JSON.stringify([(value.known ?? []).map(({ index }) => index).sort(), limits.mode === 'libro' ? [...(value.prepared ?? [])].sort() : []]);
+  if (!spells?.known?.length) return [];
+  const now = key(spells);
+  return SPELL_INTENTS.map(({ id }) => id).filter((id) => key(recommendedSpells({ classIndex, entries, limits, intent: id })) === now);
+}
+
+const NAMES = { str: 'FUE', dex: 'DES', con: 'CON', int: 'INT', wis: 'SAB', cha: 'CAR' };
+
+/** Cómo funciona la magia de una clase a un nivel, en textos cortos para comparar. */
+export function magicSummary({ classIndex, level, abilities, levelRow, ability }) {
+  const limits = spellChoiceLimits({ classIndex, level, abilities, levelRow });
+  if (!limits) return null;
+  const slots = (levelRow.spellSlots ?? []).map((count, position) => (count > 0 ? `${count} de nivel ${position + 1}` : null)).filter(Boolean);
+  return {
+    cantrips: String(limits.cantrips),
+    spells: { libro: `${limits.spells} en su libro`, preparados: `${limits.spells} de toda su lista`, conocidos: `${limits.spells} conocidos` }[limits.mode],
+    ready: limits.mode === 'libro' ? `Prepara ${limits.prepared} al día` : limits.mode === 'preparados' ? 'Los que lleva preparados' : 'Todos, sin preparar',
+    change: limits.mode === 'conocidos' ? 'Uno al subir de nivel' : 'Tras un descanso largo',
+    slots: slots.join(', ') || '—',
+    ability: NAMES[ability] ?? '—',
+  };
+}
+
+/** «60 pies · V, S · Concentración» */
+export function spellRowFacts(meta = {}) {
+  return [spellFactsText({ range: meta.range }), (meta.components ?? []).join(', '), spellFactsText({ concentration: meta.concentration, ritual: meta.ritual })].filter(Boolean).join(' · ');
 }

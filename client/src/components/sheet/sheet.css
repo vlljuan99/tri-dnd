@@ -24,6 +24,7 @@
 .sheet-top :is(a, button) { font: 600 .9rem var(--font-display); color: #e6c58f; min-height: 44px; display: inline-flex; align-items: center; }
 .sheet-top :is(a, button):hover { color: #fff3cc; }
 .sheet-layout { display: grid; gap: 1.25rem; margin-top: .75rem; }
+.sheet-layout[hidden] { display: none; }
 .sheet-main { min-width: 0; }
 
 /* Panel del héroe */
@@ -187,8 +188,10 @@
 .sheet-backpack { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); gap: .5rem; }
 .sheet-backpack li { flex-wrap: wrap; }
 .sheet-item-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; margin-left: auto; }
+.sheet-backpack .sheet-item-actions:has(.sheet-action) { width: 100%; justify-content: flex-end; }
 .sheet-action { padding: 0 .7rem; font: 600 .82rem var(--font-display); color: #ffe4a8; border: 1px solid #c49256; background: #60441c66; }
 .sheet-action:hover { background: #803221; }
+.sheet-gear-error { position: sticky; top: 60px; z-index: 4; margin-bottom: .75rem; background: #3b1710; }
 .sheet-discard { width: 36px; color: var(--dim); }
 .sheet-discard:hover { color: #ff937c; }
 .sheet-qty { display: inline-flex; align-items: center; color: var(--dim); }
@@ -214,7 +217,6 @@
   .sheet-top { margin-bottom: .3rem; }
   /* El dado flotante no debe tapar las pestañas al abrir la ficha. */
   .sheet-hero-body { padding: 5.6rem 1rem 1rem; }
-  .sheet-backpack .sheet-item-actions:has(.sheet-action) { width: 100%; justify-content: flex-end; }
   .sheet-tabs { margin-inline: -.75rem; }
   .sheet-tabs button { flex-direction: column; gap: .15rem; min-height: 58px; font-size: .68rem; }
   .sheet-abilities { gap: .2rem; padding: .6rem 0; }

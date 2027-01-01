@@ -1,0 +1,67 @@
+/* Ficha de bolsillo: contenido pegado abajo y mandos fijos junto al pulgar. */
+.sheet-frame:has(.pocket) { display: flex; flex-direction: column; min-height: 100dvh; max-width: 40rem; padding-bottom: 0; }
+.sheet-frame:has(.pocket) .sheet-top { margin-bottom: 0; }
+.pocket { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.pocket-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 1rem; }
+.pocket-head h1 { font: 700 1.5rem/1.2 var(--font-display); color: #ffdfa3; overflow-wrap: anywhere; }
+.pocket-head p { font: 600 1rem var(--font-display); color: var(--dim); }
+.pocket-body { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; gap: .75rem; min-width: 0; padding-block: 1rem; }
+.pocket-body .sheet-roll { margin: 0; }
+.pocket-list { display: grid; gap: .5rem; }
+.pocket-list > li { min-width: 0; }
+.pocket :is(.pocket-row, .pocket-lost, .pocket-list > li > .rounded-sm, .pocket-resources) { padding: .7rem .8rem; border: 1px solid #c99d5c55; border-radius: 0; background: var(--plate); }
+.pocket-list button:not(.pocket-check) { min-height: 44px; padding-inline: .9rem; font-size: .95rem; }
+.pocket-list .text-bone\/20 { display: none; }
+.pocket-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.pocket-row > span:first-child { flex: 1 1 8rem; min-width: 0; overflow-wrap: anywhere; }
+.pocket-row small, .pocket-check small { display: block; font-size: .85rem; color: var(--dim); }
+.pocket-row > button { border: 1px solid #c49256; color: #ffe4a8; }
+.pocket-lost { color: #ffcf98; }
+.pocket-lost strong { display: block; color: #fff1d9; }
+.pocket-check { width: 100%; min-height: 56px; display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .4rem .9rem; text-align: left; border: 1px solid #c99d5c66; background: var(--plate); }
+.pocket-check:hover { background: #62342180; }
+.pocket-check b { font: 600 1.25rem var(--font-mono); color: #ffe4a8; }
+.pocket-saves { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr)); gap: .5rem; }
+.pocket-choose { min-height: 44px; border: 1px dashed #c99d5c99; font: 600 .95rem var(--font-display); color: #ffe4a8; }
+.pocket-choose:hover { background: #62342180; }
+.pocket-resources button { min-height: 44px; }
+
+.pocket-dock { position: sticky; bottom: 0; z-index: 6; margin-inline: calc(-1 * clamp(.75rem, 2.5vw, 2rem)); padding: .5rem clamp(.75rem, 2.5vw, 2rem) env(safe-area-inset-bottom); background: #0a141c; border-top: 1px solid #bf975f; box-shadow: 0 -10px 26px #0009; }
+.pocket-conditions { display: flex; flex-wrap: wrap; gap: .3rem .4rem; margin-bottom: .5rem; font-size: .92rem; }
+.pocket-conditions li { padding: .05rem .5rem; color: #ffd9cf; border: 1px solid #d3674f; background: #6b1d14b3; }
+.pocket-conditions .is-none { padding-inline: 0; color: var(--dim); border-color: transparent; background: none; }
+.pocket-hp { display: flex; align-items: center; gap: .4rem; }
+.pocket-hp button { flex: 0 0 52px; height: 52px; font: 600 1.15rem var(--font-body); color: #ffe4a8; border: 1px solid var(--etched); background: #14212b; }
+.pocket-hp button:hover:not(:disabled) { border-color: var(--bright); background: #623421b3; }
+.pocket-hp button:disabled { opacity: .4; }
+.pocket-hp-value { flex: 1; min-width: 0; text-align: center; color: var(--dim); }
+.pocket-hp-value b { font: 700 1.6rem/1.1 var(--font-display); color: #fff1d9; }
+.pocket-hp-value small { color: #b9def2; }
+.pocket-dock nav { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: .5rem; border-top: 1px solid #c99d5c44; }
+.pocket-dock nav button { min-width: 0; min-height: 56px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .1rem; font: 600 .8rem var(--font-display); color: var(--dim); }
+.pocket-dock nav [aria-pressed=true] { color: #ffe4a8; background: linear-gradient(transparent, #8b341d99); box-shadow: inset 0 -3px #efb76d; }
+.pocket-dock nav button:focus-visible { outline-offset: -3px; }
+/* El dado flotante taparía los mandos del pulgar: sigue en la ficha completa. */
+#root:has(.pocket) button[aria-label^='Tirador de dados'] { display: none; }
+
+/* Zoom del 200 % en un móvil: caben los mandos esenciales. */
+@media (max-width: 300px) {
+  .pocket-hp [data-step='5'] { display: none; }
+  .pocket-hp button { flex-basis: 44px; }
+  .pocket-dock nav svg { display: none; }
+  .pocket-dock nav { grid-template-columns: repeat(3, auto); }
+  .pocket-dock nav button { min-height: 44px; font: 600 .8rem var(--font-body); }
+}
+/* Móvil apaisado: PG y secciones en una sola franja. */
+@media (max-height: 500px) and (min-width: 560px) {
+  .sheet-frame:has(.pocket) { max-width: 60rem; }
+  .pocket-dock { display: grid; grid-template-columns: 1fr 1fr; align-items: center; column-gap: 1rem; padding-top: .3rem; }
+  .pocket-conditions { grid-column: 1 / -1; margin-bottom: .2rem; }
+  .pocket-dock nav { margin: 0; border: 0; }
+}
+
+.pocket-options fieldset { min-width: 0; }
+.pocket-options legend { margin-bottom: .2rem; font: 600 .95rem var(--font-display); color: #edcc90; }
+.pocket-options label { display: flex; align-items: center; gap: .7rem; min-height: 44px; border-bottom: 1px solid #c99d5c22; }
+.pocket-options input { width: 1.2rem; height: 1.2rem; accent-color: #d9a45a; }
+.pocket-count { flex: 1; align-self: center; color: #cbbfa9; }

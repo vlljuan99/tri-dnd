@@ -26,7 +26,7 @@ El workflow manual `Deploy to Hetzner` es la única vía normal:
 
 1. Instala exactamente los `package-lock.json` con `npm ci`.
 2. Ejecuta en paralelo las pruebas con el build de Vite y `npm audit`, y las de
-   navegador en hasta tres grupos. Los dos del dragón se saltan si lo que cambia
+   navegador en hasta cuatro grupos. Los dos del dragón se saltan si lo que cambia
    desde producción no les afecta (`deploy/grupos-e2e.mjs`). El despliegue solo
    empieza si pasan todos y el mantenedor lo aprueba: el job usa el entorno
    `produccion` de GitHub, que solo admite `master` y guarda la clave SSH.
