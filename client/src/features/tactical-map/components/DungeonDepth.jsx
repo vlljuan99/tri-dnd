@@ -1,3 +1,4 @@
+import { ambience } from '../domain/ambience.js';
 import { useEffect, useMemo } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { useBoardReducedMotion } from '../hooks/useBoardReducedMotion.js';
@@ -121,6 +122,13 @@ export default function DungeonDepth({ map, ravine }) {
   const twilight = ['amanecer', 'atardecer'].includes(map.timeOfDay);
   uniforms.mistTint.value.set(map.timeOfDay === 'noche' ? '#223951' :
     twilight ? (ravine ? '#54475b' : '#534153') : '#395261');
+  const theme = ambience(map);
+  if (theme === 'forja') uniforms.mistTint.value.lerp(new THREE.Color('#892e24'), .52);
+  if (theme === 'cripta') uniforms.mistTint.value.lerp(new THREE.Color('#184445'), .48);
+  if (map.weather === 'lluvia' || map.weather === 'niebla' || map.weather === 'nieve') {
+    uniforms.mistTint.value.lerp(new THREE.Color(map.weather === 'nieve' ? '#a4b9cb' : '#51627a'),
+      .45 * (map.weatherIntensity ?? .55));
+  }
   useFrame(({ clock, gl }) => {
     uniforms.mistView.value.set(gl.domElement.width, gl.domElement.height, reduced ? 0 : clock.elapsedTime);
   });

@@ -28,6 +28,7 @@ function strokeTexture(strokes) {
 const GRAVEL = [[34, 40, 13], [88, 30, 9], [68, 72, 14], [28, 96, 9], [100, 98, 12]].map(([x, y, size]) => [
   [x - size, y + size * 0.55], [x - size * 0.1, y - size * 0.6], [x + size, y + size * 0.55],
 ]);
+GRAVEL.push([[12,72],[62,22]], [[67,110],[116,61]]);
 // Aspa entre esquinas: «aquí no se pisa», sin tapar la columna pintada
 const BLOCKED = [
   [[14, 34], [14, 14], [34, 14]], [[94, 14], [114, 14], [114, 34]],

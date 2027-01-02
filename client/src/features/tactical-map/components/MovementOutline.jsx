@@ -1,3 +1,4 @@
+import { useBoardReducedMotion } from '../hooks/useBoardReducedMotion.js';
 import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
@@ -68,6 +69,7 @@ export default function MovementOutline({
   pulse = true,
 }) {
   const materialRef = useRef(null);
+  const reduced = useBoardReducedMotion();
   const edges = useMemo(() => outlineEdges(cells), [cells]);
   const geometry = useMemo(
     () => (edges.length ? buildOutlineGeometry(edges, gridSize, elevation) : null),
@@ -75,7 +77,7 @@ export default function MovementOutline({
   );
 
   useFrame(({ clock }) => {
-    if (!materialRef.current || !pulse) return;
+    if (!materialRef.current || !pulse || reduced) return;
     materialRef.current.opacity = opacity * (0.78 + Math.sin(clock.elapsedTime * 2.6) * 0.16);
   });
 

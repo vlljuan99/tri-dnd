@@ -1,3 +1,4 @@
+import { useBoardReducedMotion } from '../hooks/useBoardReducedMotion.js';
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
@@ -80,7 +81,7 @@ export function PathMarkers({ cells, gridSize, tooFar, elevation }) {
   );
 }
 
-function OverlayCell({ col, row, gridSize, color, opacity, y, animated, index }) {
+function OverlayCell({ col, row, gridSize, color, opacity, y, animated, index, shape }) {
   const meshRef = useRef(null);
   const materialRef = useRef(null);
   const startRef = useRef(null);
@@ -101,7 +102,9 @@ function OverlayCell({ col, row, gridSize, color, opacity, y, animated, index })
       scale={animated ? 0.01 : 1}
       raycast={() => null}
     >
-      <planeGeometry args={[gridSize * 0.92, gridSize * 0.92]} />
+      {shape === 'vision' ? <ringGeometry args={[gridSize * .31,gridSize * .43,24]} />
+        : shape === 'peligro' ? <ringGeometry args={[gridSize * .22,gridSize * .48,3,1,Math.PI/2]} />
+        : <planeGeometry args={[gridSize * .92,gridSize * .92]} />}
       <meshBasicMaterial ref={materialRef} color={color} transparent opacity={opacity} depthWrite={false} />
     </mesh>
   );
@@ -117,10 +120,12 @@ export default function MovementRange({
   opacity = 0.28,
   y = 0.018,
   animated = false,
+  shape,
   // Relieve del tablero: sobre una cornisa el overlay se pinta a la altura de
   // la plataforma; a ras de suelo quedaría tapado por ella.
   elevation = null,
 }) {
+  const reduced = useBoardReducedMotion();
   if (!cells?.length) return null;
   return (
     <group>
@@ -134,7 +139,8 @@ export default function MovementRange({
           color={color}
           opacity={opacity}
           y={y + cellGroundY(elevation, col, row)}
-          animated={animated}
+          shape={shape}
+          animated={animated && !reduced}
         />
       ))}
     </group>

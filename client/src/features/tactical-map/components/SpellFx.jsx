@@ -131,6 +131,33 @@ export function Sparks({ fx, size, radius, duration = 860, count = 26 }) {
   );
 }
 
+// La huella comparte el evento visible y su caducidad. No sobrevive a un
+// cambio de planta ni deja pistas de un impacto que la mesa no recibió.
+function Scorch({ fx, target, size }) {
+  const ref = useRef();
+  useFrame(() => {
+    const age = Date.now() - fx.createdAt - fx.travel;
+    ref.current.visible = age >= 0 && age < 1400;
+    ref.current.material.uniforms.alpha.value = .76 * (1 - clamp((age - 450) / 950));
+  });
+  return (
+    <mesh ref={ref} visible={false} position={[target.x,target.y+.031,target.z]}
+      rotation={[-Math.PI/2,0,0]} raycast={ignore}>
+      <planeGeometry args={[size,size]} />
+      <shaderMaterial transparent depthWrite={false}
+        vertexShader={`varying vec2 p;
+          void main(){p=uv-.5;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`}
+        fragmentShader={`varying vec2 p;
+          uniform float alpha;
+          void main(){
+            float d=length(p)+.043*sin(atan(p.y,p.x)*9.)+.03*sin(p.x*52.);
+            gl_FragColor=vec4(mix(vec3(.045,.018,.012),vec3(.86,.21,.03),smoothstep(.26,.39,d)),
+              alpha*(1.-smoothstep(.32,.43,d)));
+          }`} uniforms={{ alpha: { value: 0 } }} />
+    </mesh>
+  );
+}
+
 export default function SpellFx({ fx, gridSize, elevation }) {
   const ring = useRef(null);
   const point = (cell) => spellPoint(cell, gridSize, elevation);
@@ -152,6 +179,8 @@ export default function SpellFx({ fx, gridSize, elevation }) {
     <group>
       {fx.travel > 0 && (missed || fx.element !== 'lightning') &&
         <Bolt fx={fx} source={source} target={target} size={gridSize} missed={missed} />}
+      {!missed && fx.element === 'fire' && !fx.aim.altitude &&
+        <Scorch fx={fx} target={target} size={gridSize} />}
       {!missed && <ElementalFx fx={fx} wave={wave} size={gridSize} elevation={elevation} />}
       {!missed && !wave.directional && (
         <group position={[target.x, target.y + 0.1, target.z]}>

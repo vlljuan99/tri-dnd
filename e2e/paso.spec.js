@@ -17,7 +17,7 @@ if (process.env.TRIDND_BENCH) {
     map.id = map.floors[0].id = room.id = 1;
     const baseline = process.env.TRIDND_BENCH === 'base';
     if (!baseline) map.landscape = 'desfiladero';
-    map.tokens = room.tokens.filter(t => !t.hidden).map((t, i) => ({ ...t, roomId: 1, id: i + 1 }));
+    map.tokens = room.tokens.filter(t => !t.hidden).map((t, i) => ({ ...t, hasLoot: Boolean(t.loot?.length), roomId: 1, id: i + 1 }));
     map.characterTokens = [{ characterId: 1, name: 'Lía', roomId: 1, x: 2, y: 10, miniature: { style: 'ranger', race: 'elf' } }];
     await page.route('**/mapa-activo*', route => route.fulfill({ json: { map } }));
     const errors = [];
@@ -31,6 +31,8 @@ if (process.env.TRIDND_BENCH) {
       window.__THREE_DEVTOOLS__.addEventListener('observe', ({ detail }) => {
         if (detail.isScene) scenes.push(detail);
       });
+      window.gridOpacity = () => scenes.find(s => s.getObjectByName('rejilla'))?.getObjectByName('rejilla').material.opacity;
+      window.hasWeather = () => scenes.some(s => s.getObjectByName('particulas-clima'));
       window.disposed = 0;
       window.observeBanks = () => {
         const banks = new Set();
@@ -78,6 +80,15 @@ if (process.env.TRIDND_BENCH) {
       if (software) expect(stats.gpu).toContain('SwiftShader');
       console.log(mode, stats);
       await page.screenshot({ quality: 90, path: test.info().outputPath(mode + '.jpg') });
+      if (!baseline && mode === 'ilustrado') {
+        const measure = page.getByRole('button', { name: 'Medir distancia' });
+        const idle = await page.evaluate(() => window.gridOpacity());
+        expect(idle).toBeLessThan(.16);
+        await measure.click();
+        await expect.poll(() => page.evaluate(() => window.gridOpacity())).toBeGreaterThan(idle);
+        await measure.click();
+        await expect.poll(() => page.evaluate(() => window.gridOpacity())).toBe(idle);
+      }
       if (software) continue;
       await page.mouse.move(808, 405);
       for (let i = 0; i < 7; i++) await page.mouse.wheel(0, -120);
@@ -95,7 +106,9 @@ if (process.env.TRIDND_BENCH) {
       await expect(page.getByText(/Bandido arquero · casilla 14,/)).toBeVisible();
       if (!baseline && mode === 'ilustrado') {
         await expect.poll(() => page.evaluate(() => window.mist())).toBe(0);
+        expect(await page.evaluate(() => window.hasWeather())).toBe(false);
         await page.emulateMedia({ reducedMotion: 'no-preference' });
+        await expect.poll(() => page.evaluate(() => window.hasWeather())).toBe(true);
         await expect.poll(() => page.evaluate(() => window.mist())).toBeGreaterThan(0);
         await page.emulateMedia({ reducedMotion: 'reduce' });
         await expect.poll(() => page.evaluate(() => window.mist())).toBe(0);

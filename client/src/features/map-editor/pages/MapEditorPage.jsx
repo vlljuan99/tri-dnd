@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../../../api.js';
 import BestiaryBrowser from '../../../components/BestiaryBrowser.jsx';
@@ -42,7 +42,10 @@ const mainTool = (active) =>
     active ? 'border-gold bg-gold/15 text-gold' : 'border-bone/20 text-bone/75 hover:border-gold/50'
   }`;
 
+const MapPreview = lazy(() => import('../components/MapPreview.jsx'));
+
 export default function MapEditorPage() {
+  const [preview, setPreview] = useState(false);
   const { id } = useParams();
   const [searchParams] = useSearchParams();
   const campaignId = Number(id);
@@ -748,6 +751,8 @@ export default function MapEditorPage() {
                       </button>
                     )
                   )}
+                  <button type="button" disabled={!hasRooms || busy} className={toolButton(preview)}
+                    onClick={() => setPreview(true)}>Vista 3D</button>
                   <button
                     type="button"
                     onClick={() => setRenamingFloor(true)}
@@ -1061,7 +1066,13 @@ export default function MapEditorPage() {
                         ))}
                       </select>
                     )}
+                    {tokenKind === 'objeto' && <datalist id="modelos-objeto">
+                      {['Carro volcado','Cofre','Sarcófago','Caja','Barril','Yunque','Armario','Mesa','Silla',
+                        'Tienda','Árbol','Ruinas','Columna','Escombros','Restos de batalla'].map(name =>
+                        <option key={name} value={name} />)}
+                    </datalist>}
                     <input
+                      list={tokenKind === 'objeto' ? 'modelos-objeto' : undefined}
                       value={tokenName}
                       onChange={(e) => setTokenName(e.target.value)}
                       placeholder={{ criatura: 'Nombre (Esqueleto…)', objeto: 'Nombre (Cofre…)' }[toolId] ?? 'Nombre (Foso…)'}
@@ -1158,6 +1169,11 @@ export default function MapEditorPage() {
                 />
               ) : (
                 <div className="relative flex min-h-0 flex-1">
+                  {preview && hasRooms && (
+                    <Suspense fallback={<div className="absolute z-30 bg-night-950 p-3 text-gold">Preparando vista 3D…</div>}>
+                      <MapPreview source={map} floorId={activeFloorId} onClose={() => setPreview(false)} />
+                    </Suspense>
+                  )}
                   <EditorCanvas
                     floor={activeFloor}
                     doors={map.doors}
