@@ -1,4 +1,5 @@
 import { api } from '../../../api.js';
+import { useRoom } from '../../../store/socket.js';
 import { composeBoardFromMap } from '../domain/composite.js';
 
 /**
@@ -9,7 +10,8 @@ import { composeBoardFromMap } from '../domain/composite.js';
 export class TacticalMapRepository {
   async getMapByCampaignId(campaignId, { role, floorId, playerView = false } = {}) {
     const query = playerView ? '?vista=jugador' : '';
-    const { map: activeMap } = await api(`/campaigns/${campaignId}/mapa-activo${query}`);
+    const { map: activeMap, combatAlertId } = await api(`/campaigns/${campaignId}/mapa-activo${query}`);
+    if (combatAlertId != null) useRoom.getState().notifyCombatAlert(combatAlertId);
     const board = composeBoardFromMap(activeMap, floorId);
     if (!board) {
       throw new Error(

@@ -96,8 +96,8 @@ export function startSoloAdventure(campaignId, userId, source, characterId) {
   ).run(characterId);
   restoreResources(characterId, 'largo');
   ensureCharacterTokens(getMap(campaignId, mapId), campaignId);
-  ensureCombatantForCharacter(campaignId, characterId, { firstTurn: true });
-  return mapId;
+  const joined = ensureCombatantForCharacter(campaignId, characterId, { firstTurn: true });
+  return { mapId, encounterStarted: Boolean(joined?.encounterStarted) };
 }
 
 /**
@@ -116,6 +116,7 @@ export function retrySoloAdventure(campaign, userId) {
   if (!character) return { error: 'Esta partida no tiene un aventurero asignado' };
   const source = resolveSkirmishSource({ presetId });
   if (source.error) return source;
+  let started = null;
   db.transaction(() => {
     db.prepare('DELETE FROM opportunity_attacks WHERE campaign_id = ?').run(campaign.id);
     db.prepare('DELETE FROM combatants WHERE campaign_id = ?').run(campaign.id);
@@ -123,9 +124,9 @@ export function retrySoloAdventure(campaign, userId) {
       'UPDATE game_tables SET active_map_id = NULL, combat_active = 1, combat_round = 1, combat_turn_id = NULL WHERE campaign_id = ?'
     ).run(campaign.id);
     db.prepare('DELETE FROM maps WHERE campaign_id = ? AND skirmish_preset_id IS NOT NULL').run(campaign.id);
-    startSoloAdventure(campaign.id, userId, source, character.id);
+    started = startSoloAdventure(campaign.id, userId, source, character.id);
   })();
-  return { ok: true, characterId: character.id };
+  return { ok: true, characterId: character.id, encounterStarted: Boolean(started?.encounterStarted) };
 }
 
 /** Nivel inicial que declara un escenario: el extremo bajo de «3-4», o 1. */

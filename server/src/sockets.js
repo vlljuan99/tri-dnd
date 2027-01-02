@@ -100,6 +100,8 @@ import {
   monsterSpeedFeet,
   startTurnFor,
   ensureTurnStarted,
+  hasActiveEnemies,
+  turnStartOpensEncounter,
   activateTurnMode,
   deactivateTurnMode,
   trySpendAction,
@@ -3053,6 +3055,7 @@ export function setupSockets(io) {
         ? null
         : rollInitiativeDetailed({ kind: cleanKind, character_id: charId, monster_index: monsterIdx });
 
+      const activeEnemiesBefore = hasActiveEnemies(campaignId);
       const inserted = db.prepare(
         `INSERT INTO combatants (campaign_id, character_id, kind, name, initiative, hp_current,
          hp_max, ac, monster_index, initiative_source, initiative_d20, initiative_mod, death_state)
@@ -3077,8 +3080,13 @@ export function setupSockets(io) {
         discoverCreatures(campaignId, [{ monster_index: monsterIdx, name: cleanName }]);
         notifyBestiary(campaignId);
       }
-      ensureTurnStarted(campaignId);
+      const turn = ensureTurnStarted(campaignId);
+      const encounterStarted = turnStartOpensEncounter({
+        turnStarted: turn.started,
+        activeEnemiesBefore,
+      });
       broadcastCombat(campaignId);
+      if (encounterStarted) notifyCombatStarted(campaignId);
       if (detail) narrateInitiativeRolls(campaignId, [{ name: cleanName, kind: cleanKind, ...detail }]);
       scheduleEnemyAiTurn(campaignId);
       cb?.({ ok: true });
@@ -3155,6 +3163,7 @@ export function setupSockets(io) {
          initiative_source, initiative_d20, initiative_mod, death_state)
          VALUES (?, ?, 'pj', ?, ?, 'auto', ?, ?, ?)`
       );
+      const activeEnemiesBefore = hasActiveEnemies(campaignId);
       const rolls = [];
       for (const c of characters) {
         if (existingIds.has(c.id)) continue;
@@ -3171,8 +3180,13 @@ export function setupSockets(io) {
         rolls.push({ name: c.name, kind: 'pj', ...detail });
       }
       scaleDragonsForParty(campaignId);
-      ensureTurnStarted(campaignId);
+      const turn = ensureTurnStarted(campaignId);
+      const encounterStarted = turnStartOpensEncounter({
+        turnStarted: turn.started,
+        activeEnemiesBefore,
+      });
       broadcastCombat(campaignId);
+      if (encounterStarted) notifyCombatStarted(campaignId);
       narrateInitiativeRolls(campaignId, rolls);
       scheduleEnemyAiTurn(campaignId);
       cb?.({ ok: true });

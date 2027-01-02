@@ -198,6 +198,28 @@ export function startTurnFor(campaignId, combatantId, round) {
   return { expiredConditions };
 }
 
+// ¿Hay al menos un enemigo vivo en el tracker de esta campaña?
+export function hasActiveEnemies(campaignId) {
+  return Boolean(
+    db
+      .prepare(
+        `SELECT 1 FROM combatants
+         WHERE campaign_id = ? AND kind = 'enemigo'
+           AND (hp_current IS NULL OR hp_current > 0)
+         LIMIT 1`
+      )
+      .get(campaignId)
+  );
+}
+
+// Una escaramuza o ensayo con enemigos ya desplegados (`startCombat: false`)
+// pasa a turnos de verdad cuando se asigna el primer turno (`combat_turn_id`
+// pasa de NULL a un combatiente) habiendo ya enemigos vivos en el tracker.
+// Si el turno ya estaba rodando o no había enemigos, no repite ni anticipa.
+export function turnStartOpensEncounter({ turnStarted, activeEnemiesBefore }) {
+  return Boolean(turnStarted && activeEnemiesBefore);
+}
+
 // Si el modo por turnos está activo y no hay nadie actuando (mesa recién
 // activada, o el tracker estaba vacío y acaba de entrar el primero), arranca
 // con el primero por iniciativa sin tocar la ronda en curso.
@@ -205,10 +227,13 @@ export function ensureTurnStarted(campaignId) {
   const table = db
     .prepare('SELECT combat_active, combat_turn_id, combat_round FROM game_tables WHERE campaign_id = ?')
     .get(campaignId);
-  if (!table?.combat_active || table.combat_turn_id) return;
+  if (!table?.combat_active || table.combat_turn_id) {
+    return { started: false, expiredConditions: [] };
+  }
   const list = orderedCombatants(campaignId).filter(combatantTakesTurn);
-  if (!list.length) return;
-  return startTurnFor(campaignId, list[0].id, table.combat_round ?? 1);
+  if (!list.length) return { started: false, expiredConditions: [] };
+  const { expiredConditions } = startTurnFor(campaignId, list[0].id, table.combat_round ?? 1);
+  return { started: true, combatantId: list[0].id, expiredConditions };
 }
 
 // Activa el modo por turnos como arranque fresco de encuentro: resetea los
@@ -303,7 +328,10 @@ export function ensureCombatantForCharacter(campaignId, characterId, { firstTurn
   // Entrar a un combate ya en marcha tira iniciativa sola (y guarda el
   // desglose); fuera del modo por turnos se queda sin tirar hasta que el DM
   // abra el combate, que es cuando el orden importa.
-  const table = db.prepare('SELECT combat_active FROM game_tables WHERE campaign_id = ?').get(campaignId);
+  const table = db
+    .prepare('SELECT combat_active, combat_turn_id FROM game_tables WHERE campaign_id = ?')
+    .get(campaignId);
+  const activeEnemiesBefore = hasActiveEnemies(campaignId);
   const detail = table?.combat_active
     ? rollInitiativeDetailed({ kind: 'pj', character_id: characterId })
     : null;
@@ -327,12 +355,17 @@ export function ensureCombatantForCharacter(campaignId, characterId, { firstTurn
   // Los escenarios preparados sin DM conceden la apertura al aventurero. La
   // iniciativa se conserva y seguirá ordenando los turnos posteriores; solo
   // evitamos que la IA actúe antes de que el jugador haya podido hacer nada.
+  let turnStarted = false;
   if (firstTurn && table?.combat_active) {
+    turnStarted = table.combat_turn_id == null;
     startTurnFor(campaignId, Number(inserted.lastInsertRowid), 1);
   } else {
-    ensureTurnStarted(campaignId);
+    turnStarted = ensureTurnStarted(campaignId).started;
   }
-  return detail ? { inserted: true, name: character.name, ...detail } : { inserted: true };
+  const encounterStarted = turnStartOpensEncounter({ turnStarted, activeEnemiesBefore });
+  return detail
+    ? { inserted: true, encounterStarted, name: character.name, ...detail }
+    : { inserted: true, encounterStarted };
 }
 
 // ¿Está este personaje a 0 PG o menos? Inconsciente (agonizando o ya
