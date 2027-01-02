@@ -741,6 +741,7 @@ campaignsRouter.post('/:id/reintentar', (req, res) => {
   notifyCharacter(row.id, result.characterId);
   notifyCampaignMap(row.id);
   notifyCombat(row.id);
+  if (result.encounterStarted) notifyCombatStarted(row.id);
   res.json({ ok: true });
 });
 
@@ -1255,10 +1256,16 @@ campaignsRouter.get('/:id/mapa-activo', (req, res) => {
     .all(activeMapId)
     .map((r) => r.character_id);
   let anyJoined = false;
+  let encounterStarted = false;
   for (const characterId of presentCharacterIds) {
-    if (ensureCombatantForCharacter(req.params.id, characterId)) anyJoined = true;
+    const joined = ensureCombatantForCharacter(req.params.id, characterId);
+    if (joined) {
+      anyJoined = true;
+      if (joined.encounterStarted) encounterStarted = true;
+    }
   }
   if (anyJoined) notifyCombat(req.params.id);
+  const combatAlertId = encounterStarted ? notifyCombatStarted(req.params.id) : null;
 
   // El DM puede pedir la vista de los jugadores (?vista=jugador) para
   // comprobar qué está viendo el grupo realmente
@@ -1269,6 +1276,7 @@ campaignsRouter.get('/:id/mapa-activo', (req, res) => {
         ? serializeFullMap(map, req.params.id)
         // En un ensayo el DM tiene héroe propio, y ve lo que vería su jugador
         : serializeMapForPlayer(map, asPlayer && !isRehearsal(req.params.id) ? null : req.user.id),
+    ...(combatAlertId != null ? { combatAlertId } : {}),
   });
 });
 

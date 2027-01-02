@@ -90,10 +90,15 @@ export function notifyCombat(campaignId) {
 // Señal de "acaba de empezar el combate": el cartel de aviso a pantalla en la
 // mesa (todos los clientes) y el mensaje de sistema en el chat. Se emite tanto
 // desde el arranque manual del DM como desde el automático al descubrir
-// enemigos, para que el aviso sea el mismo por cualquier vía.
+// enemigos o al pasar a turnos una escaramuza con enemigos ya desplegados,
+// para que el aviso sea el mismo por cualquier vía.
+let combatAlertSeq = 0;
+
 export function notifyCombatStarted(campaignId) {
-  ioRef?.to(`campaign:${campaignId}`).emit('combat:started');
+  const alertId = ++combatAlertSeq;
+  ioRef?.to(`campaign:${campaignId}`).emit('combat:started', { alertId });
   postSystemMessage(campaignId, 'El combate ha comenzado.');
+  return alertId;
 }
 
 // Presentación de jefes y primeras criaturas (Fase 4d + #88): cada vez que el

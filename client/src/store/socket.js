@@ -51,9 +51,11 @@ export const useRoom = create((set, get) => ({
   removedCampaignId: null,
   combat: { active: false, round: 1, turnId: null, enemyAiEnabled: false, combatants: [], opportunities: [] },
   // Sube cada vez que el servidor avisa de que ACABA de empezar el combate
-  // (arranque manual del DM o automático al descubrir enemigos): la mesa lo
-  // observa para mostrar el cartel de aviso a pantalla unos segundos.
+  // (arranque manual del DM, automático al descubrir enemigos o paso a turnos
+  // de una escaramuza con enemigos ya desplegados): la mesa lo observa para
+  // mostrar el cartel de aviso a pantalla unos segundos.
   combatAlert: 0,
+  lastCombatAlertId: null,
   // Contador que sube cuando el servidor avisa de que el mapa activo cambió;
   // quien muestre el mapa lo observa y vuelve a pedir /mapa-activo
   mapVersion: 0,
@@ -248,7 +250,7 @@ export const useRoom = create((set, get) => ({
     socket.on('personaje:recursos', ({ characterId }) => set(({ resourceVersions: versions }) => ({
       resourceVersions: { ...versions, [characterId]: (versions[characterId] ?? 0) + 1 },
     })));
-    socket.on('combat:started', () => set((s) => ({ combatAlert: s.combatAlert + 1, recentEffects: [] })));
+    socket.on('combat:started', (payload) => get().notifyCombatAlert(payload?.alertId ?? null));
     // Tiradas pendientes (Fase 4c). El aviso no pasa por la cola de dados: es
     // una petición de gesto, no un resultado, y llega antes que cualquier dado.
     socket.on('tirada:pendiente', (pending) => {
@@ -335,6 +337,17 @@ export const useRoom = create((set, get) => ({
     return socket;
   },
 
+  notifyCombatAlert(alertId = null) {
+    set((s) => {
+      if (alertId != null && s.lastCombatAlertId === alertId) return s;
+      return {
+        combatAlert: s.combatAlert + 1,
+        lastCombatAlertId: alertId ?? s.lastCombatAlertId,
+        recentEffects: [],
+      };
+    });
+  },
+
   joinRoom(campaignId) {
     const s = get().ensureSocket();
     if (get().campaignId === campaignId) return;
@@ -342,6 +355,7 @@ export const useRoom = create((set, get) => ({
     clearAimTimers();
     set({
       campaignId, messages: [], online: [], joinError: null, removedCampaignId: null,
+      combatAlert: 0, lastCombatAlertId: null,
       worldTravel: null, spellAims: [], spellFx: [], combatVisuals: [], recentEffects: [], pendingRolls: [], pendingResults: [], trapAlert: null,
       subtitle: null, finisherRequest: null, bossIntro: null, presentedBossIds: [], discoveries: [], whisperNote: null, combatSummary: null,
     });
@@ -377,6 +391,8 @@ export const useRoom = create((set, get) => ({
       messages: [],
       online: [],
       combat: { active: false, round: 1, turnId: null, enemyAiEnabled: false, combatants: [], opportunities: [] },
+      combatAlert: 0,
+      lastCombatAlertId: null,
       worldTravel: null,
       spellAims: [],
       spellFx: [],
