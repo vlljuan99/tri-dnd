@@ -443,6 +443,12 @@ test('el botín autorizado de un cofre solo llega con visión y no se duplica al
     const afterReconnect = [];
     viewerAgain.onAny((event, payload) => afterReconnect.push({ event, payload }));
     await joinRoom(viewerAgain, ctx.campaignId);
+    for (const cookie of [ctx.viewerCookie, allyCookie, ctx.dmCookie, ctx.blindCookie]) {
+      const { body } = await apiFetch(server.baseUrl, cookie, 'GET', `/api/campaigns/${ctx.campaignId}/mapa-activo`);
+      assert.ok(!body.map.tokens.some((t) => t.id === chestId));
+      assert.deepEqual(body.map.scenery, cookie === ctx.blindCookie ? [] :
+        [{ roomId: chestBefore.roomId, col: 2, row: 1, model: 'cofre' }]);
+    }
     const secondLoot = await apiFetch(
       server.baseUrl,
       ctx.viewerCookie,

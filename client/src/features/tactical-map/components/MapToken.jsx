@@ -1,3 +1,4 @@
+import { Scenery } from './Scenery.jsx';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { useBoardReducedMotion } from '../hooks/useBoardReducedMotion.js';
@@ -106,6 +107,7 @@ function RangeIndicator({ size, state, reducedMotion }) {
 
 export default function MapToken({
   figures,
+  figurePositions = [],
   dragonSpan = 5, dragonPlan, dragonPart,
   token,
   board,
@@ -333,20 +335,6 @@ export default function MapToken({
         onSelect(token.id);
       }}
     >
-      {token.kind === 'objeto' && token.hasLoot && <group position={[0, 0.35, 0]} rotation={[0, -0.22, 0]}>
-        <mesh position={[0, 0.04, 0]}>
-          <boxGeometry args={[0.71, 0.39, 0.49]} />
-          <meshStandardMaterial color="#a04d20" />
-        </mesh>
-        {[-0.22, 0.22].map((x) => <mesh key={x} position={[x, 0.04, 0]}>
-          <boxGeometry args={[0.074, 0.416, 0.514]} />
-          <meshStandardMaterial color="#ffca55" emissive="#a56310" />
-        </mesh>)}
-        <mesh position={[0, 0.25, 0]} rotation={[0, Math.PI/4, 0]}>
-          <boxGeometry args={[0.16, 0.065, 0.16]} />
-          <meshBasicMaterial color="#ffea9c" />
-        </mesh>
-      </group>}
       {selected && <SelectionIndicator size={token.size} />}
       <RangeIndicator size={token.size} state={rangeState} reducedMotion={reducedMotion} />
       {active && !downed && <TurnIndicator size={token.size} reducedMotion={reducedMotion} />}
@@ -372,7 +360,11 @@ export default function MapToken({
           </group>
         </>}
       </group>
-      <group ref={discRef}>
+      {figures && !token.imageUrl && ['objeto','trampa'].includes(token.kind) ? (
+        <group position={[0,-.12,0]}>
+          <Scenery token={token} size={board.gridSize} selected={selected} figures={figurePositions} />
+        </group>
+      ) : <group ref={discRef}>
         <mesh castShadow receiveShadow position={[0, -0.055, 0]}>
           <cylinderGeometry args={[token.size * 0.48, token.size * 0.45, 0.11, segments]} />
           <meshStandardMaterial color="#323632" roughness={0.95} bumpMap={surfaces.grain} bumpScale={0.018} />
@@ -415,7 +407,7 @@ export default function MapToken({
             depthWrite={false}
           />
         </mesh>
-      </group>
+      </group>}
       {!reducedMotion && visuals.filter((v) => (v.type === 'hit' || v.deflected) && !v.spell).map((hit) => (
         <Sparks key={hit.id} fx={{ createdAt: hit.createdAt, travel: 0, color: hit.deflected ? '#bceaff' : hit.critical ? '#ffce55' : '#ff9664' }}
           size={token.size} radius={token.size * (hit.critical ? 1.65 : 1.12)}

@@ -1,9 +1,13 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { ambience } from '../domain/ambience.js';
+import { useEffect, useMemo } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { useReducedMotion } from 'framer-motion';
+import { useBoardReducedMotion } from '../hooks/useBoardReducedMotion.js';
+import { patchSkyShader } from '../lib/boardSky.js';
+import { mistField, patchRavineMist } from '../lib/ravineMist.js';
 import * as THREE from 'three';
 import { mistTexture, RockMaterial } from './BoardMaterials.jsx';
 import { fbm } from '../lib/structureGeometry.js';
+import { buildRavine } from '../lib/ravine.js';
 import { disabledCellsToSet, cellKey, gridDimensions } from '../domain/cells.js';
 
 const CLIFF_ROWS = 5;
@@ -64,56 +68,88 @@ function buildCliffs(map) {
   return geo;
 }
 
-export default function DungeonDepth({ map }) {
-  const reduced = useReducedMotion();
-  const material = useRef(null);
+// Al inclinar la cámara, rebajar solo la ladera del primer plano. La
+// dirección de salida de cada roca está en el espacio local del tablero.
+function patchBank(shader) {
+  patchSkyShader(shader);
+  shader.vertexShader = 'attribute vec2 outward;\n' + shader.vertexShader.replace(
+    '#include <begin_vertex>',
+    `#include <begin_vertex>
+    float toward = dot(outward, vec2(viewMatrix[0].z, viewMatrix[2].z));
+    transformed.y -= max(transformed.y, 0.) * smoothstep(.40, .82, toward) * .93;`
+  );
+}
+
+function Ravine({ profile, gridSize, uniforms }) {
+  const { stone, plants } = useMemo(() => buildRavine(profile), [profile]);
+  useEffect(() => () => { stone.dispose(); plants.dispose(); }, [stone, plants]);
+  return (
+    <group scale={gridSize}>
+      <mesh geometry={stone} receiveShadow raycast={() => null}>
+        <RockMaterial vertexColors flatShading side={THREE.DoubleSide} onBeforeCompile={shader => {
+          patchBank(shader);
+          patchRavineMist(shader, uniforms);
+        }} />
+      </mesh>
+      <mesh geometry={plants} receiveShadow raycast={() => null}>
+        <meshStandardMaterial vertexColors flatShading side={THREE.DoubleSide} roughness={0.96} onBeforeCompile={patchBank} />
+      </mesh>
+    </group>
+  );
+}
+
+function Cliffs({ map }) {
   const cliffs = useMemo(() => buildCliffs(map), [map.width, map.height, map.gridSize, map.disabledCells]);
   useEffect(() => () => cliffs.dispose(), [cliffs]);
+  return (
+    <mesh geometry={cliffs} scale={map.gridSize} raycast={() => null}>
+      <RockMaterial vertexColors flatShading side={THREE.DoubleSide} />
+    </mesh>
+  );
+}
+
+export default function DungeonDepth({ map, ravine }) {
+  const reduced = useBoardReducedMotion();
   const mist = useMemo(mistTexture, []);
   useEffect(() => () => mist.dispose(), [mist]);
+  const valley = Boolean(ravine);
   const uniforms = useMemo(() => ({
     haze: { value: mist },
-    tint: { value: new THREE.Color(map.timeOfDay === 'noche' ? '#223951' :
-      ['amanecer', 'atardecer'].includes(map.timeOfDay) ? '#534153' : '#395261') },
-    time: { value: 0 },
-    aspect: { value: 1 },
-  }), [mist, map.timeOfDay]);
-  useFrame(({ clock, size }) => {
-    material.current.uniforms.time.value = reduced ? 0 : clock.elapsedTime;
-    material.current.uniforms.aspect.value = size.width / size.height;
+    mistTint: { value: new THREE.Color() },
+    mistView: { value: new THREE.Vector3(1, 1, 0) },
+    valley: { value: valley ? 1 : 0 },
+  }), [mist, valley]);
+  const twilight = ['amanecer', 'atardecer'].includes(map.timeOfDay);
+  uniforms.mistTint.value.set(map.timeOfDay === 'noche' ? '#223951' :
+    twilight ? (ravine ? '#54475b' : '#534153') : '#395261');
+  const theme = ambience(map);
+  if (theme === 'forja') uniforms.mistTint.value.lerp(new THREE.Color('#892e24'), .52);
+  if (theme === 'cripta') uniforms.mistTint.value.lerp(new THREE.Color('#184445'), .48);
+  if (map.weather === 'lluvia' || map.weather === 'niebla' || map.weather === 'nieve') {
+    uniforms.mistTint.value.lerp(new THREE.Color(map.weather === 'nieve' ? '#a4b9cb' : '#51627a'),
+      .45 * (map.weatherIntensity ?? .55));
+  }
+  useFrame(({ clock, gl }) => {
+    uniforms.mistView.value.set(gl.domElement.width, gl.domElement.height, reduced ? 0 : clock.elapsedTime);
   });
 
   return (
     <>
-      <mesh geometry={cliffs} scale={map.gridSize} raycast={() => null}>
-        <RockMaterial vertexColors flatShading side={THREE.DoubleSide} />
-      </mesh>
+      {ravine ? <Ravine profile={ravine} gridSize={map.gridSize} uniforms={uniforms} /> : <Cliffs map={map} />}
       {/* Al fondo del búfer de profundidad, por detrás de todo el tablero.
           No vela pasillos, casillas, texto ni indicadores de alcance. */}
       <mesh frustumCulled={false} renderOrder={100} raycast={() => null}>
         <planeGeometry args={[2, 2]} />
-        <shaderMaterial ref={material} uniforms={uniforms} depthWrite={false} toneMapped={false}
+        <shaderMaterial uniforms={uniforms} depthWrite={false} toneMapped={false}
           vertexShader={`
-            varying vec2 coord;
             void main() {
-              coord = uv - 0.5;
               gl_Position = vec4(position.xy, 1., 1.);
             }
           `}
           fragmentShader={`
-            varying vec2 coord;
-            uniform sampler2D haze;
-            uniform vec3 tint;
-            uniform float time;
-            uniform float aspect;
+            ${mistField}
             void main() {
-              vec2 uv = coord * vec2(aspect, 1.) * 0.72;
-              vec2 drift = vec2(time * 0.005, -time * 0.001);
-              float fog = texture2D(haze, uv + drift).r;
-              fog = mix(fog, texture2D(haze, uv * 1.9 - drift + fog * 0.09).r, 0.42);
-              float rim = 1. - smoothstep(0.14, 0.72, length(coord));
-              vec3 shade = vec3(0.002, 0.003, 0.006) + tint * (0.12 + 0.88 * rim) * pow(fog, 2.7);
-              gl_FragColor = vec4(shade, 1.);
+              gl_FragColor = vec4(readMist().rgb, 1.);
               #include <colorspace_fragment>
             }
           `}

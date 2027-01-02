@@ -1,12 +1,12 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { useReducedMotion } from 'framer-motion';
+import { useBoardReducedMotion } from '../hooks/useBoardReducedMotion.js';
 import * as THREE from 'three';
 
 // Un solo lote de llamas, halos y ascuas, por encima de los fluidos y sin añadir luces reales ni proyectar sombras.
 export default function TorchGlow({ lights, size }) {
   const mesh = useRef(null);
-  const reduced = useReducedMotion();
+  const reduced = useBoardReducedMotion();
   const sources = useMemo(() => lights.filter((light) => !light.dim), [lights]);
   const uniforms = useMemo(() => ({ time: { value: 0 } }), []);
   useLayoutEffect(() => {

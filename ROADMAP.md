@@ -1,5 +1,11 @@
 # Hoja de ruta de TriDnD
 
+## Tableros como dioramas · [#203](https://github.com/vlljuan99/tri-dnd/issues/203)
+
+- [x] El [Paso del Cuervo](docs/PASO-DEL-CUERVO.md) tiene repisas, grava, grupos de árboles y un borde de roca que se pierde en la bruma.
+- [x] Los [cuatro escenarios y el editor](docs/TABLEROS-203.md) comparten el renderizado, con modelos para los objetos, luces de lava y magia y ayudas tácticas según la acción. Los nuevos saqueos dejan restos decorativos filtrados por visión.
+- [ ] Aprobar las comparativas y completar la [medición y los niveles de calidad](https://github.com/vlljuan99/tri-dnd/issues/212) en CPU, GPU integrada y móvil físico.
+
 ## Privacidad de la ficha · 31-dic-2026
 
 - [x] La ficha solo la abren su dueño, el DM actual y los compañeros de campaña; para los demás no existe. El DM no recibe las notas. Un compañero ve cifras, equipo en uso, conjuros y rasgos, pero no la mochila, las notas, las secciones propias, el trasfondo ni el alineamiento. Desplegado el 1-ene-2027.

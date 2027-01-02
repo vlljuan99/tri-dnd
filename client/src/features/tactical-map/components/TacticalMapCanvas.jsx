@@ -1,3 +1,4 @@
+import { Remains } from './Scenery.jsx';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -156,6 +157,9 @@ export default function TacticalMapCanvas({
   // mapa de niveles que usa el pathfinding para cobrar la subida.
   const { elevation } = board;
   const visible = map.tokens.filter((token) => token.visible);
+  const figurePositions = visible.filter(t => !['objeto','trampa'].includes(t.kind)).map(t => ({
+    ...t.position, id: t.id, y: tokenGroundY(elevation, t.position, map.gridSize) + .45 + (t.altitude ?? 0) * map.gridSize,
+  }));
   const findToken = (ref) => visible.find((candidate) =>
     ref.characterId != null ? candidate.characterId === ref.characterId : candidate.serverId === ref.mapTokenId
   );
@@ -188,16 +192,19 @@ export default function TacticalMapCanvas({
           missedHandlerRef.current = handler;
         }}
       />
-      <MapFloor map={map} pending={pending} elevation={elevation} />
+      <MapFloor map={map} pending={pending} elevation={elevation}
+        focus={figurePositions.find(t => t.id === (selectedTokenId ?? activeTokenId))} />
       {!ready && <FirstFrame pending={pending} onReady={setReady} />}
-      <MapGrid map={map} visible={showGrid} />
+      <Remains map={map} elevation={elevation} figures={figurePositions} />
+      <MapGrid map={map} visible={showGrid} elevation={elevation}
+        planning={measureMode || reachableCells.length > 0 || pathCells.length > 0 ||
+          aimRangeCells?.normal?.length > 0 || aimRangeCells?.long?.length > 0 || aims.length > 0} />
       {/* Fase 3 (añadido): barrido al revelar una sala y brillo de trampa descubierta */}
       <RevealEffects map={map} />
-      {/* Terreno difícil, visión, camino y peligros conservan su relleno. Solo
-          el alcance usa contorno para no teñir la ilustración del suelo. */}
+      {/* Trama para el terreno, anillos para la visión y triángulos para los peligros. */}
       <DifficultTerrain cells={terrainCells} gridSize={map.gridSize} elevation={elevation} />
       <PaintedObstacles cells={blockedCells} gridSize={map.gridSize} elevation={elevation} />
-      <MovementRange cells={visionCells} gridSize={map.gridSize} color="#6cb7d9" opacity={0.24} y={0.018} elevation={elevation} />
+      <MovementRange shape="vision" cells={visionCells} gridSize={map.gridSize} color="#6cb7d9" opacity={0.24} y={0.018} elevation={elevation} />
       <MovementOutline cells={reachableCells} gridSize={map.gridSize} elevation={elevation} />
       {/* Naranja para el alcance del arma, frente al verde del movimiento: son
           dos preguntas distintas ("hasta dónde ando" / "hasta dónde disparo") y
@@ -227,6 +234,7 @@ export default function TacticalMapCanvas({
       {(map.hazardZones ?? []).map((zone, index) => (
         <MovementRange
           key={zone.id}
+          shape="peligro"
           cells={zone.cells}
           gridSize={map.gridSize}
           color={HAZARD_COLORS[zone.visualType] ?? HAZARD_COLORS.arcana}
@@ -287,7 +295,7 @@ export default function TacticalMapCanvas({
           });
           const combatant = combatants.find(matchesToken);
           return (
-            <MapToken
+            <MapToken figurePositions={figurePositions}
               figures={figures}
               dragonSpan={dragonSpan} dragonPlan={dragonPlan} dragonPart={dragonPart}
               key={`${motionEpoch}/${map.floorId}/${map.origin?.x}/${map.origin?.y}/${token.id}`}

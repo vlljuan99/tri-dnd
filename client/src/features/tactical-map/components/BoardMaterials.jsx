@@ -214,7 +214,7 @@ function release(entries, name, entry) {
   entries.delete(name);
 }
 
-export function BoardMaterials({ map, rooms, children }) {
+export function BoardMaterials({ map, rooms, focus, children }) {
   const drawn = useMemo(() => ({ floor: stoneTextures(), rock: rockTextures() }), []);
   useEffect(() => () => { disposeStone(drawn.floor); disposeStone(drawn.rock); }, [drawn]);
   const floors = useFloors(rooms, map.terrainStyle);
@@ -234,8 +234,10 @@ export function BoardMaterials({ map, rooms, children }) {
   }, [geometry, cols, rows]);
   useEffect(() => () => field.dispose(), [field]);
   const uniforms = useMemo(() => ({
+    focusPoint: { value: new THREE.Vector4() },
     boardField: { value: null }, boardSize: { value: new THREE.Vector2() }, boardGrid: { value: 1 }, boardWet: { value: 0 },
   }), []);
+  uniforms.focusPoint.value.set(focus?.x ?? 0, focus?.y ?? 0, focus?.z ?? 0, focus ? map.gridSize : 0);
   uniforms.boardField.value = field;
   uniforms.boardSize.value.set(...fieldScale(cols, rows));
   uniforms.boardGrid.value = map.gridSize;
@@ -306,24 +308,41 @@ export function FloorMaterial({ material, ...props }) {
     aoMap={stone.arm} roughnessMap={stone.arm} color={tint} onBeforeCompile={patch} {...props} />;
 }
 
+// Recorte tramado solo delante de la figura activa, en el espacio de la
+// cámara. Se mantiene la silueta del muro y no se cambia su colisión.
+function patchStructure(shader, focus) {
+  patchSkyShader(shader);
+  shader.uniforms.focusPoint = focus;
+  shader.fragmentShader = 'uniform vec4 focusPoint;\n' + shader.fragmentShader.replace(
+    '#include <clipping_planes_fragment>', `
+      #include <clipping_planes_fragment>
+      if (focusPoint.w > 0.) {
+        vec3 delta = -vViewPosition - (viewMatrix * vec4(focusPoint.xyz, 1.)).xyz;
+        if (delta.z > .12 && length(delta.xy) < .6 * focusPoint.w &&
+          mod(floor(gl_FragCoord.x) + 2. * floor(gl_FragCoord.y), 4.) > .5) discard;
+      }`);
+}
+
 // La misma piedra, teñida por la ilustración de su sala.
 export function ArtRockMaterial({ texture, room, gridSize, ...props }) {
   // El material se compila una vez y conserva estos mismos objetos: si cambia
   // la ilustración o la sala, cambian sus valores.
+  const { focusPoint } = useBoardUniforms();
   const uniforms = useMemo(artUniforms, []);
   updateArtUniforms(uniforms, texture, room, gridSize);
   return <RockMaterial onBeforeCompile={(shader) => {
     patchArtShader(shader, uniforms);
-    patchSkyShader(shader);
+    patchStructure(shader, focusPoint);
   }} {...props} />;
 }
 
 export function RockMaterial(props) {
-  const { drawn, rock, natural } = useContext(MaterialsContext);
+  const { drawn, rock, natural, uniforms } = useContext(MaterialsContext);
+  const patch = shader => patchStructure(shader, uniforms.focusPoint);
   if (!rock) {
     return <meshStandardMaterial key="dibujada" map={drawn.rock.color} bumpMap={drawn.rock.relief} bumpScale={0.025}
-      color="#ffffff" roughness={0.96} onBeforeCompile={patchSkyShader} {...props} />;
+      color="#ffffff" roughness={0.96} onBeforeCompile={patch} {...props} />;
   }
   return <meshStandardMaterial key="roca" map={rock.color} normalMap={rock.normal} normalScale={[1.1, 1.1]}
-    roughnessMap={rock.arm} color={natural ? BOULDER_TINT : ROCK_TINT} onBeforeCompile={patchSkyShader} {...props} />;
+    roughnessMap={rock.arm} color={natural ? BOULDER_TINT : ROCK_TINT} onBeforeCompile={patch} {...props} />;
 }

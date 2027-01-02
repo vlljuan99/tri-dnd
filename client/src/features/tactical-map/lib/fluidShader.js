@@ -69,16 +69,17 @@ export const fluidFragmentShader = `
     // Fuera de la orilla no se ve nada: no hay nada que calcular
     if (bank <= .5 || vOpacity <= 0.) { gl_FragColor = vec4(0.); return; }
     float wave = noise(vCoord * 3.4 + uTime * .05) - .5;
-    float depth = smoothstep(.5, 1., bank + wave * .12);
+    float shore = bank - .12 * abs(wave) - .055 * noise(vCoord * 9.7);
+    float depth = smoothstep(.48, .98, shore + wave * .08);
     // El borde ondula hacia dentro: nunca moja una casilla seca.
-    float edge = smoothstep(.5, .58, bank + min(0., wave * .14));
+    float edge = smoothstep(.5, .57, shore);
     vec3 color;
     float alpha;
 
     if (uKind < .5) {
       float drift = fbm(vCoord * 1.1 + uTime * .02);
       color = mix(uColorB, uColorA, depth * .85 + drift * .25);
-      float foam = smoothstep(.12, .02, abs(depth - .1 - wave * .12)) * noise(vCoord * 11. + uTime * .2);
+      float foam = (1. - smoothstep(.02, .12, abs(depth - .1 - wave * .12))) * noise(vCoord * 11. + uTime * .2);
       color += vec3(.5, .58, .56) * foam * .42;
       color += vec3(.5, .66, .7) * glint(vCoord, 22.) * .11;
       alpha = mix(.28, .74, depth);
@@ -90,7 +91,7 @@ export const fluidFragmentShader = `
       float molten = 1. - smoothstep(.02, .16 + heat * .34, gap);
       vec3 crust = mix(vec3(.075, .035, .03), vec3(.3, .055, .02), heat) * (.7 + .6 * noise(vCoord * 9.));
       color = mix(crust, mix(vec3(.86, .16, .015), vec3(1., .72, .2), molten * molten), molten);
-      color += vec3(.42, .07, 0.) * smoothstep(.5, 0., gap) * .6;
+      color += vec3(.42, .07, 0.) * (1. - smoothstep(0., .5, gap)) * .6;
       color = mix(vec3(.09, .04, .03), color, smoothstep(0., .35, depth));
       alpha = 1.;
     } else if (uKind < 2.5) {
@@ -105,12 +106,12 @@ export const fluidFragmentShader = `
       float beat = fract(uTime * .22 + hash(cell));
       float d = length(at - (vec2(hash(cell + 3.), hash(cell + 7.)) - .5) * .5);
       float radius = beat * .2 * step(.6, hash(cell + 11.));
-      color += uColorB * smoothstep(.04, 0., abs(d - radius)) * (1. - beat) * .8 * step(.01, radius);
+      color += uColorB * (1. - smoothstep(0., .04, abs(d - radius))) * (1. - beat) * .8 * step(.01, radius);
       color += vec3(.5, .56, .3) * glint(vCoord * .7, 60.) * .3;
       alpha = mix(.8, 1.3, depth);
     } else {
       float swirl = fbm(vCoord * 1.3 + vec2(uTime * .05, -uTime * .04) + fbm(vCoord * 2. + uTime * .05));
-      float veins = smoothstep(.09, 0., abs(swirl - .48));
+      float veins = 1. - smoothstep(0., .09, abs(swirl - .48));
       color = mix(uColorA, uColorB, swirl * .5) + uColorB * veins * (.45 + .2 * sin(uTime * 1.15));
       color += glint(vCoord, 80.) * .3;
       alpha = mix(.7, 1.25, depth);

@@ -1,3 +1,5 @@
+import { Piece } from './Scenery.jsx';
+import { ambience, fluidLights } from '../domain/ambience.js';
 import { useBoardReducedMotion } from '../hooks/useBoardReducedMotion.js';
 import { useRef, Suspense, useEffect, useLayoutEffect, useMemo } from 'react';
 import { useFrame, useLoader } from '@react-three/fiber';
@@ -14,6 +16,7 @@ import {
   wallEdgeKey,
 } from '../lib/structureGeometry.js';
 import { buildTerrainSurface } from '../lib/terrainGeometry.js';
+import { ravineProfile } from '../lib/ravine.js';
 import { fluidFragmentShader, fluidVertexShader } from '../lib/fluidShader.js';
 import { cellGroundY } from '../domain/elevation.js';
 import DungeonDepth from './DungeonDepth.jsx';
@@ -26,7 +29,8 @@ import TorchGlow from './TorchGlow.jsx';
 function useRoomGeometry(room, gridSize, stone = false) {
   const geometry = useMemo(
     () => buildTerrainSurface(room, gridSize, stone),
-    [room.col, room.row, room.width, room.height, room.disabledCells, room.elevationCells, room.nightCells, gridSize, stone]
+    [room.col, room.row, room.width, room.height, room.tint ? null : room.disabledCells,
+      room.tint ? null : room.elevationCells, room.tint ? null : room.nightCells, room.tint, gridSize, stone]
   );
   useEffect(() => () => geometry.dispose(), [geometry]);
   return geometry;
@@ -41,7 +45,7 @@ function dimmedProps(room) {
 function boardDoorEdges(doors = []) {
   const edges = new Set();
   for (const door of doors) {
-    if (!door.isOpen || door.kind !== 'puerta' || !door.edge || (!door.dirX && !door.dirY)) continue;
+    if (door.kind !== 'puerta' || !door.edge || (!door.dirX && !door.dirY)) continue;
     edges.add(
       door.dirX
         ? `v:${door.col + (door.dirX > 0 ? 1 : 0)},${door.row}`
@@ -146,7 +150,7 @@ function buildFluidGeometries(rooms, gridSize) {
 
   for (const room of rooms) {
     const disabled = disabledCellsToSet(room.disabledCells);
-    const opacity = room.revealed === false ? 0.4 : 1;
+    const opacity = room.revealed === false ? 0.4 : room.backgroundUrl ? 0.84 : 1;
     for (const [c, r, type] of room.fluidCells ?? []) {
       if (!FLUID_TYPE_KEYS.has(type) || c < 0 || r < 0 || c >= room.width || r >= room.height) continue;
       if (disabled.has(cellKey(c, r))) continue;
@@ -285,27 +289,71 @@ function collectBoardLights(map, elevation) {
   return lights;
 }
 
-function FlameLight({ size, seed }) {
+function FlameLight({ size, seed, type }) {
   const ref = useRef(null);
   const reduced = useBoardReducedMotion();
   useFrame(({ clock }) => {
     const t = clock.elapsedTime + seed;
     ref.current.intensity = reduced ? 2.8 : 2.8 + 0.26 * Math.sin(t * 7) + 0.14 * Math.sin(t * 13);
   });
-  return <pointLight ref={ref} color="#ffb668" intensity={2.8} distance={size * 4.5} decay={1.7} />;
+  const color = type === 'lava' ? '#ff501c' : type === 'arcana' ? '#68cbff' : '#ffb668';
+  return <pointLight ref={ref} color={color} intensity={2.8} distance={size * 4.5} decay={1.7} />;
+}
+
+// Anclar los adornos a estructuras existentes, sin ocupar casillas libres.
+function Details({ map, elevation, doorEdges }) {
+  const anchors = useMemo(() => {
+    const theme = ambience(map);
+    const items = [];
+    for (const room of map.rooms ?? []) {
+      if (room.revealed === false) continue;
+      const disabled = disabledCellsToSet(room.disabledCells);
+      const forest = theme === 'bosque';
+      if (!forest && theme !== 'castillo') continue;
+      const candidates = forest ? room.obstacleCells : room.wallEdges;
+      for (const [c,r,side] of candidates ?? []) {
+        if (disabled.has(cellKey(c,r))) continue;
+        const col = room.col + c, row = room.row + r;
+        if (!forest && doorEdges.has(wallEdgeKey(room,c,r,side))) continue;
+        if (items.some(p => Math.hypot(p.col-col,p.row-row) < 3)) continue;
+        const dx = side === 'e' ? .34 : side === 'o' ? -.34 : 0;
+        const dz = side === 's' ? .34 : side === 'n' ? -.34 : 0;
+        items.push({
+          col, row, model: forest ? 'raices' : items.length % 2 ? 'ventana' : 'estandarte',
+          position: [(col+.5+dx)*map.gridSize,cellGroundY(elevation,col,row),(row+.5+dz)*map.gridSize],
+          angle: forest ? col+row : Math.atan2(-dx,-dz),
+        });
+        if (items.length >= 12) return items;
+      }
+    }
+    return items;
+  }, [map,elevation,doorEdges]);
+  return anchors.map(({ col,row,position,angle,model }) => (
+    <group key={col+','+row} position={position} rotation={[0,angle,0]} scale={[map.gridSize,1,map.gridSize]}>
+      <Piece model={model} empty />
+    </group>
+  ));
 }
 
 function BoardLights({ map, elevation }) {
   const lights = useMemo(() => collectBoardLights(map, elevation), [map, elevation]);
-  if (!lights.length) return null;
+  const pools = useMemo(() => fluidLights(map, elevation), [map, elevation]);
+  const theme = ambience(map);
+  const limit = MAX_REAL_LIGHTS - pools.length;
+  if (!lights.length && !pools.length) return null;
   return (
     <group>
+      {pools.map(({ x, y, z, type }) => (
+        <group key={type + x + ',' + z} position={[x,y,z]}>
+          <FlameLight size={map.gridSize} type={type} seed={x+z} />
+        </group>
+      ))}
       <TorchGlow lights={lights} size={map.gridSize} />
       {lights.map((light, index) => (
         <group key={`${light.x},${light.z}`} position={[light.x, light.y, light.z]}>
           {/* Cazoleta de hierro: ancla la brasa al escenario. Las fuentes
               decorativas lejanas conservan una sola malla. */}
-          {index < MAX_REAL_LIGHTS && (
+          {index < limit && (
             <mesh position={[0, -0.095, 0]} raycast={() => null}>
               <cylinderGeometry args={[map.gridSize * 0.1, map.gridSize * 0.06, 0.1, 10]} />
               <meshStandardMaterial color="#39352e" metalness={0.62} roughness={0.65} />
@@ -313,13 +361,19 @@ function BoardLights({ map, elevation }) {
           )}
           {/* La llama encendida la dibuja TorchGlow; aquí solo la brasa que ve el
               DM en las salas sin revelar. */}
+          {theme === 'cripta' && index < limit && (
+            <mesh position={[0,-.18,0]} raycast={() => null}>
+              <cylinderGeometry args={[.054,.067,.25,9]} />
+              <meshStandardMaterial color="#fae2ad" />
+            </mesh>
+          )}
           {light.dim && (
             <mesh scale={[0.75, 1.45, 0.75]} raycast={() => null}>
               <sphereGeometry args={[map.gridSize * 0.08, 8, 8]} />
               <meshStandardMaterial color="#ffcf6e" emissive="#ff8c1a" emissiveIntensity={0.6} />
             </mesh>
           )}
-          {index < MAX_REAL_LIGHTS && !light.dim && (
+          {index < limit && !light.dim && (
             <FlameLight size={map.gridSize} seed={light.x + light.z * 7} />
           )}
         </group>
@@ -340,10 +394,17 @@ function PendingFloor({ pending, room, gridSize }) {
   return <RoomPlainFloor room={room} gridSize={gridSize} />;
 }
 
-export default function MapFloor({ map, pending, elevation }) {
+export default function MapFloor({ map, pending, elevation, focus }) {
+  // El socket también renueva las listas de casillas al mover un PJ. Mantener
+  // las mallas del paisaje hasta que cambien las capas que las definen.
+  const shape = useMemo(() => map.landscape === 'desfiladero' && JSON.stringify(map.rooms?.map(room => [
+    room.width, room.height, room.revealed, room.disabledCells, room.elevationCells, room.nightCells,
+    room.obstacleCells, room.paintedCells,
+  ])), [map.rooms, map.landscape]);
+  const ravine = useMemo(() => ravineProfile(map), [shape, map.gridSize, map.terrainStyle]);
   // Compatibilidad con mapas sin salas (datos de prueba): un solo rectángulo
   const rooms = useMemo(() => map.rooms?.length
-    ? map.rooms
+    ? (ravine ? [{ ...map.rooms[0], tint: ravine.tint }] : map.rooms)
     : [
         {
           id: 'board',
@@ -354,7 +415,7 @@ export default function MapFloor({ map, pending, elevation }) {
           backgroundUrl: map.backgroundUrl || null,
           disabledCells: map.disabledCells ?? [],
         },
-      ], [map]);
+      ], [map, ravine]);
   const doorEdges = useMemo(() => boardDoorEdges(map.doors), [map.doors]);
   // Estilo y color de la piedra, y si el tablero es tan grande que conviene
   // aligerar los muros. Un objeto estable: cambiarlo reconstruye las mallas.
@@ -365,8 +426,8 @@ export default function MapFloor({ map, pending, elevation }) {
   );
 
   return (
-    <BoardMaterials map={map} rooms={rooms}>
-      <DungeonDepth map={map} />
+    <BoardMaterials map={map} rooms={rooms} focus={focus}>
+      <DungeonDepth map={map} ravine={ravine} />
       {rooms.map((room) => (
         <group key={room.id}>
           {room.backgroundUrl ? (
@@ -382,6 +443,7 @@ export default function MapFloor({ map, pending, elevation }) {
         </group>
       ))}
       <BoardFluids rooms={rooms} gridSize={map.gridSize} />
+      <Details map={map} elevation={elevation} doorEdges={doorEdges} />
       <BoardLights map={map} elevation={elevation} />
     </BoardMaterials>
   );
