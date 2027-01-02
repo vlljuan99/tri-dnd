@@ -1,3 +1,4 @@
+import { objectModel } from '../../../shared/scenery.mjs';
 import { db } from '../db.js';
 import { buildMeta } from './srdShape.js';
 import { inventoryItemFromEntry, validateInventory } from '../rules/equipment.js';
@@ -151,6 +152,11 @@ export function lootMarkerInto(tokenId, characterId) {
       JSON.stringify(next),
       character.id
     );
+    if (token.kind === 'objeto' && !token.hidden) {
+      db.prepare(`INSERT OR REPLACE INTO map_scenery (room_id, col, row, model)
+        SELECT id, ? - x, ? - y, ? FROM map_rooms WHERE id = ?`)
+        .run(token.x, token.y, objectModel(token.name, true), token.room_id);
+    }
     db.prepare('DELETE FROM map_tokens WHERE id = ?').run(token.id);
     const looted = items.map(({ name, qty, weapon, armor }) => ({
       name,

@@ -473,9 +473,29 @@ function loadMapContents(map) {
   return { floors, rooms, doors, tokens };
 }
 
+// Los restos nunca contienen IDs de marcador, nombres ni contenido del botín.
+function visibleScenery(map, rooms, cellVisible) {
+  const byId = new Map(rooms.map((room) => [room.id, room]));
+  const disabled = new Map();
+  return db.prepare(`SELECT s.room_id AS roomId, s.col, s.row, s.model
+    FROM map_floors f JOIN map_rooms r ON r.floor_id = f.id
+    JOIN map_scenery s ON s.room_id = r.id WHERE f.map_id = ?`).all(map.id)
+    .filter(({ roomId, col, row }) => {
+      const room = byId.get(roomId);
+      if (!room || col < 0 || row < 0 || col >= room.width || row >= room.height) return false;
+      if (cellVisible && !cellVisible(roomId, room.x + col, room.y + row)) return false;
+      if (!disabled.has(roomId)) disabled.set(roomId, JSON.parse(room.disabled_cells || '[]'));
+      return !disabled.get(roomId).some(([x, y]) => x === col && y === row);
+    });
+}
+
 // El paisaje se identifica por el escenario de origen, aunque cambie la
 // ilustración. Con niebla por casilla no se prolongan los bordes visibles.
 function landscape(map) {
+  if (map.skirmish_preset_id === 'primordial' || map.skirmish_preset_id === 'puente-igneo') {
+    return { ambience: 'forja' };
+  }
+  if (map.skirmish_preset_id === 'cripta-anegada') return { ambience: 'cripta' };
   return map.skirmish_preset_id === 'paso-del-cuervo' && map.vision_mode === 'sala'
     ? { landscape: 'desfiladero' } : {};
 }
@@ -511,6 +531,7 @@ export function serializeFullMap(map, campaignId) {
     wallLightEvery: map.wall_light_every,
     terrainStyle: map.terrain_style ?? 'construido',
     ...landscape(map),
+    scenery: visibleScenery(map, rooms),
     fluidEffects: normalizeFluidEffects(map.fluid_effects),
     weather: map.weather ?? 'despejado',
     timeOfDay: map.time_of_day ?? 'dia',
@@ -755,6 +776,7 @@ export function serializeMapForPlayer(map, userId) {
     wallLightEvery: map.wall_light_every,
     terrainStyle: map.terrain_style ?? 'construido',
     ...landscape(map),
+    scenery: visibleScenery(map, rooms, cellVisible),
     fluidEffects,
     weather: map.weather ?? 'despejado',
     timeOfDay: map.time_of_day ?? 'dia',

@@ -153,6 +153,11 @@ export function composeBoardFromMap(map, preferredFloorId) {
     // Aspecto de muros, obstáculos y desniveles (cosmético, no lo lee ninguna regla)
     terrainStyle: map.terrainStyle === 'natural' ? 'natural' : 'construido',
     landscape: map.landscape,
+    ambience: map.ambience,
+    scenery: (map.scenery ?? []).flatMap(({ roomId, col, row, model }) => {
+      const room = rooms.find((r) => r.id === roomId);
+      return room ? [{ col: room.x - minX + col, row: room.y - minY + row, model }] : [];
+    }),
     // Antorchas automáticas de pared cada N casillas (0 = solo luces a mano)
     wallLightEvery: map.wallLightEvery ?? 0,
     // Reglas por tipo resueltas por el servidor: recomendaciones más los

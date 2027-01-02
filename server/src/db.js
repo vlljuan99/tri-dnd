@@ -1766,6 +1766,16 @@ export const migrations = [
   );
   ALTER TABLE combatants ADD COLUMN object_used INTEGER NOT NULL DEFAULT 0;
   `,
+  // v99 — Decoración tras el saqueo. Las coordenadas siguen a la sala.
+  `
+  CREATE TABLE map_scenery (
+    room_id INTEGER NOT NULL REFERENCES map_rooms(id) ON DELETE CASCADE,
+    col INTEGER NOT NULL,
+    row INTEGER NOT NULL,
+    model TEXT NOT NULL,
+    PRIMARY KEY (room_id, col, row)
+  );
+  `,
 ];
 
 export function runMigrations() {
