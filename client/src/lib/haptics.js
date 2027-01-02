@@ -16,7 +16,9 @@ export function vibrar(patron) {
   try {
     if (getSettings().muted) return false;
     if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return false;
-    return navigator.vibrate(PATRONES[patron] ?? patron);
+    const secuencia = typeof patron === 'string' ? PATRONES[patron] : patron;
+    if (secuencia == null) return false;
+    return Boolean(navigator.vibrate(secuencia));
   } catch {
     return false;
   }

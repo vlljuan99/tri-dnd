@@ -293,10 +293,11 @@ export default function SoundSettingsPage() {
             type="checkbox"
             checked={avisoTurno}
             onChange={async (event) => {
+              const quiereActivar = event.target.checked;
               setTiradasError('');
-              const ok = await activarNotificaciones(event.target.checked);
+              const ok = await activarNotificaciones(quiereActivar);
               setAvisoTurno(ok);
-              if (event.target.checked && !ok) setTiradasError('El navegador no ha dado permiso para avisarte.');
+              if (quiereActivar && !ok) setTiradasError('El navegador no ha dado permiso para avisarte.');
             }}
             className="mt-0.5 accent-ember"
           />
