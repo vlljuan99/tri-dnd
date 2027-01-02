@@ -193,20 +193,26 @@ export function adjustChannel(channel, value) {
 export function layer(recipe, gain, channel = 'effects', delay = 0) {
   try {
     const mix = currentSettings();
-    if (!unlocked || mix.muted || document.hidden || !channels[channel] || !mix.volume) return;
+    const hidden = typeof document !== 'undefined' && document.hidden;
+    if (!unlocked || mix.muted || hidden || !channels[channel] || !mix.volume) return false;
     const context = ensureContext();
-    if (context?.state !== 'running') return;
+    if (context?.state !== 'running') return false;
     const voice = context.createGain();
     voice.gain.value = Math.min(0.35, gain) * channels[channel] * mix.volume ** 2;
     voice.connect(masterGain);
     playRecipe(context, voice, recipe, { when: context.currentTime + delay });
-  } catch { /* La partida sigue si falta Web Audio. */ }
+    return true;
+  } catch {
+    /* La partida sigue si falta Web Audio. */
+    return false;
+  }
 }
 
 export function play(key, { rate, gain, force = false } = {}) {
   try {
     if (!isSfxKey(key)) return false;
     if (!unlocked && !force) return false;
+    if (!force && currentSettings().muted) return false;
 
     const volumen = gain ?? (effectiveGain(key, currentSettings()) * channels.effects);
     if (volumen <= 0) return false;

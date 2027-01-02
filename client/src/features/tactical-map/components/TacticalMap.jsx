@@ -67,6 +67,7 @@ import CombatSummary from './CombatSummary.jsx';
 import { endTurnWarning, unspentTurnResources } from '../domain/endTurnWarning.js';
 import { vibrar } from '../../../lib/haptics.js';
 import { avisarTurno } from '../../../lib/attention.js';
+import { play } from '../../../lib/sfx/index.js';
 
 // Fase 5 (añadido): «no volver a preguntar» del aviso de fin de turno
 const warningKey = (userId) => `tri-dnd:aviso-fin-turno:${userId}`;
@@ -345,12 +346,24 @@ export default function TacticalMap({
   // propio personaje, nunca el DM salvo que además sea el dueño (caso raro,
   // PJ del propio DM)
   const isOwnCharacterTurn = Boolean(ownCharacterId && activeCombatant?.characterId === ownCharacterId);
-  // «¡Tu turno!» aunque estés en otra ventana (Fase 3, añadido): el título
-  // parpadea y, si lo has activado, llega una notificación; el móvil vibra.
+  // «¡Tu turno!» aunque estés en otra ventana (Fase 3, añadido + #89): el
+  // título parpadea y, si lo has activado, llega una notificación; el móvil
+  // vibra y suena `turn.start` (siempre como máximo un aviso por cambio de
+  // turno, incluso con montajes dobles en StrictMode).
+  const notifiedTurnRef = useRef(null);
   useEffect(() => {
-    if (!isOwnCharacterTurn) return undefined;
-    vibrar('turno');
-    return avisarTurno({ nombre: activeToken?.name });
+    if (!isOwnCharacterTurn) {
+      notifiedTurnRef.current = null;
+      return undefined;
+    }
+    const key = `${combat.round}-${combat.turnId}`;
+    const yaAvisado = notifiedTurnRef.current === key;
+    if (!yaAvisado) {
+      notifiedTurnRef.current = key;
+      play('turn.start');
+      vibrar('turno');
+    }
+    return avisarTurno({ nombre: activeToken?.name, notificar: !yaAvisado });
   }, [isOwnCharacterTurn, combat.round, combat.turnId]);
 
   // Salvación de muerte del PJ del HUD: la usan el botón del hotbar y la
