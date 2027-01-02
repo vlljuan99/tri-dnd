@@ -2,8 +2,9 @@
 
 ## Tableros como dioramas · [#203](https://github.com/vlljuan99/tri-dnd/issues/203)
 
-- [x] Paso del Cuervo en local con repisas, grava, grupos de árboles y un borde de roca que se pierde en la bruma. [Comparativa y pruebas](docs/PASO-DEL-CUERVO.md).
-- [ ] Revisar el acabado del Paso, aligerar el renderizado por CPU y probar en móvil físico antes de extenderlo a otros mapas.
+- [x] El [Paso del Cuervo](docs/PASO-DEL-CUERVO.md) tiene repisas, grava, grupos de árboles y un borde de roca que se pierde en la bruma.
+- [x] Los [cuatro escenarios y el editor](docs/TABLEROS-203.md) comparten el renderizado, con modelos para los objetos, luces de lava y magia y ayudas tácticas según la acción. Los nuevos saqueos dejan restos decorativos filtrados por visión.
+- [ ] Aprobar las comparativas y completar la [medición y los niveles de calidad](https://github.com/vlljuan99/tri-dnd/issues/212) en CPU, GPU integrada y móvil físico.
 
 ## Privacidad de la ficha · 31-dic-2026
 
